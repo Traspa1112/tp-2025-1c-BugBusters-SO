@@ -32,20 +32,20 @@ static void destruir_ruta_archivo_log(const char* ruta) {
     free((void *) ruta);
 }
 
-static const t_log* crear_logger(int id_cpu, const t_config* config) {
+static t_log* crear_logger(int id_cpu, const t_config* config) {
     t_log* logger;
-    bool tiene_ruta_log = config_has_property(config, "LOG_DIRECTORIO_SALIDA");
+    bool tiene_ruta_log = config_has_property((t_config *) config, "LOG_DIRECTORIO_SALIDA");
     if(!tiene_ruta_log) {
         return NULL;
     }
 
-    const char* directorio_salida = config_get_string_value(config, "LOG_DIRECTORIO_SALIDA");
+    const char* directorio_salida = config_get_string_value((t_config *) config, "LOG_DIRECTORIO_SALIDA");
     const char* nombre_log = crear_ruta_archivo_log(directorio_salida, id_cpu);
     if(nombre_log == NULL) {
         return NULL;
     }
 
-    logger = log_create(nombre_log, "cpu", false, LOG_LEVEL_INFO);
+    logger = log_create((char *) nombre_log, "cpu", false, LOG_LEVEL_INFO);
     destruir_ruta_archivo_log(nombre_log);
 
     return logger;
