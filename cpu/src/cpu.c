@@ -102,12 +102,20 @@ static int crear_socket(const char* ip_servidor, const char *const puerto)
                         server_info->ai_protocol);
 
     err = connect(fd, server_info->ai_addr, server_info->ai_addrlen);
+
+    /* Release resources */
+    freeaddrinfo(server_info);
     if (err < 0)
     {
         return err;
     }
 
     return fd;
+}
+
+static int liberar_socket(int fd)
+{
+    close(fd);
 }
 
 static int crear_socket_memoria(const t_config *config)
@@ -155,18 +163,6 @@ int correr_cpu(int id, const t_config* config, const t_log* logger)
     int fd_memoria, fd_kernel_dispatch, fd_kernel_interrupt;
     int err;
 
-    struct addrinfo hints, *server_info;
-
-    /*  Conexión a memoria */
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-
-    err = getaddrinfo("127.0.0.1", "4444", &hints, &server_info);
-    if(err != 0) {
-        return -1;
-    }
-
     fd_memoria = crear_socket_memoria(config);
     if(fd_memoria < 0) {
         return -1;
@@ -174,23 +170,28 @@ int correr_cpu(int id, const t_config* config, const t_log* logger)
 
     fd_kernel_dispatch = crear_socket_kernel_dispatch(config);
     if(fd_kernel_dispatch < 0) {
+        liberar_socket(fd_memoria);
+    
         return -1;
     }
 
     fd_kernel_interrupt = crear_socket_kernel_interrupt(config);
     if(fd_kernel_interrupt < 0) {
+        liberar_socket(fd_memoria);
+        liberar_socket(fd_kernel_dispatch);
+
         return -1;
     }
 
     for( ; ; ) { }
     
     // Cerrar conexión a la memoria
-    close(fd_memoria);
+    liberar_socket(fd_memoria);
 
     // Cerrar conexión al kernel (x2)
-    close(fd_kernel_interrupt);
+    liberar_socket(fd_kernel_interrupt);
 
-    close(fd_kernel_dispatch);
+    liberar_socket(fd_kernel_dispatch);
 
     return 0;
 }
