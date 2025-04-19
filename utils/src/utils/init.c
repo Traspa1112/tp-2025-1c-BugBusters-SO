@@ -123,3 +123,10 @@ int crear_servidor_escucha(char * puerto, bool bloqueante){
 
     return fd_escucha;
 }
+
+int crear_servidor_escucha_con_config(char * config_asociada_al_puerto, bool bloqueante){
+    if(config_has_property(config, config_asociada_al_puerto)){
+        return crear_servidor_escucha(config_get_string_value(config, config_asociada_al_puerto), bloqueante);
+    }
+    log_error_and_abort(logger, "La configuracion [%s] es requerida", config_asociada_al_puerto);
+}

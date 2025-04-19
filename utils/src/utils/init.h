@@ -25,6 +25,7 @@ void inicializar();
 void liberar_conexion(int socket_cliente);
 void liberar();
 int crear_conexion(char *ip, char *puerto);
-int crear_servidor_escucha(char * puerto, bool bloqueante);
 void log_error_and_abort(t_log * logger, const char * message, ...);
+int crear_servidor_escucha(char * puerto, bool bloqueante);
+int crear_servidor_escucha_con_config(char * config_asociada_al_puerto, bool bloqueante);
 #endif
