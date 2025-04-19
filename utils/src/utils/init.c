@@ -1,5 +1,10 @@
 #include <utils/init.h>
 
+#define NOMBRE_ARCHIVO_CONFIG "config.cfg"
+
+#define KEY_LOG_LEVEL "LOG_LEVEL"
+#define KEY_NOMBRE_MODULO "NOMBRE_MODULO"
+
 t_log *logger;
 t_config *config;
 char *nivel_log, *nombre_modulo;
@@ -7,12 +12,11 @@ int conexion;
 
 
 t_config *iniciar_config(void) {
-    char *config_file = "config.cfg";
-    t_config *nuevo_config = config_create(config_file);
+    t_config *nuevo_config = config_create(NOMBRE_ARCHIVO_CONFIG);
 
     if (nuevo_config == NULL) {
         // TODO: Ver cómo loguear esto porque todavía no está inicializado el logger
-        // log_error(logger, "Error obteniendo las configuraciones de %s", config_file);
+        // log_error(logger, "Error obteniendo las configuraciones de %s", NOMBRE_ARCHIVO_CONFIG);
         abort();
     }
 
@@ -21,8 +25,8 @@ t_config *iniciar_config(void) {
 
 void inicializar() {
     config = iniciar_config();
-    nivel_log = config_get_string_value(config, "LOG_LEVEL");
-    nombre_modulo = config_get_string_value(config, "NOMBRE_MODULO");
+    nivel_log = config_get_string_value(config, KEY_LOG_LEVEL);
+    nombre_modulo = config_get_string_value(config, KEY_NOMBRE_MODULO);
     char *nombre_logger = malloc(strlen(nombre_modulo) + 1 + 4);
 
     sprintf(nombre_logger, "%s.log", nombre_modulo);

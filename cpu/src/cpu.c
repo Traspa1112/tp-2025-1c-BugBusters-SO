@@ -129,6 +129,12 @@ static int crear_socket_memoria(const t_config *config)
     return crear_socket(ip, puerto);
 }
 
+static void liberar_socket_memoria(int fd, const t_log* logger) 
+{
+    log_trace((t_log *) logger, "Memoria - Liberando conexión. FD: %d", fd);
+    liberar_socket(fd);
+}
+
 static int crear_socket_kernel_dispatch(const t_config *config)
 {
     char* ip = config_get_string_value((t_config *) config, KEY_IP_KERNEL);
@@ -137,12 +143,29 @@ static int crear_socket_kernel_dispatch(const t_config *config)
     return crear_socket(ip, puerto);
 }
 
+static void liberar_socket_kernel_dispatch(int fd, const t_log* logger) 
+{
+    log_trace((t_log *) logger, "Kernel - Liberando conexión de dispatch. FD: %d", fd);
+    liberar_socket(fd);
+}
+
 static int crear_socket_kernel_interrupt(const t_config *config)
 {
     char* ip = config_get_string_value((t_config *) config, KEY_IP_KERNEL);
     char* puerto = config_get_string_value((t_config *) config, KEY_PUERTO_KERNEL_DISPATCH);
 
     return crear_socket(ip, puerto);
+}
+
+static void liberar_socket_kernel_interrupt(int fd, const t_log* logger) 
+{
+    log_trace((t_log *) logger, "Kernel - Liberando conexión de interrupción. FD: %d", fd);
+    liberar_socket(fd);
+}
+
+static bool realizar_handshake_kernel(int fd, int id_cpu) {
+    // TODO hacer el handshake
+    return true;
 }
 
 int correr_cpu(int id, const t_config* config, const t_log* logger) 
@@ -169,31 +192,43 @@ int correr_cpu(int id, const t_config* config, const t_log* logger)
     if(fd_memoria < 0) {
         return -1;
     }
+    log_debug((t_log *) logger, "Memoria - conexión establecida. FD: %d", fd_memoria);
 
     fd_kernel_dispatch = crear_socket_kernel_dispatch(config);
     if(fd_kernel_dispatch < 0) {
-        liberar_socket(fd_memoria);
+        liberar_socket_memoria(fd_memoria, logger);
     
         return -1;
     }
+    log_debug((t_log *) logger, "Kernel - conexión al puerto de dispatch establecido. FD: %d", fd_kernel_dispatch);
 
     fd_kernel_interrupt = crear_socket_kernel_interrupt(config);
     if(fd_kernel_interrupt < 0) {
-        liberar_socket(fd_memoria);
-        liberar_socket(fd_kernel_dispatch);
+        liberar_socket_memoria(fd_memoria, logger);
+        liberar_socket_kernel_dispatch(fd_kernel_dispatch, logger);
 
         return -1;
     }
+    log_debug((t_log *) logger, "Kernel - conexión al puerto de interrupción establecido. FD: %d", fd_kernel_interrupt);
 
-    for( ; ; ) { }
+    if(!realizar_handshake_kernel(fd_kernel_dispatch, id)) {
+        log_debug((t_log *) logger, "Kernel - Falló el handshake");
+        return -1;
+    }
+
+    log_debug((t_log *) logger, "Kernel - Handshake exitoso");
+
+    for( ; ; ) { 
+        // TODO: Procesar mensajes
+    }
     
     // Cerrar conexión a la memoria
-    liberar_socket(fd_memoria);
+    liberar_socket_memoria(fd_memoria, logger);
 
     // Cerrar conexión al kernel (x2)
-    liberar_socket(fd_kernel_interrupt);
+    liberar_socket_kernel_interrupt(fd_kernel_interrupt, logger);
 
-    liberar_socket(fd_kernel_dispatch);
+    liberar_socket_kernel_dispatch(fd_kernel_dispatch, logger);
 
     return 0;
 }
