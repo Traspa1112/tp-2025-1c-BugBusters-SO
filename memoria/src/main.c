@@ -1,4 +1,3 @@
-#include <utils/hello.h>
 #include <commons/string.h>
 #include <commons/log.h>
 #include <commons/config.h>
@@ -120,8 +119,6 @@ void escuchar_sockets_clientes(int server_socket_fd){
 }
 
 int main(int argc, char* argv[]) {
-    saludar("memoria");
-
     inicializar();
     cargar_configuraciones();
 
