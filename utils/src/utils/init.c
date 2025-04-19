@@ -15,7 +15,7 @@ t_config *iniciar_config(void) {
     t_config *nuevo_config = config_create(NOMBRE_ARCHIVO_CONFIG);
 
     if (nuevo_config == NULL) {
-        /* TODO: Check que podemos hacer sin log */
+        // TODO: Ver cómo loguear esto porque todavía no está inicializado el logger
         // log_error(logger, "Error obteniendo las configuraciones de %s", NOMBRE_ARCHIVO_CONFIG);
         abort();
     }
