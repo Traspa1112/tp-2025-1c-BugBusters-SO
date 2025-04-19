@@ -13,6 +13,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <utils/protocolo.h>
 
 
 extern t_log *logger;
