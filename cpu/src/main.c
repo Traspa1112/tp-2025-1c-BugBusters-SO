@@ -69,7 +69,7 @@ int main(int argc, char* argv[]) {
     t_config* configuracion;
     
     id_cpu = obtener_id(argc, argv);
-    if(es_identificador_valido(id_cpu)) {
+    if(!es_identificador_valido(id_cpu)) {
         return -1;
     }
 

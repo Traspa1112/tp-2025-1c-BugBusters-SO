@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <commons/error.h>
 
 #define KEY_IP_MEMORIA "IP_MEMORIA"
 #define KEY_PUERTO_MEMORIA "PUERTO_MEMORIA"
@@ -94,6 +95,7 @@ static int crear_socket(const char* ip_servidor, const char *const puerto)
     int err = getaddrinfo(ip_servidor, puerto, &hints, &server_info);
     if (err != 0)
     {
+        error_show("Error al obtener información del servidor. [IP:Puerto]=%s:%s", ip_servidor, puerto);
         return -1;
     }
 
@@ -107,6 +109,7 @@ static int crear_socket(const char* ip_servidor, const char *const puerto)
     freeaddrinfo(server_info);
     if (err < 0)
     {
+        error_show("Error al conectar con el servidor. [IP:Puerto]=%s:%s", ip_servidor, puerto);
         return err;
     }
 
@@ -115,7 +118,7 @@ static int crear_socket(const char* ip_servidor, const char *const puerto)
 
 static int liberar_socket(int fd)
 {
-    close(fd);
+    return close(fd);
 }
 
 static int crear_socket_memoria(const t_config *config)
@@ -161,7 +164,6 @@ int correr_cpu(int id, const t_config* config, const t_log* logger)
 
     // crear sockets
     int fd_memoria, fd_kernel_dispatch, fd_kernel_interrupt;
-    int err;
 
     fd_memoria = crear_socket_memoria(config);
     if(fd_memoria < 0) {
