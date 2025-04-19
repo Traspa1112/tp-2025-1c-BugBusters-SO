@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utils/protocolo.h>
 
 t_config *iniciar_config(void);
 void inicializar();

@@ -10,7 +10,8 @@ t_config *iniciar_config(void) {
     t_config *nuevo_config = config_create(config_file);
 
     if (nuevo_config == NULL) {
-        log_error(logger, "Error obteniendo las configuraciones de %s", config_file);
+        // TODO: Ver cómo loguear esto porque todavía no está inicializado el logger
+        // log_error(logger, "Error obteniendo las configuraciones de %s", config_file);
         abort();
     }
 
