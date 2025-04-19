@@ -13,6 +13,8 @@ int main(int argc, char* argv[]) {
     }
     
     int err = bind(server_socket_fd, server_info->ai_addr, server_info->ai_addrlen);
+    
+    free(server_info);
 
     if(err != 0){
         log_error(logger, "Error al bindear el puerto indicado para la memoria");
