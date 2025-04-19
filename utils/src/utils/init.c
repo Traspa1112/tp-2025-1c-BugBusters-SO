@@ -7,7 +7,7 @@ int conexion;
 
 
 t_config *iniciar_config(void) {
-    char *config_file = "config";
+    char *config_file = "config.cfg";
     t_config *nuevo_config = config_create(config_file);
 
     if (nuevo_config == NULL) {
@@ -128,5 +128,7 @@ int crear_servidor_escucha_con_config(char * config_asociada_al_puerto, bool blo
     if(config_has_property(config, config_asociada_al_puerto)){
         return crear_servidor_escucha(config_get_string_value(config, config_asociada_al_puerto), bloqueante);
     }
+
     log_error_and_abort(logger, "La configuracion [%s] es requerida", config_asociada_al_puerto);
+    return 0; // Es para que retorne algo <3
 }
