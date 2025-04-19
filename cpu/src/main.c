@@ -4,6 +4,11 @@
 #include <commons/config.h>
 #include "cpu.h"
 
+#define NOMBRE_LOG "./config.cfg"
+
+#define KEY_LOG_LEVEL "LOG_LEVEL"
+#define KEY_LOG_DIRECTORIO_SALIDA "LOG_DIRECTORIO_SALIDA"
+
 static char* crear_ruta_archivo_log(const char* const ruta, int id_cpu) {
     char* ruta_completa;
     int tamanio_ruta;
@@ -34,18 +39,22 @@ static void destruir_ruta_archivo_log(const char* ruta) {
 
 static t_log* crear_logger(int id_cpu, const t_config* config) {
     t_log* logger;
-    bool tiene_ruta_log = config_has_property((t_config *) config, "LOG_DIRECTORIO_SALIDA");
-    if(!tiene_ruta_log) {
+    if(!config_has_property((t_config *) config, KEY_LOG_DIRECTORIO_SALIDA)) {
         return NULL;
     }
 
-    const char* directorio_salida = config_get_string_value((t_config *) config, "LOG_DIRECTORIO_SALIDA");
+    if(!config_has_property((t_config *) config, KEY_LOG_LEVEL)) {
+        return NULL;
+    }
+
+    const char* directorio_salida = config_get_string_value((t_config *) config, KEY_LOG_DIRECTORIO_SALIDA);
     const char* nombre_log = crear_ruta_archivo_log(directorio_salida, id_cpu);
     if(nombre_log == NULL) {
         return NULL;
     }
 
-    logger = log_create((char *) nombre_log, "cpu", false, LOG_LEVEL_INFO);
+    t_log_level log_level = log_level_from_string(config_get_string_value((t_config *) config, KEY_LOG_LEVEL));
+    logger = log_create((char *) nombre_log, "cpu", true, log_level);
     destruir_ruta_archivo_log(nombre_log);
 
     return logger;
@@ -73,7 +82,7 @@ int main(int argc, char* argv[]) {
         return -1;
     }
 
-    configuracion = config_create("./cpu.cfg");
+    configuracion = config_create(NOMBRE_LOG);
     if(configuracion == NULL) {
         return -1;
     }
