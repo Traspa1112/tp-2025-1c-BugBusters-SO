@@ -8,7 +8,7 @@ Recibe un uint16_t representando el valor numérico del código de operación y 
 enum codigo_operacion recibir_codigo_operacion(int socket){
     uint16_t operacion;
     
-    size_t bytes = recv(*socket, &operacion, sizeof(operacion), MSG_WAITALL);
+    size_t bytes = recv(socket, &operacion, sizeof(operacion), MSG_WAITALL);
     if (bytes <= 0) {
         close(socket);
         //TODO: Mejorar el logueo agregando información más detallada del error
