@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <commons/collections/list.h>
+#include <commons/collections/queue.h>
 #include <utils/comunicaciones.h>
 
 enum Estado_IO{
@@ -13,7 +14,14 @@ enum Estado_IO{
 typedef struct {
     enum Estado_IO estado;
     int socket;
+} instancia_io_t;
+
+typedef struct {
+    t_queue * procesos_en_espera;
+    t_list * instancias;
 } io_t;
+
+extern t_dictionary * modulos_io;
 
 //___Prototipos___
 
