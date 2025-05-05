@@ -32,17 +32,37 @@ void manejar_conexion_inicial_io(int socket) {
     // TODO: Revisar si hay procesos en espera para esta IO, si hay, asignarle uno
 }
 
-char *recibir_string(int socket) {
-    uint32_t largo_string;
-    // TODO Ver si usamos un sizeof del uint o de la variable por si cambiamos el tipo de dato
-    bytes = recv(socket, &largo_string, sizeof(uint32_t), MSG_WAITALL);
-    if (bytes <= 0) {
-        log_error_and_abort(logger, "Error recibiendo el largo del string");
+void usar_io(pcb_t *pcb, char *nombre_io, uint32_t tiempo) {
+    io_t *modulo = dictionary_get(modulos_io, nombre_io);
+    if (modulo == NULL) {
+        // TODO: Enviar el proceso a exit
     }
-    char *string = malloc(largo_string);
-    bytes = recv(socket, &string, largo_string, MSG_WAITALL);
-    if (bytes <= 0) {
-        log_error_and_abort(logger, "Error recibiendo el string");
+    // TODO: Bloquear el proceso
+    proceso_en_espera_t *proceso_en_espera = malloc(sizeof(proceso_en_espera_t));
+    if (proceso_en_espera == NULL) {
+        // TODO: Mejorar el nombre
+        log_error_and_abort(logger, "No hay memoria suficiente para crear el elemento de la lista pendiente de io");
     }
-    return string;
+
+    proceso_en_espera->proceso = pcb;
+    proceso_en_espera->tiempo = tiempo;
+
+    queue_push(modulo->procesos_en_espera, proceso_en_espera);
+    ejecutar_io_si_es_posible();
+}
+
+void ejecutar_io_si_es_posible() {
+    // TODO: Ver si hay alguna instancia disponible, ver si hay procesos esperando, si hay ambos, elegir el primero de cada uno y enviar mensaje
+
+    t_buffer *buffer = malloc(sizeof(buffer));
+    if (buffer == NULL) {
+        log_error_and_abort(logger, "No hay memoria suficiente para crear el buffer");
+    }
+    buffer->stream = malloc(sizeof(pcb->pid) + sizeof(tiempo));
+    if (buffer->stream == NULL) {
+        // TODO: Ver que pasa en este caso. Tal vez podemos mandar el proceso a EXIT en vez de abortar;
+        log_error_and_abort(logger, "No hay memoria suficiente para crear el stream necesario");
+    }
+    buffer_add_uint32(buffer, pcb->pid);
+    buffer_add_uint32(buffer, tiempo);
 }

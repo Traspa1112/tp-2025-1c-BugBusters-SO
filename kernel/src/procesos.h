@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-enum estado_proceso{
+enum estado_proceso {
     NEW = 0,
     READY = 1,
     SUSP_READY = 2,
@@ -13,9 +13,8 @@ enum estado_proceso{
     EXIT = 6
 };
 
-
 typedef struct {
-    uint16_t pid;
+    uint32_t pid;
     uint16_t pc;
     uint16_t me[7];
     double mt[7];
