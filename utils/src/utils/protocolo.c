@@ -20,6 +20,7 @@ void buffer_add(t_buffer *buffer, void *data, uint32_t size) {
     buffer->offset += size;
 }
 
+// TODO: Chequear que el offset más el size no supere el buffer->size para evitar el BOF
 void buffer_read(t_buffer *buffer, void *data, uint32_t size) {
     memcpy(data, buffer->stream + buffer->offset, size);
     buffer->offset += size;
