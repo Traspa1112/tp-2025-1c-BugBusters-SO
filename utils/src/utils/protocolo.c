@@ -1,60 +1,67 @@
-#include <utils/protocolo.h>
 #include <stdlib.h>
 #include <string.h>
+#include <utils/init.h>
+#include <utils/protocolo.h>
 
-t_buffer *buffer_create(uint32_t size) {
-    t_buffer *buffer = malloc(sizeof(t_buffer));
+t_buffer * buffer_create(uint32_t size) {
+    t_buffer * buffer = malloc(sizeof(t_buffer));
+    if (buffer == NULL) {
+        log_error_and_abort(logger, "No hay memoria suficiente para crear el buffer");
+    }
     buffer->size = size;
     buffer->offset = 0;
     buffer->stream = malloc(size);
+    if (buffer->stream == NULL) {
+        log_error_and_abort(logger, "No hay memoria suficiente para crear el stream necesario");
+    }
     return buffer;
 }
 
-void buffer_destroy(t_buffer *buffer) {
+void buffer_destroy(t_buffer * buffer) {
     free(buffer->stream);
     free(buffer);
 }
 
-void buffer_add(t_buffer *buffer, void *data, uint32_t size) {
+void buffer_add(t_buffer * buffer, void * data, uint32_t size) {
     memcpy(buffer->stream + buffer->offset, data, size);
     buffer->offset += size;
 }
 
 // TODO: Chequear que el offset más el size no supere el buffer->size para evitar el BOF
-void buffer_read(t_buffer *buffer, void *data, uint32_t size) {
+void buffer_read(t_buffer * buffer, void * data, uint32_t size) {
     memcpy(data, buffer->stream + buffer->offset, size);
     buffer->offset += size;
 }
 
-void buffer_add_uint32(t_buffer *buffer, uint32_t data) {
+void buffer_add_uint32(t_buffer * buffer, uint32_t data) {
     buffer_add(buffer, &data, sizeof(uint32_t));
 }
 
-uint32_t buffer_read_uint32(t_buffer *buffer) {
+uint32_t buffer_read_uint32(t_buffer * buffer) {
     uint32_t data;
     buffer_read(buffer, &data, sizeof(uint32_t));
     return data;
 }
 
-void buffer_add_uint8(t_buffer *buffer, uint8_t data) {
+void buffer_add_uint8(t_buffer * buffer, uint8_t data) {
     buffer_add(buffer, &data, sizeof(uint8_t));
 }
 
-uint8_t buffer_read_uint8(t_buffer *buffer) {
+uint8_t buffer_read_uint8(t_buffer * buffer) {
     uint8_t data;
     buffer_read(buffer, &data, sizeof(uint8_t));
     return data;
 }
 
-void buffer_add_string(t_buffer *buffer, char *string) {
+void buffer_add_string(t_buffer * buffer, char * string) {
     uint32_t length = strlen(string) + 1;
     buffer_add_uint32(buffer, length);
     buffer_add(buffer, string, length);
 }
 
-char *buffer_read_string(t_buffer *buffer, uint32_t *length) {
+char * buffer_read_string(t_buffer * buffer, uint32_t * length) {
     *length = buffer_read_uint32(buffer);
-    char *string = malloc(*length);
+    char * string = malloc(*length);
     buffer_read(buffer, string, *length);
     return string;
 }
