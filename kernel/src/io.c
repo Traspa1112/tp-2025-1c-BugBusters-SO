@@ -7,6 +7,7 @@ void init() {
 }
 
 void manejar_conexion_inicial_io(int socket) {
+    // TODO: Agregar mutex_lock sobre el diccionario modulos_io
     if (recibir_codigo_operacion(socket) != CONEXION_IO) {
         // TODO Probablemente haya que matar solo al hilo. Revisar
         log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para inicializar un módulo de IO");
@@ -19,6 +20,10 @@ void manejar_conexion_inicial_io(int socket) {
         modulo = malloc(sizeof(io_t));
         modulo->instancias = list_create();
         modulo->procesos_en_espera = queue_create();
+        if (!pthread_mutex_init(&(modulo->semaforo_instancias), NULL)) {
+            // TODO Probablemente haya que matar solo al hilo. Revisar
+            log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock perteneciente al módulo de IO %s", nombre_modulo);
+        }
         dictionary_put(modulos_io, nombre_modulo, modulo);
     }
 
@@ -48,76 +53,58 @@ void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     proceso_en_espera->tiempo = tiempo;
 
     queue_push(modulo->procesos_en_espera, proceso_en_espera);
-    ejecutar_io_si_es_posible();
+    ejecutar_io_si_es_posible(nombre_io);
 }
 
 io_t * obtener_modulo_io(char * nombre_modulo) {
     return dictionary_get(modulos_io, nombre_modulo);
 }
 
-bool hay_procesos_esperando_io(char * nombre_modulo) {
-    io_t * modulo = obtener_modulo_io(nombre_modulo);
-    if (modulo == NULL) {
-        return false;
-    }
+bool hay_procesos_esperando_io(io_t * modulo) {
     return !queue_is_empty(modulo->procesos_en_espera);
 }
 
-void ejecutar_io_si_es_posible(char * nombre_modulo) {
-    // TODO: Ver si hay alguna instancia disponible, ver si hay procesos esperando, si hay ambos, elegir el primero de cada uno y enviar mensaje
-    if (hay_procesos_esperando_io(nombre_modulo)) {
-        // TODO: Ver qué hacer
-        return;
-    }
-
-    bool _esta_libre(void * ptr) {
+instancia_io_t * obtener_primer_instancia_io_disponible(io_t * modulo) {
+    bool _esta_disponible(void * ptr) {
         instancia_io_t * instancia = (instancia_io_t *)ptr;
         return instancia->estado == LIBRE;
     }
 
-    instancia_io_t * instancia = list_find(modulo->instancias, _esta_libre);
+    return list_find(modulo->instancias, _esta_disponible);
+}
 
-    if (instancia == NULL) {
-        // TODO: Ver qué hacer
-        log_info(logger, "No hay instancias libres para ejecutar el IO");
+bool hay_instancias_disponibles(io_t * modulo) {
+    return obtener_primer_instancia_io_disponible(modulo) != NULL;
+}
+
+void ejecutar_io_si_es_posible(io_t * modulo) {
+    pthread_mutex_lock(&(modulo->semaforo_instancias));
+    if (!hay_procesos_esperando_io(modulo) || !hay_instancias_disponibles(modulo)) {
+        // Si no es posible ejecutar ninguna operación de IO por alguno de los dos motivos, no continúo con la ejecución.
         return;
     }
 
+    instancia_io_t * instancia = obtener_primer_instancia_io_disponible(modulo);
     instancia->estado = OCUPADO;
-    proceso_en_espera_t * proceso_en_espera = queue_pop(modulo->procesos_en_espera);
-    pcb_t * pcb = proceso_en_espera->proceso;
-    uint32_t tiempo = proceso_en_espera->tiempo;
-    free(proceso_en_espera);
 
-    t_buffer * buffer = malloc(sizeof(t_buffer));
-    if (buffer == NULL) {
-        log_error_and_abort(logger, "No hay memoria suficiente para crear el buffer");
+    proceso_en_espera_t * proceso_en_espera = queue_peek(modulo->procesos_en_espera);
+
+    t_buffer * buffer = buffer_create(sizeof(proceso_en_espera->proceso->pid) + sizeof(proceso_en_espera->tiempo));
+
+    buffer_add_uint32(buffer, proceso_en_espera->proceso->pid);
+    buffer_add_uint32(buffer, proceso_en_espera->tiempo);
+
+    t_paquete * paquete = crear_paquete(SOLICITUD_IO, buffer);
+
+    ssize_t bytes_enviados = enviar_paquete(instancia->socket, paquete, NULL);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        // TODO: Manejar error de conexión con el módulo de IO. Eliminar instancia. Si era la única instancia, eliminar módulo del diccionario de módulos y mandar todos los procesos bloqueados a EXIT. Generar logs acordes
+        // Tener cuidado con el mutex_lock!!
+    } else {
+        free(queue_pop(modulo->procesos_en_espera));
     }
-    buffer->stream = malloc(sizeof(pcb->pid) + sizeof(tiempo));
-    if (buffer->stream == NULL) {
-        // TODO: Ver que pasa en este caso. Tal vez podemos mandar el proceso a EXIT en vez de abortar;
-        log_error_and_abort(logger, "No hay memoria suficiente para crear el stream necesario");
-    }
-    buffer_add_uint32(buffer, pcb->pid);
-    buffer_add_uint32(buffer, tiempo);
 
-    t_paquete * paquete = malloc(sizeof(t_paquete));
-    paquete->codigo_operacion = CONEXION_IO;
-    paquete->buffer = buffer;
-
-    uint32_t tamanio_a_enviar = buffer->size + sizeof(paquete->codigo_operacion) + sizeof(uint32_t);
-    void * a_enviar = malloc(tamanio_a_enviar);
-    int offset = 0;
-
-    memcpy(a_enviar + offset, &(paquete->codigo_operacion), sizeof(paquete->codigo_operacion));
-    offset += sizeof(paquete->codigo_operacion);
-    memcpy(a_enviar + offset, &(paquete->buffer->size), sizeof(uint32_t));
-    offset += sizeof(uint32_t);
-    memcpy(a_enviar + offset, paquete->buffer->stream, paquete->buffer->size);
-
-    send(instancia->socket, a_enviar, tamanio_a_enviar, 0);
-
-    free(a_enviar);
-    buffer_destroy(buffer);
-    free(paquete);
+    pthread_mutex_unlock(&(modulo->semaforo_instancias));
 }

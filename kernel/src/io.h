@@ -4,6 +4,7 @@
 #include <commons/collections/list.h>
 #include <commons/collections/queue.h>
 #include <procesos.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <utils/comunicaciones.h>
 
@@ -18,20 +19,21 @@ typedef struct {
 } instancia_io_t;
 
 typedef struct {
-    t_queue *procesos_en_espera;
-    t_list *instancias;
+    t_queue * procesos_en_espera;
+    t_list * instancias;
+    pthread_mutex_t semaforo_instancias;
 } io_t;
 
 typedef struct {
-    pcb_t *proceso;
+    pcb_t * proceso;
     uint32_t tiempo;
 } proceso_en_espera_t;
 
-extern t_dictionary *modulos_io;
+extern t_dictionary * modulos_io;
 
 //___Prototipos___
 
 void init();
 void manejar_conexion_inicial_io(int socket);
-char *recibir_string(int socket);
+char * recibir_string(int socket);
 #endif
