@@ -1,6 +1,7 @@
 #include <commons/config.h>
 #include <commons/log.h>
 #include <commons/string.h>
+#include <utils/comunicaciones.h>
 #include <utils/init.c>
 
 char * ip_kernel;
@@ -47,7 +48,13 @@ int main(int argc, char * argv[]) {
     free(dispositivo_io->nombre);
     free(dispositivo_io);
 
-    t_paquete * paquete = crear_paquete(CONEXION_IO, buffer);
+    // t_paquete * paquete = crear_paquete(CONEXION_IO, buffer);
+    t_paquete * paquete = malloc(sizeof(t_paquete));
+    if (paquete == NULL) {
+        log_error_and_abort(logger, "No hay memoria suficiente para crear el paquete");
+    }
+    paquete->codigo_operacion = CONEXION_IO;
+    paquete->buffer = buffer;
     ssize_t bytes_enviados = enviar_paquete(conexion_kernel, paquete, 0);
     destruir_paquete(paquete);
 

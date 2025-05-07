@@ -154,7 +154,7 @@ ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags) {
     return bytes_enviados;
 }
 
-t_paquete * recibir_paquete(socket) {
+t_paquete * recibir_paquete(int socket) {
     t_paquete * paquete = malloc(sizeof(t_paquete));
     if (paquete == NULL) {
         log_error_and_abort(logger, "No hay memoria suficiente para crear el paquete");

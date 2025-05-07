@@ -34,5 +34,6 @@ extern t_dictionary * modulos_io;
 //___Prototipos___
 
 void init();
-void manejar_conexion_inicial_io(int socket);
+void * manejar_conexion_inicial_io(void * socket);
+void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo);
 #endif

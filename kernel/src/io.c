@@ -6,14 +6,18 @@ void init() {
     modulos_io = dictionary_create();
 }
 
-void manejar_conexion_inicial_io(int socket) {
+void * manejar_conexion_inicial_io(void * _socket) {
+    int socket = *((int *)_socket);
+    t_paquete * paquete = recibir_paquete(socket);
     // TODO: Agregar mutex_lock sobre el diccionario modulos_io
-    if (recibir_codigo_operacion(socket) != CONEXION_IO) {
+    if (paquete->codigo_operacion != CONEXION_IO) {
+        destruir_paquete(paquete);
         // TODO Probablemente haya que matar solo al hilo. Revisar
         log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para inicializar un módulo de IO");
     }
 
-    char * nombre_modulo = recibir_string(socket);
+    char * nombre_modulo = buffer_read_string(paquete->buffer, NULL);
+    destruir_paquete(paquete);
     // TODO: Mejorar nombre de variable; modulos_equivalentes refiere a todas las conexiones existentes con un módulo con el mismo nombre
     io_t * modulo = dictionary_get(modulos_io, nombre_modulo);
     if (modulo == NULL) {
@@ -35,6 +39,11 @@ void manejar_conexion_inicial_io(int socket) {
     instancia->socket = socket;
     list_add(modulo->instancias, instancia);
     // TODO: Revisar si hay procesos en espera para esta IO, si hay, asignarle uno
+    sleep(10);
+    proceso_en_espera_t * proceso_en_espera = queue_peek(modulo->procesos_en_espera);
+    if (proceso_en_espera != NULL) {
+        usar_io(proceso_en_espera->proceso, nombre_modulo, proceso_en_espera->tiempo);
+    }
 }
 
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
