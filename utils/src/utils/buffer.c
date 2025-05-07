@@ -59,9 +59,18 @@ void buffer_add_string(t_buffer * buffer, char * string) {
     buffer_add(buffer, string, length);
 }
 
-char * buffer_read_string(t_buffer * buffer, uint32_t * length) {
-    *length = buffer_read_uint32(buffer);
-    char * string = malloc(*length);
-    buffer_read(buffer, string, *length);
+/*
+Lee del buffer un string de tamaño indefinido. La longitud del string a leer será determinada con información del propio buffer.
+@param buffer: t_buffer del que se obtendrá la información
+@param length_output: (Opcional) Puntero a uint32_t donde la función escribirá la cantidad de bytes pertenecientes al char* devuelto. Este parametro es opcionar, en caso de no estar interesado por la cantidad de bytes enviar NULL y será ignorado.
+*/
+char * buffer_read_string(t_buffer * buffer, uint32_t * length_output) {
+    int length = buffer_read_uint32(buffer);
+    // Hacemos el parámetro length_output opcional.
+    if (length_output != NULL) {
+        *length_output = length;
+    }
+    char * string = malloc(length);
+    buffer_read(buffer, string, length);
     return string;
 }

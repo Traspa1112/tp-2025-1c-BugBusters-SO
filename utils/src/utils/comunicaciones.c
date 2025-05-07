@@ -87,7 +87,7 @@ int crear_servidor_escucha_con_config(char * config_asociada_al_puerto, bool blo
 /*
 Recibe un uint16_t representando el valor numérico del código de operación y devuelve el valor casteado a `emun codigo_operacion`
 
-> [!Warning] El código de operación debe ser enviado y recibido como un `uint16_t`, nunca el enum directamente ya que esto podría producir inconsistencias
+@warning El código de operación debe ser enviado y recibido como un `uint16_t`, nunca el enum directamente ya que esto podría producir inconsistencias
 */
 enum codigo_operacion recibir_codigo_operacion(int socket) {
     uint16_t operacion;
