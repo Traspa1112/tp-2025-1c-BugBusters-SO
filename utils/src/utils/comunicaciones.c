@@ -1,5 +1,89 @@
 #include <utils/comunicaciones.h>
 
+int crear_conexion(char * ip, char * puerto) {
+    struct addrinfo hints;
+    struct addrinfo * server_info;
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = AI_PASSIVE;
+
+    int err = getaddrinfo(ip, puerto, &hints, &server_info);
+
+    if (err != 0) {
+        log_error_and_abort(logger, "%s", gai_strerror(err));
+    }
+
+    int socket_cliente = 0;
+
+    socket_cliente = socket(server_info->ai_family,
+                            server_info->ai_socktype,
+                            server_info->ai_protocol);
+
+    if (connect(socket_cliente, server_info->ai_addr, server_info->ai_addrlen) < 0) {
+        log_error_and_abort(logger, "Error estableciendo la conexion: %s", strerror(errno));
+    }
+
+    freeaddrinfo(server_info);
+
+    return socket_cliente;
+}
+
+int crear_servidor_escucha(char * puerto, bool bloqueante) {
+    struct addrinfo hints, *server_info;
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = AI_PASSIVE;
+
+    int err = getaddrinfo(NULL, puerto, &hints, &server_info);
+    if (err != 0) {
+        log_error_and_abort(logger, "%s", gai_strerror(err));
+    }
+
+    int fd_escucha = socket(
+        server_info->ai_family,
+        server_info->ai_socktype,
+        server_info->ai_protocol);
+
+    if (fd_escucha < 0) {
+        log_error_and_abort(logger, "Error obteniendo un socket de escucha para el puerto %s", puerto);
+    }
+
+    // Aprovecho el "lazy evaluation" del if para que sólo ejecute la syscall fcntl en caso de que el socket sea no bloqueante
+    if (!bloqueante && fcntl(fd_escucha, F_SETFL, O_NONBLOCK) < 0) {
+        // Si devuelve negativo, se produjo un error. Lo logueo y finalizo el programa
+        log_error_and_abort(logger, "Error haciendo el socket de escucha no bloqueante: %s", strerror(errno));
+    }
+
+    if (setsockopt(fd_escucha, SOL_SOCKET, SO_REUSEPORT, &(int){1}, sizeof(int)) < 0) {
+        log_error_and_abort(logger, "Error configurando el socket de escucha: %s.", strerror(errno));
+    }
+
+    if (bind(fd_escucha, server_info->ai_addr, server_info->ai_addrlen) < 0) {
+        log_error_and_abort(logger, "Error bindeando el socket de escucha: %s.", strerror(errno));
+    }
+
+    if (listen(fd_escucha, SOMAXCONN) < 0) {
+        log_error_and_abort(logger, "Error ejecutando listen en el socket de escucha: %s.", strerror(errno));
+    }
+
+    freeaddrinfo(server_info);
+
+    return fd_escucha;
+}
+
+int crear_servidor_escucha_con_config(char * config_asociada_al_puerto, bool bloqueante) {
+    if (config_has_property(config, config_asociada_al_puerto)) {
+        return crear_servidor_escucha(config_get_string_value(config, config_asociada_al_puerto), bloqueante);
+    }
+
+    log_error_and_abort(logger, "La configuracion [%s] es requerida", config_asociada_al_puerto);
+    return 0; // Es para que retorne algo <3
+}
+
 /*
 Recibe un uint16_t representando el valor numérico del código de operación y devuelve el valor casteado a `emun codigo_operacion`
 
@@ -17,6 +101,7 @@ enum codigo_operacion recibir_codigo_operacion(int socket) {
     return operacion;
 }
 
+// TODO: La función se encuentra deprecada. Eliminar cuando ya no se use
 char * recibir_string(int socket) {
     uint32_t largo_string;
     // TODO Ver si usamos un sizeof del uint o de la variable por si cambiamos el tipo de dato

@@ -1,7 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
+#include <utils/buffer.h>
 #include <utils/init.h>
-#include <utils/protocolo.h>
 
 t_buffer * buffer_create(uint32_t size) {
     t_buffer * buffer = malloc(sizeof(t_buffer));

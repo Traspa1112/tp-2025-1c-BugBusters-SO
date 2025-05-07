@@ -35,5 +35,4 @@ extern t_dictionary * modulos_io;
 
 void init();
 void manejar_conexion_inicial_io(int socket);
-char * recibir_string(int socket);
 #endif

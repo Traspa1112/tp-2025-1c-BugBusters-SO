@@ -1,30 +1,15 @@
-#ifndef UTILS_PROTOCOLO_H_
-#define UTILS_PROTOCOLO_H_
+#ifndef UTILS_BUFFER_H_
+#define UTILS_BUFFER_H_
 
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-enum codigo_operacion {
-    CONEXION_IO,
-    CONEXION_CPU,
-    INTERRUPCION,
-    CONEXION_MEMORIA,
-    CONEXION_KERNEL,
-    SOLICITUD_IO,
-    RESPUESTA_IO
-};
 
 typedef struct {
     uint32_t size;
     uint32_t offset;
     void * stream;
 } t_buffer;
-
-typedef struct {
-    enum codigo_operacion codigo_operacion;
-    t_buffer * buffer;
-} t_paquete;
 
 t_buffer * buffer_create(uint32_t size);
 void buffer_destroy(t_buffer * buffer);
