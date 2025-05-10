@@ -155,7 +155,7 @@ ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags) {
 }
 
 t_paquete * recibir_paquete(int socket) {
-    t_paquete * paquete = malloc(sizeof(t_paquete));
+    t_paquete * paquete = (t_paquete *)malloc(sizeof(t_paquete));
     if (paquete == NULL) {
         log_error_and_abort(logger, "No hay memoria suficiente para crear el paquete");
     }
@@ -170,7 +170,7 @@ t_paquete * recibir_paquete(int socket) {
     }
 
     paquete->buffer = buffer_create(tamanio_buffer);
-    bytes_recibidos = recv(socket, &(paquete->buffer->stream), tamanio_buffer, MSG_WAITALL);
+    bytes_recibidos = recv(socket, paquete->buffer->stream, tamanio_buffer, MSG_WAITALL);
     if (bytes_recibidos <= 0) {
         destruir_paquete(paquete);
         return NULL;

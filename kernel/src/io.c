@@ -2,6 +2,7 @@
 
 t_dictionary * modulos_io;
 
+// TODO: Cambiar de nombre
 void init() {
     modulos_io = dictionary_create();
 }
@@ -24,7 +25,7 @@ void * manejar_conexion_inicial_io(void * _socket) {
         modulo = malloc(sizeof(io_t));
         modulo->instancias = list_create();
         modulo->procesos_en_espera = queue_create();
-        if (!pthread_mutex_init(&(modulo->semaforo_instancias), NULL)) {
+        if (pthread_mutex_init(&(modulo->semaforo_instancias), NULL)) {
             // TODO Probablemente haya que matar solo al hilo. Revisar
             log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock perteneciente al módulo de IO %s", nombre_modulo);
         }
@@ -39,11 +40,7 @@ void * manejar_conexion_inicial_io(void * _socket) {
     instancia->socket = socket;
     list_add(modulo->instancias, instancia);
     // TODO: Revisar si hay procesos en espera para esta IO, si hay, asignarle uno
-    sleep(10);
-    proceso_en_espera_t * proceso_en_espera = queue_peek(modulo->procesos_en_espera);
-    if (proceso_en_espera != NULL) {
-        usar_io(proceso_en_espera->proceso, nombre_modulo, proceso_en_espera->tiempo);
-    }
+    ejecutar_io_si_es_posible(modulo);
 }
 
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
@@ -62,7 +59,7 @@ void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     proceso_en_espera->tiempo = tiempo;
 
     queue_push(modulo->procesos_en_espera, proceso_en_espera);
-    ejecutar_io_si_es_posible(nombre_io);
+    ejecutar_io_si_es_posible(modulo);
 }
 
 io_t * obtener_modulo_io(char * nombre_modulo) {

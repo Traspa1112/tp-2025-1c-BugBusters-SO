@@ -147,6 +147,7 @@ void inicializar_estructuras_conexion_con_modulos() {
 
 int main(int argc, char * argv[]) {
     inicializar();
+    init();
     validar_argumentos(argc, argv);
     // inicializar_puertos_escucha();
     inicializar_estructuras_conexion_con_modulos();

@@ -37,9 +37,9 @@ int main(int argc, char * argv[]) {
     log_info(logger, "Se recibio el nombre: %s", nombre);
 
     size_t bytes;
-
+    // TODO: Refactorizar
     t_dispositivo_io * dispositivo_io = malloc(sizeof(t_dispositivo_io));
-    dispositivo_io->nombre_length = string_length(nombre);
+    dispositivo_io->nombre_length = string_length(nombre) + 1;
     dispositivo_io->nombre = string_duplicate(nombre);
 
     t_buffer * buffer = buffer_create(sizeof(uint32_t) + dispositivo_io->nombre_length);
@@ -48,13 +48,7 @@ int main(int argc, char * argv[]) {
     free(dispositivo_io->nombre);
     free(dispositivo_io);
 
-    // t_paquete * paquete = crear_paquete(CONEXION_IO, buffer);
-    t_paquete * paquete = malloc(sizeof(t_paquete));
-    if (paquete == NULL) {
-        log_error_and_abort(logger, "No hay memoria suficiente para crear el paquete");
-    }
-    paquete->codigo_operacion = CONEXION_IO;
-    paquete->buffer = buffer;
+    t_paquete * paquete = crear_paquete(CONEXION_IO, buffer);
     ssize_t bytes_enviados = enviar_paquete(conexion_kernel, paquete, 0);
     destruir_paquete(paquete);
 
