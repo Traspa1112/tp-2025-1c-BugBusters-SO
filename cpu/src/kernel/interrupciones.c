@@ -1,4 +1,5 @@
 #include <kernel/interrupciones.h>
+#include <cpu.h>
 #include <utils/comunicaciones.h>
 #include <pthread.h>
 
@@ -23,8 +24,14 @@ static void* hilo_interrupciones(void* args)
 
         // Log requerido
         log_info(logger, "## Llega interrupción al puerto Interrupt");
+        uint32_t id_proceso = buffer_read_uint32(solicitud->buffer);
 
-        // Notificar interrupción TODO
+        // Notificar interrupción
+        bool interrupcion_notificada = notificar_interrupcion(id_proceso);
+        destruir_paquete(solicitud);
+        if(!interrupcion_notificada) {
+            log_warning(logger, "Interrupción no notificada para el proceso %d", id_proceso);
+        }
     }
 
     return NULL;

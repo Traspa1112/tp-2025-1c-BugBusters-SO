@@ -1,4 +1,5 @@
 #include <kernel/dispatch.h>
+#include <cpu.h>
 #include <utils/comunicaciones.h>
 #include <utils/logs.h>
 #include <pthread.h>
@@ -29,7 +30,10 @@ static void* hilo_dispatch(void* args)
             continue;
         }
 
-        // TODO: Dispatch de procesos
+        // Dispatch de procesos
+        uint32_t id_proceso = buffer_read_uint32(solicitud->buffer);
+        uint32_t pc = buffer(solicitud->buffer);
+        resultado_dispatch_t resultado = despachar_proceso(id_proceso, pc);
     }
 
     return NULL;
