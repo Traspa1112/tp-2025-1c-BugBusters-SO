@@ -1,16 +1,18 @@
 #include <io.h>
 
 t_dictionary * modulos_io;
+pthread_mutex_t lock_modulos_io;
 
-// TODO: Cambiar de nombre
-void init() {
+void init_io() {
     modulos_io = dictionary_create();
+    if (pthread_mutex_init(&lock_modulos_io, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para el diccionario de modulos. Error: %s", strerror(errno));
+    }
 }
 
 void * manejar_conexion_inicial_io(void * _socket) {
     int socket = *((int *)_socket);
     t_paquete * paquete = recibir_paquete(socket);
-    // TODO: Agregar mutex_lock sobre el diccionario modulos_io
     if (paquete->codigo_operacion != CONEXION_IO) {
         destruir_paquete(paquete);
         // TODO Probablemente haya que matar solo al hilo. Revisar
@@ -20,9 +22,12 @@ void * manejar_conexion_inicial_io(void * _socket) {
     char * nombre_modulo = buffer_read_string(paquete->buffer, NULL);
     destruir_paquete(paquete);
 
+    pthread_mutex_lock(&lock_modulos_io); // FIXME: Evaluar error devuelto
+
     io_t * modulo = dictionary_get(modulos_io, nombre_modulo);
     if (modulo == NULL) {
         modulo = malloc(sizeof(io_t));
+        modulo->nombre = string_duplicate(nombre_modulo);
         modulo->instancias = list_create();
         modulo->procesos_en_espera = queue_create();
         if (pthread_mutex_init(&(modulo->lock_lista_instancias), NULL) == -1) {
@@ -50,7 +55,12 @@ void * manejar_conexion_inicial_io(void * _socket) {
     instancia->modulo = modulo;
     instancia->estado = LIBRE;
     instancia->socket = socket;
+
+    pthread_mutex_lock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
     list_add(modulo->instancias, instancia);
+    pthread_mutex_unlock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
+    pthread_mutex_unlock(&lock_modulos_io);                 // FIXME: Evaluar error devuelto
+
     if (sem_post(&(modulo->sem_instancias_disponibles)) == -1) {
         // TODO Probablemente haya que matar solo al hilo. Revisar
         log_error_and_abort(logger, "Se producido un error al registrar la instancia del modulo de IO %s como disponible en el semaforo. Error: %s", nombre_modulo, strerror(errno));
@@ -80,11 +90,7 @@ void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     queue_push(modulo->procesos_en_espera, proceso_en_espera);
     pthread_mutex_unlock(&(modulo->lock_queue_procesos));
 
-    sem_post(&(modulo->sem_procesos_esperando)); // TODO: Evaluar error devuelto
-}
-
-io_t * obtener_modulo_io(char * nombre_modulo) {
-    return dictionary_get(modulos_io, nombre_modulo);
+    sem_post(&(modulo->sem_procesos_esperando)); // FIXME: Evaluar error devuelto
 }
 
 instancia_io_t * obtener_primer_instancia_io_disponible(io_t * modulo) {
@@ -133,6 +139,7 @@ void * ejecutar_io(void * _instancia) {
     if (bytes_enviados <= 0) {
         sem_post(instancia->modulo->procesos_en_espera); // Devuelvo el semaforo a como estaba ya que el proceso seguirá esperando.
         eliminar_instancia_io(instancia);
+        return;
     } else {
         free(queue_pop(instancia->modulo->procesos_en_espera));
     }
@@ -159,11 +166,60 @@ void * ejecutar_io(void * _instancia) {
         // TODO: Revisar qué hacer en caso de que no coincidan
         log_error_and_abort(logger, "El PID del proceso no coincide con el recibido del IO");
     }
-
-    sem_post(&(instancia->modulo->sem_instancias_disponibles)); // TODO: Evaluar error devuelto
+    proceso->estado = READY; // TODO: Revisar si el estado debería ser READY o SUSP_READY
+    instancia->estado = LIBRE;
+    sem_post(&(instancia->modulo->sem_instancias_disponibles)); // FIXME: Evaluar error devuelto
 }
 
 void eliminar_instancia_io(instancia_io_t * instancia) {
-    // TODO: Manejar error de conexión con el módulo de IO. Eliminar instancia. Si era la única instancia, eliminar módulo del diccionario de módulos y mandar todos los procesos bloqueados a EXIT. Generar logs acordes
-    // Tener cuidado con el mutex_lock!!
+    // Guardo una referencia al modulo correspondiente en caso de que sea la única instancia
+    io_t * modulo = instancia->modulo;
+
+    pthread_mutex_lock(&modulos_io);                      // FIXME: Evaluar error devuelto
+    pthread_mutex_lock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
+
+    // Libero el socket asociado a la instancia que estoy eliminando
+    close(instancia->socket); // TODO: Revisar si es la forma correcta de liberar un socket
+    if (list_remove_element(modulo->instancias, instancia)) {
+        free(instancia);
+        // Si la lista está vacía debo eliminar todo registro del módulo
+        if (list_is_empty(modulo->instancias)) {
+            // Empiezo eliminandolo del diccionario de módulos para poder desbloquearlo cuanto antes
+            dictionary_remove(modulos_io, modulo->nombre);
+            pthread_mutex_unlock(&modulos_io);
+
+            // Elimino la lista de instancias que se encuentra vacía y ya no será necesaria
+            list_destroy(modulo->instancias);
+
+            // Elimino el hilo que evalua la posibilidad de ejecutar nuevos procesos en este modulo de IO en paticular
+            pthread_kill(modulo->hilo_evaluador); // FIXME: Evaluar error devuelto
+
+            proceso_en_espera_t * proceso_pendiente;
+            while (proceso_pendiente = queue_pop(modulo->procesos_en_espera) != NULL) {
+                // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
+                // TODO: Consultar si tendría sentido mantener los procesos esperando en caso de que aparezca una nueva instancia de este tipo.
+                proceso_pendiente->proceso->estado = EXIT;
+                free(proceso_pendiente);
+            }
+            queue_destroy(modulo->procesos_en_espera);
+
+            pthread_mutex_destroy(&(modulo->lock_queue_procesos));   // FIXME: Evaluar error devuelto
+            pthread_mutex_destroy(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
+
+            sem_destroy(&(modulo->sem_instancias_disponibles)); // FIXME: Evaluar eror devuelto
+            sem_destroy(&(modulo->sem_procesos_esperando));     // FIXME: Evaluar eror devuelto
+
+            // Libero el espacio en memoria utilizado para guardar el nombre del módulo que acabo de eliminar
+            free(modulo->nombre);
+            // Libero el espacio en memoria utilizado para guardar el struct del módulo que acabo de eliminar
+            free(modulo);
+        } else {
+            pthread_mutex_unlock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
+            pthread_mutex_unlock(&modulos_io);
+        }
+    } else {
+        log_error(logger, "KERNEL: IO Handler - La instancia del modulo de IO %s que se desea eliminar no fue encontrada", instancia->modulo->nombre);
+        pthread_mutex_unlock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
+        pthread_mutex_unlock(&modulos_io);
+    }
 }
