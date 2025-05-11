@@ -137,6 +137,20 @@ void * ejecutar_io(void * _instancia) {
     }
     pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
     // TODO: Esperar a que la instancia responda. En caso de desconexión, mandar el proceso a exit;
+    t_paquete * paquete_respuesta_io = recibir_paquete(socket);
+    if (paquete_respuesta_io->codigo_operacion != RESPUESTA_IO) {
+        destruir_paquete(paquete_respuesta_io);
+        // TODO Probablemente haya que matar solo al hilo. Revisar
+        log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para recibir la respuesta de IO");
+    }
+
+    uint32_t * pid = buffer_read_uint32(paquete_respuesta_io->buffer, NULL);
+    destruir_paquete(paquete_respuesta_io);
+    if (proceso_en_espera->proceso->pid != pid) {
+        // TODO: Revisar qué hacer en caso de que no coincidan
+        log_error_and_abort(logger, "El PID del proceso no coincide con el recibido del IO");
+    }
+
     sem_post(&(instancia->modulo->sem_instancias_disponibles)); // TODO: Evaluar error devuelto
 }
 
