@@ -5,6 +5,7 @@
 #include <commons/collections/queue.h>
 #include <procesos.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include <stdint.h>
 #include <utils/comunicaciones.h>
 
@@ -14,6 +15,7 @@ enum Estado_IO {
 };
 
 typedef struct {
+    io_t * modulo;
     enum Estado_IO estado;
     int socket;
 } instancia_io_t;
@@ -21,7 +23,11 @@ typedef struct {
 typedef struct {
     t_queue * procesos_en_espera;
     t_list * instancias;
-    pthread_mutex_t semaforo_instancias;
+    pthread_mutex_t lock_lista_instancias;
+    pthread_mutex_t lock_queue_procesos;
+    sem_t sem_procesos_esperando;
+    sem_t sem_instancias_disponibles;
+    pthread_t hilo_evaluador; // TODO: Buscar mejor nombre. Es el hilo con el while true q evalua si se puede ejecutar algo
 } io_t;
 
 typedef struct {

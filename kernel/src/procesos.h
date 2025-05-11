@@ -15,6 +15,7 @@ enum estado_proceso {
 
 typedef struct {
     uint32_t pid;
+    enum estado_proceso estado;
     uint16_t pc;
     uint16_t me[7];
     double mt[7];

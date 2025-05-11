@@ -19,36 +19,54 @@ void * manejar_conexion_inicial_io(void * _socket) {
 
     char * nombre_modulo = buffer_read_string(paquete->buffer, NULL);
     destruir_paquete(paquete);
-    // TODO: Mejorar nombre de variable; modulos_equivalentes refiere a todas las conexiones existentes con un módulo con el mismo nombre
+
     io_t * modulo = dictionary_get(modulos_io, nombre_modulo);
     if (modulo == NULL) {
         modulo = malloc(sizeof(io_t));
         modulo->instancias = list_create();
         modulo->procesos_en_espera = queue_create();
-        if (pthread_mutex_init(&(modulo->semaforo_instancias), NULL) == -1) {
+        if (pthread_mutex_init(&(modulo->lock_lista_instancias), NULL) == -1) {
             // TODO Probablemente haya que matar solo al hilo. Revisar
-            log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock perteneciente al módulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
+            log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock perteneciente a la lista de instancias del modulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
+        }
+        if (pthread_mutex_init(&(modulo->lock_queue_procesos), NULL) == -1) {
+            // TODO Probablemente haya que matar solo al hilo. Revisar
+            log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock perteneciente a la cola de procesos del modulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
+        }
+        if (sem_init(&(modulo->sem_instancias_disponibles), 0, 0) == -1) {
+            // TODO Probablemente haya que matar solo al hilo. Revisar
+            log_error_and_abort(logger, "Se producido un error al inicializar el semaforo de instancias perteneciente al modulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
+        }
+        if (sem_init(&(modulo->sem_procesos_esperando), 0, 0) == -1) {
+            // TODO Probablemente haya que matar solo al hilo. Revisar
+            log_error_and_abort(logger, "Se producido un error al inicializar el semaforo de procesos perteneciente al modulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
         }
         dictionary_put(modulos_io, nombre_modulo, modulo);
+
+        pthread_create(&(modulo->hilo_evaluador), NULL, ejecutar_io_si_es_posible, modulo);
+    }
+
+    instancia_io_t * instancia = malloc(sizeof(instancia_io_t));
+    instancia->modulo = modulo;
+    instancia->estado = LIBRE;
+    instancia->socket = socket;
+    list_add(modulo->instancias, instancia);
+    if (sem_post(&(modulo->sem_instancias_disponibles)) == -1) {
+        // TODO Probablemente haya que matar solo al hilo. Revisar
+        log_error_and_abort(logger, "Se producido un error al registrar la instancia del modulo de IO %s como disponible en el semaforo. Error: %s", nombre_modulo, strerror(errno));
     }
 
     log_info(logger, "Dispositivo IO conectado: %s", nombre_modulo);
     free(nombre_modulo);
-
-    instancia_io_t * instancia = malloc(sizeof(instancia_io_t));
-    instancia->estado = LIBRE;
-    instancia->socket = socket;
-    list_add(modulo->instancias, instancia);
-    // TODO: Revisar si hay procesos en espera para esta IO, si hay, asignarle uno
-    ejecutar_io_si_es_posible(modulo);
 }
 
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     io_t * modulo = dictionary_get(modulos_io, nombre_io);
     if (modulo == NULL) {
-        // TODO: Enviar el proceso a exit
+        pcb->estado = EXIT;
+        return;
     }
-    // TODO: Bloquear el proceso
+    pcb->estado = BLOCKED; // TODO: Revisar que pasa con el susp_blocked;
     proceso_en_espera_t * proceso_en_espera = malloc(sizeof(proceso_en_espera_t));
     if (proceso_en_espera == NULL) {
         // TODO: Mejorar el nombre
@@ -58,16 +76,15 @@ void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     proceso_en_espera->proceso = pcb;
     proceso_en_espera->tiempo = tiempo;
 
+    pthread_mutex_lock(&(modulo->lock_queue_procesos));
     queue_push(modulo->procesos_en_espera, proceso_en_espera);
-    ejecutar_io_si_es_posible(modulo);
+    pthread_mutex_unlock(&(modulo->lock_queue_procesos));
+
+    sem_post(&(modulo->sem_procesos_esperando)); // TODO: Evaluar error devuelto
 }
 
 io_t * obtener_modulo_io(char * nombre_modulo) {
     return dictionary_get(modulos_io, nombre_modulo);
-}
-
-bool hay_procesos_esperando_io(io_t * modulo) {
-    return !queue_is_empty(modulo->procesos_en_espera);
 }
 
 instancia_io_t * obtener_primer_instancia_io_disponible(io_t * modulo) {
@@ -79,21 +96,28 @@ instancia_io_t * obtener_primer_instancia_io_disponible(io_t * modulo) {
     return list_find(modulo->instancias, _esta_disponible);
 }
 
-bool hay_instancias_disponibles(io_t * modulo) {
-    return obtener_primer_instancia_io_disponible(modulo) != NULL;
+void ejecutar_io_si_es_posible(void * _modulo) {
+    io_t * modulo = (io_t *)_modulo;
+    while (1) {
+        sem_wait(&modulo->sem_procesos_esperando);
+        sem_wait(&modulo->sem_instancias_disponibles);
+
+        pthread_mutex_lock(&(modulo->lock_lista_instancias));
+
+        instancia_io_t * instancia = obtener_primer_instancia_io_disponible(modulo);
+        instancia->estado = OCUPADO;
+        pthread_mutex_unlock(&(modulo->lock_lista_instancias));
+
+        pthread_t * hilo;
+        pthread_create(&hilo, NULL, ejecutar_io, instancia);
+    }
 }
 
-void ejecutar_io_si_es_posible(io_t * modulo) {
-    pthread_mutex_lock(&(modulo->semaforo_instancias));
-    if (!hay_procesos_esperando_io(modulo) || !hay_instancias_disponibles(modulo)) {
-        // Si no es posible ejecutar ninguna operación de IO por alguno de los dos motivos, no continúo con la ejecución.
-        return;
-    }
+void * ejecutar_io(void * _instancia) {
+    instancia_io_t * instancia = (instancia_io_t *)_instancia;
+    pthread_mutex_lock(&(instancia->modulo->lock_queue_procesos));
 
-    instancia_io_t * instancia = obtener_primer_instancia_io_disponible(modulo);
-    instancia->estado = OCUPADO;
-
-    proceso_en_espera_t * proceso_en_espera = queue_peek(modulo->procesos_en_espera);
+    proceso_en_espera_t * proceso_en_espera = queue_peek(instancia->modulo->procesos_en_espera);
 
     t_buffer * buffer = buffer_create(sizeof(proceso_en_espera->proceso->pid) + sizeof(proceso_en_espera->tiempo));
 
@@ -106,11 +130,17 @@ void ejecutar_io_si_es_posible(io_t * modulo) {
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
-        // TODO: Manejar error de conexión con el módulo de IO. Eliminar instancia. Si era la única instancia, eliminar módulo del diccionario de módulos y mandar todos los procesos bloqueados a EXIT. Generar logs acordes
-        // Tener cuidado con el mutex_lock!!
+        sem_post(instancia->modulo->procesos_en_espera); // Devuelvo el semaforo a como estaba ya que el proceso seguirá esperando.
+        eliminar_instancia_io(instancia);
     } else {
-        free(queue_pop(modulo->procesos_en_espera));
+        free(queue_pop(instancia->modulo->procesos_en_espera));
     }
+    pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
+    // TODO: Esperar a que la instancia responda. En caso de desconexión, mandar el proceso a exit;
+    sem_post(&(instancia->modulo->sem_instancias_disponibles)); // TODO: Evaluar error devuelto
+}
 
-    pthread_mutex_unlock(&(modulo->semaforo_instancias));
+void eliminar_instancia_io(instancia_io_t * instancia) {
+    // TODO: Manejar error de conexión con el módulo de IO. Eliminar instancia. Si era la única instancia, eliminar módulo del diccionario de módulos y mandar todos los procesos bloqueados a EXIT. Generar logs acordes
+    // Tener cuidado con el mutex_lock!!
 }
