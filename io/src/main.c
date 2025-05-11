@@ -12,11 +12,6 @@ typedef struct {
     uint32_t tiempo;
 } t_operacion_io;
 
-typedef struct {
-    uint32_t nombre_length;
-    char * nombre;
-} t_dispositivo_io;
-
 int conexion_kernel;
 
 int main(int argc, char * argv[]) {
@@ -31,22 +26,12 @@ int main(int argc, char * argv[]) {
         printf("Ingresaste %d argumento%s. Los necesarios son 2\n", argc, argc == 1 ? "" : "s");
         abort();
     }
-    char * nombre = string_new();
-    nombre = argv[1];
 
+    char * nombre = argv[1];
     log_info(logger, "Se recibio el nombre: %s", nombre);
 
-    size_t bytes;
-    // TODO: Refactorizar
-    t_dispositivo_io * dispositivo_io = malloc(sizeof(t_dispositivo_io));
-    dispositivo_io->nombre_length = string_length(nombre) + 1;
-    dispositivo_io->nombre = string_duplicate(nombre);
-
-    t_buffer * buffer = buffer_create(sizeof(uint32_t) + dispositivo_io->nombre_length);
-    buffer_add_string(buffer, dispositivo_io->nombre);
-
-    free(dispositivo_io->nombre);
-    free(dispositivo_io);
+    t_buffer * buffer = buffer_create(sizeof(uint32_t) + string_length(nombre) + 1);
+    buffer_add_string(buffer, nombre);
 
     t_paquete * paquete = crear_paquete(CONEXION_IO, buffer);
     ssize_t bytes_enviados = enviar_paquete(conexion_kernel, paquete, 0);
@@ -63,19 +48,25 @@ int main(int argc, char * argv[]) {
 
         operacion.pid = buffer_read_uint32(paquete_recibido->buffer);
         operacion.tiempo = buffer_read_uint32(paquete_recibido->buffer);
+        destruir_paquete(paquete_recibido);
 
         log_info(logger, "## PID: %d - Inicio de IO - Tiempo: %d", operacion.pid, operacion.tiempo);
+        usleep(operacion.tiempo);
 
-        usleep(operacion.tiempo * 1000);
+        t_buffer * buffer = buffer_create(sizeof(uint32_t));
+        buffer_add_uint32(buffer, operacion.pid);
 
-        // TODO: Ver cómo comunico que fue exitoso
-        int respuesta = 1;
-        bytes = send(conexion_kernel, &respuesta, sizeof(int), 0);
+        t_paquete * paquete_enviado = crear_paquete(RESPUESTA_IO, buffer);
+        ssize_t bytes_enviados = enviar_paquete(conexion_kernel, paquete_enviado, 0);
+
+        if (bytes_enviados <= 0) {
+            // TODO: Ver si hay que abortar
+            log_error(logger, "Error al enviar la confirmación al kernel");
+        }
+
+        destruir_paquete(paquete_enviado);
 
         log_info(logger, "## PID: %d - Fin de IO", operacion.pid);
-
-        buffer_destroy(buffer);
-        free(paquete_recibido);
     }
 
     liberar();
