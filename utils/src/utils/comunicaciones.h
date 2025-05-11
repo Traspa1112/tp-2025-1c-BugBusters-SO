@@ -9,7 +9,8 @@ enum codigo_operacion {
     CONEXION_MEMORIA,
     CONEXION_KERNEL,
     SOLICITUD_IO,
-    RESPUESTA_IO
+    RESPUESTA_IO,
+    DESPACHO_PROC,
 };
 
 typedef struct {
