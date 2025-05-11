@@ -25,9 +25,9 @@ void * manejar_conexion_inicial_io(void * _socket) {
         modulo = malloc(sizeof(io_t));
         modulo->instancias = list_create();
         modulo->procesos_en_espera = queue_create();
-        if (pthread_mutex_init(&(modulo->semaforo_instancias), NULL)) {
+        if (pthread_mutex_init(&(modulo->semaforo_instancias), NULL) == -1) {
             // TODO Probablemente haya que matar solo al hilo. Revisar
-            log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock perteneciente al módulo de IO %s", nombre_modulo);
+            log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock perteneciente al módulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
         }
         dictionary_put(modulos_io, nombre_modulo, modulo);
     }
