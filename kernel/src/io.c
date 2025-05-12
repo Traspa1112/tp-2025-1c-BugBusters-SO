@@ -29,12 +29,13 @@ void * ejecutar_io(void * _instancia) {
 
     if (bytes_enviados <= 0) {
         sem_post(instancia->modulo->procesos_en_espera); // Devuelvo el semaforo a como estaba ya que el proceso seguirá esperando.
+        pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
         eliminar_instancia_io(instancia);
         return;
     } else {
         free(queue_pop(instancia->modulo->procesos_en_espera));
+        pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
     }
-    pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
     t_paquete * paquete_respuesta_io = recibir_paquete(socket);
 
     // En caso de que se produzca una desconexión con la instancia enviamos el proceso a exit y eliminamos la instancia
