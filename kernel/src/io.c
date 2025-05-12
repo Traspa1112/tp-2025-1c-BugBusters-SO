@@ -10,6 +10,92 @@ void init_io() {
     }
 }
 
+void * ejecutar_io(void * _instancia) {
+    instancia_io_t * instancia = (instancia_io_t *)_instancia;
+    pthread_mutex_lock(&(instancia->modulo->lock_queue_procesos));
+
+    proceso_en_espera_t * proceso_en_espera = queue_peek(instancia->modulo->procesos_en_espera);
+    pcb_t * proceso = proceso_en_espera->proceso;
+
+    t_buffer * buffer = buffer_create(sizeof(proceso_en_espera->proceso->pid) + sizeof(proceso_en_espera->tiempo));
+
+    buffer_add_uint32(buffer, proceso_en_espera->proceso->pid);
+    buffer_add_uint32(buffer, proceso_en_espera->tiempo);
+
+    t_paquete * paquete = crear_paquete(SOLICITUD_IO, buffer);
+
+    ssize_t bytes_enviados = enviar_paquete(instancia->socket, paquete, NULL);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        sem_post(instancia->modulo->procesos_en_espera); // Devuelvo el semaforo a como estaba ya que el proceso seguirá esperando.
+        eliminar_instancia_io(instancia);
+        return;
+    } else {
+        free(queue_pop(instancia->modulo->procesos_en_espera));
+    }
+    pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
+    t_paquete * paquete_respuesta_io = recibir_paquete(socket);
+
+    // En caso de que se produzca una desconexión con la instancia enviamos el proceso a exit y eliminamos la instancia
+    // TODO: Consultar si este comportamiento es correcto/esperable
+    if (paquete_respuesta_io == NULL) {
+        proceso->estado = EXIT;
+        eliminar_instancia_io(instancia);
+        return;
+    }
+
+    if (paquete_respuesta_io->codigo_operacion != RESPUESTA_IO) {
+        destruir_paquete(paquete_respuesta_io);
+        // TODO Probablemente haya que matar solo al hilo. Revisar
+        log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para recibir la respuesta de IO");
+    }
+
+    uint32_t * pid = buffer_read_uint32(paquete_respuesta_io->buffer);
+    destruir_paquete(paquete_respuesta_io);
+    if (proceso->pid != pid) {
+        // TODO: Revisar qué hacer en caso de que no coincidan
+        log_error_and_abort(logger, "El PID del proceso no coincide con el recibido del IO");
+    }
+    proceso->estado = READY; // TODO: Revisar si el estado debería ser READY o SUSP_READY
+    instancia->estado = LIBRE;
+    sem_post(&(instancia->modulo->sem_instancias_disponibles)); // FIXME: Evaluar error devuelto
+}
+
+instancia_io_t * obtener_primer_instancia_io_disponible(io_t * modulo) {
+    bool _esta_disponible(void * ptr) {
+        instancia_io_t * instancia = (instancia_io_t *)ptr;
+        return instancia->estado == LIBRE;
+    }
+
+    return list_find(modulo->instancias, _esta_disponible);
+}
+
+void ejecutar_io_si_es_posible(void * _modulo) {
+    pcb_t * pcb = malloc(sizeof(pcb_t));
+    if (pcb == NULL) {
+        // Loguear
+        log_error_and_abort(logger, "No hay memoria suficiente para crear el PCB");
+    }
+    pcb->pid = 1;
+    usar_io(pcb, "pepe", 10);
+    free(pcb);
+    io_t * modulo = (io_t *)_modulo;
+    while (1) {
+        sem_wait(&modulo->sem_procesos_esperando);
+        sem_wait(&modulo->sem_instancias_disponibles);
+
+        pthread_mutex_lock(&(modulo->lock_lista_instancias));
+
+        instancia_io_t * instancia = obtener_primer_instancia_io_disponible(modulo);
+        instancia->estado = OCUPADO;
+        pthread_mutex_unlock(&(modulo->lock_lista_instancias));
+
+        pthread_t * hilo;
+        pthread_create(&hilo, NULL, ejecutar_io, instancia);
+    }
+}
+
 void * manejar_conexion_inicial_io(void * _socket) {
     int socket = *((int *)_socket);
     t_paquete * paquete = recibir_paquete(socket);
@@ -91,84 +177,6 @@ void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     pthread_mutex_unlock(&(modulo->lock_queue_procesos));
 
     sem_post(&(modulo->sem_procesos_esperando)); // FIXME: Evaluar error devuelto
-}
-
-instancia_io_t * obtener_primer_instancia_io_disponible(io_t * modulo) {
-    bool _esta_disponible(void * ptr) {
-        instancia_io_t * instancia = (instancia_io_t *)ptr;
-        return instancia->estado == LIBRE;
-    }
-
-    return list_find(modulo->instancias, _esta_disponible);
-}
-
-void ejecutar_io_si_es_posible(void * _modulo) {
-    io_t * modulo = (io_t *)_modulo;
-    while (1) {
-        sem_wait(&modulo->sem_procesos_esperando);
-        sem_wait(&modulo->sem_instancias_disponibles);
-
-        pthread_mutex_lock(&(modulo->lock_lista_instancias));
-
-        instancia_io_t * instancia = obtener_primer_instancia_io_disponible(modulo);
-        instancia->estado = OCUPADO;
-        pthread_mutex_unlock(&(modulo->lock_lista_instancias));
-
-        pthread_t * hilo;
-        pthread_create(&hilo, NULL, ejecutar_io, instancia);
-    }
-}
-
-void * ejecutar_io(void * _instancia) {
-    instancia_io_t * instancia = (instancia_io_t *)_instancia;
-    pthread_mutex_lock(&(instancia->modulo->lock_queue_procesos));
-
-    proceso_en_espera_t * proceso_en_espera = queue_peek(instancia->modulo->procesos_en_espera);
-    pcb_t * proceso = proceso_en_espera->proceso;
-
-    t_buffer * buffer = buffer_create(sizeof(proceso_en_espera->proceso->pid) + sizeof(proceso_en_espera->tiempo));
-
-    buffer_add_uint32(buffer, proceso_en_espera->proceso->pid);
-    buffer_add_uint32(buffer, proceso_en_espera->tiempo);
-
-    t_paquete * paquete = crear_paquete(SOLICITUD_IO, buffer);
-
-    ssize_t bytes_enviados = enviar_paquete(instancia->socket, paquete, NULL);
-    destruir_paquete(paquete);
-
-    if (bytes_enviados <= 0) {
-        sem_post(instancia->modulo->procesos_en_espera); // Devuelvo el semaforo a como estaba ya que el proceso seguirá esperando.
-        eliminar_instancia_io(instancia);
-        return;
-    } else {
-        free(queue_pop(instancia->modulo->procesos_en_espera));
-    }
-    pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
-    t_paquete * paquete_respuesta_io = recibir_paquete(socket);
-
-    // En caso de que se produzca una desconexión con la instancia enviamos el proceso a exit y eliminamos la instancia
-    // TODO: Consultar si este comportamiento es correcto/esperable
-    if (paquete_respuesta_io == NULL) {
-        proceso->estado = EXIT;
-        eliminar_instancia_io(instancia);
-        return;
-    }
-
-    if (paquete_respuesta_io->codigo_operacion != RESPUESTA_IO) {
-        destruir_paquete(paquete_respuesta_io);
-        // TODO Probablemente haya que matar solo al hilo. Revisar
-        log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para recibir la respuesta de IO");
-    }
-
-    uint32_t * pid = buffer_read_uint32(paquete_respuesta_io->buffer);
-    destruir_paquete(paquete_respuesta_io);
-    if (proceso->pid != pid) {
-        // TODO: Revisar qué hacer en caso de que no coincidan
-        log_error_and_abort(logger, "El PID del proceso no coincide con el recibido del IO");
-    }
-    proceso->estado = READY; // TODO: Revisar si el estado debería ser READY o SUSP_READY
-    instancia->estado = LIBRE;
-    sem_post(&(instancia->modulo->sem_instancias_disponibles)); // FIXME: Evaluar error devuelto
 }
 
 void eliminar_instancia_io(instancia_io_t * instancia) {
