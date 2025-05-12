@@ -72,14 +72,6 @@ instancia_io_t * obtener_primer_instancia_io_disponible(io_t * modulo) {
 }
 
 void ejecutar_io_si_es_posible(void * _modulo) {
-    pcb_t * pcb = malloc(sizeof(pcb_t));
-    if (pcb == NULL) {
-        // Loguear
-        log_error_and_abort(logger, "No hay memoria suficiente para crear el PCB");
-    }
-    pcb->pid = 1;
-    usar_io(pcb, "pepe", 10);
-    free(pcb);
     io_t * modulo = (io_t *)_modulo;
     while (1) {
         sem_wait(&modulo->sem_procesos_esperando);
