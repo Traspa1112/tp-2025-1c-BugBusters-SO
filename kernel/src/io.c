@@ -28,7 +28,7 @@ void * ejecutar_io(void * _instancia) {
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
-        sem_post(instancia->modulo->procesos_en_espera); // Devuelvo el semaforo a como estaba ya que el proceso seguirá esperando.
+        sem_post(&(instancia->modulo->sem_procesos_esperando)); // Devuelvo el semaforo a como estaba ya que el proceso seguirá esperando.
         pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
         eliminar_instancia_io(instancia);
         return;
@@ -36,7 +36,7 @@ void * ejecutar_io(void * _instancia) {
         free(queue_pop(instancia->modulo->procesos_en_espera));
         pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
     }
-    t_paquete * paquete_respuesta_io = recibir_paquete(socket);
+    t_paquete * paquete_respuesta_io = recibir_paquete(instancia->socket);
 
     // En caso de que se produzca una desconexión con la instancia enviamos el proceso a exit y eliminamos la instancia
     // TODO: Consultar si este comportamiento es correcto/esperable
@@ -176,7 +176,7 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
     // Guardo una referencia al modulo correspondiente en caso de que sea la única instancia
     io_t * modulo = instancia->modulo;
 
-    pthread_mutex_lock(&modulos_io);                      // FIXME: Evaluar error devuelto
+    pthread_mutex_lock(&lock_modulos_io);                 // FIXME: Evaluar error devuelto
     pthread_mutex_lock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
 
     // Libero el socket asociado a la instancia que estoy eliminando
@@ -187,7 +187,7 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
         if (list_is_empty(modulo->instancias)) {
             // Empiezo eliminandolo del diccionario de módulos para poder desbloquearlo cuanto antes
             dictionary_remove(modulos_io, modulo->nombre);
-            pthread_mutex_unlock(&modulos_io);
+            pthread_mutex_unlock(&lock_modulos_io);
 
             // Elimino la lista de instancias que se encuentra vacía y ya no será necesaria
             list_destroy(modulo->instancias);
@@ -196,12 +196,15 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
             pthread_kill(modulo->hilo_evaluador); // FIXME: Evaluar error devuelto
 
             proceso_en_espera_t * proceso_pendiente;
-            while (proceso_pendiente = queue_pop(modulo->procesos_en_espera) != NULL) {
-                // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
-                // TODO: Consultar si tendría sentido mantener los procesos esperando en caso de que aparezca una nueva instancia de este tipo.
-                proceso_pendiente->proceso->estado = EXIT;
-                free(proceso_pendiente);
+            if (!queue_is_empty(modulo->procesos_en_espera)) {
+                while (proceso_pendiente = queue_pop(modulo->procesos_en_espera) != NULL) {
+                    // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
+                    // TODO: Consultar si tendría sentido mantener los procesos esperando en caso de que aparezca una nueva instancia de este tipo.
+                    proceso_pendiente->proceso->estado = EXIT;
+                    free(proceso_pendiente);
+                }
             }
+
             queue_destroy(modulo->procesos_en_espera);
 
             pthread_mutex_destroy(&(modulo->lock_queue_procesos));   // FIXME: Evaluar error devuelto
@@ -216,11 +219,13 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
             free(modulo);
         } else {
             pthread_mutex_unlock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
-            pthread_mutex_unlock(&modulos_io);
+            pthread_mutex_unlock(&lock_modulos_io);
         }
+        // TODO: Ver cómo obtenemos el nombre del módulo para loguearlo
+        log_trace(logger, "KERNEL: IO Handler - La instancia del modulo de IO se eliminó");
     } else {
         log_error(logger, "KERNEL: IO Handler - La instancia del modulo de IO %s que se desea eliminar no fue encontrada", instancia->modulo->nombre);
         pthread_mutex_unlock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
-        pthread_mutex_unlock(&modulos_io);
+        pthread_mutex_unlock(&lock_modulos_io);
     }
 }
