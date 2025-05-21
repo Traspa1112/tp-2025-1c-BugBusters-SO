@@ -3,7 +3,8 @@
 #define MEMORIA_MAIN_H_
 
 #include <stdint.h>
+#include <utils/init.h>
 
-uint32_t obtener_espacio_libre();
+void inicializar_memoria();
 
 #endif
