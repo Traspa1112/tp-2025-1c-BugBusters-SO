@@ -52,8 +52,6 @@ void * manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu->socket_interrupt = -1;
         cpu->identificador = identificador_cpu;
         dictionary_put(cpus_pendientes, cpu);
-    } else {
-        list_add(cpus, cpu);
     }
 
     if (esDispatch) {
