@@ -4,6 +4,7 @@
 
 int main(int argc, char* argv[]) {
     inicializar();
+    inicializar_configuracion();
     inicializar_memoria();
 
     int server_socket_fd = iniciar_servidor();

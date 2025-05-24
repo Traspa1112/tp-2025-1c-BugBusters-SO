@@ -30,12 +30,41 @@ void* manejar_cpu(void* client_socket_fd_ptr){
 
 void obtener_instruccion(t_paquete* paquete, int client_socket_fd){
     uint32_t pid = buffer_read_uint32(paquete->buffer);
-
-    enviar_paquete_confirmacion(client_socket_fd);
+    destruir_paquete(paquete);
 
     // TODO: Obtener la siguiente instrucción
+    char path[256];
+    snprintf(path, sizeof(path), "%s/%d.txt", memconfig.direccion_carpeta_instrucciones, pid);
 
-    log_info(logger, "## PID: %d - Obtener instrucción: <PC> - Instrucción: <INSTRUCCIÓN> <...ARGS>", pid);    
+    if(!existe_archivo(path)){
+        return;
+    }
+
+    FILE* archivo = fopen(path, "r");
+    fseek(archivo, 0, SEEK_END);
+    long buffer_size = ftell(archivo);
+    rewind(archivo);
+
+    t_buffer* buffer = buffer_create((uint32_t)buffer_size);
+
+    char instruccion[1024];
+    while(fgets(instruccion, sizeof(instruccion), archivo)){
+        // TODO: Imprimir en consola las instrucciones obtenidas
+        // log_info(logger, "## PID: %d - Obtener instrucción: <PC> - Instrucción: %s <...ARGS>", pid, instruccion);
+        
+        buffer_add_string(buffer, instruccion);
+    }
+
+    txt_close_file(archivo);
+
+    t_paquete* paquete_respuesta = crear_paquete(OBTENER_INSTRUCCION, buffer);
+    ssize_t bytes_enviados = enviar_paquete(client_socket_fd, paquete_respuesta, 0);
+    
+    if (bytes_enviados <= 0) {
+        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+    }
+
+    destruir_paquete(paquete_respuesta);
 }
 
 void escritura_lectura_usuario(t_paquete* paquete, int client_socket_fd){

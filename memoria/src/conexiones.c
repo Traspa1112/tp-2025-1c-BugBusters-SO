@@ -43,12 +43,16 @@ void* aceptar_nuevas_conexiones(void* server_socket_fd_ptr){
 
         switch(paquete->codigo_operacion){
             case CONEXION_KERNEL: {
+                log_info(logger, "## Kernel Conectado - FD del socket: %d", client_socket_fd);
+
                 pthread_t thread_id;
                 pthread_create(&thread_id, NULL, (void*) manejar_kernel, (void*)(intptr_t)client_socket_fd);
                 pthread_detach(thread_id);
                 break;
             }
             case CONEXION_CPU: {
+                log_info(logger, "## CPU Conectado - FD del socket: %d", client_socket_fd);
+
                 pthread_t thread_id;
                 pthread_create(&thread_id, NULL, (void*) manejar_cpu, (void*)(intptr_t)client_socket_fd);
                 pthread_detach(thread_id);
