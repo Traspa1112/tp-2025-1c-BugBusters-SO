@@ -66,12 +66,12 @@ void* aceptar_nuevas_conexiones(void* server_socket_fd_ptr){
     }
 }
 
-void enviar_paquete_confirmacion(int client_socket_fd){
+void enviar_paquete_confirmacion(int client_socket_fd, enum codigo_operacion codigo_operacion){
     char* mensaje = "OK";
     t_buffer* buffer = buffer_create(string_length(mensaje) + 1);
     buffer_add_string(buffer, mensaje);
 
-    t_paquete* paquete = crear_paquete(RESPUESTA_MEMORIA, buffer);
+    t_paquete* paquete = crear_paquete(codigo_operacion, buffer);
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd, paquete, 0);
     
     if (bytes_enviados <= 0) {

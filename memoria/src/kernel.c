@@ -36,8 +36,11 @@ void* manejar_kernel(void* client_socket_fd_ptr){
 void nuevo_proceso(t_paquete* paquete, int client_socket_fd){
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     uint32_t tamanio = buffer_read_uint32(paquete->buffer);
+    enum codigo_operacion codigo_operacion = paquete->codigo_operacion;
+    destruir_paquete(paquete);
 
-    enviar_paquete_confirmacion(client_socket_fd);
+    enviar_paquete_confirmacion(client_socket_fd, codigo_operacion);
+    destruir_paquete(paquete);
 
     // TODO: Crear el proceso
 
@@ -46,8 +49,10 @@ void nuevo_proceso(t_paquete* paquete, int client_socket_fd){
 
 void destruir_proceso(t_paquete* paquete, int client_socket_fd){
     uint32_t pid = buffer_read_uint32(paquete->buffer);
-
-    enviar_paquete_confirmacion(client_socket_fd);
+    enum codigo_operacion codigo_operacion = paquete->codigo_operacion;
+    destruir_paquete(paquete);
+    
+    enviar_paquete_confirmacion(client_socket_fd, codigo_operacion);
 
     // TODO: Destruir el proceso
 
@@ -56,8 +61,10 @@ void destruir_proceso(t_paquete* paquete, int client_socket_fd){
 
 void memory_dump_proceso(t_paquete* paquete, int client_socket_fd){
     uint32_t pid = buffer_read_uint32(paquete->buffer);
+    enum codigo_operacion codigo_operacion = paquete->codigo_operacion;
+    destruir_paquete(paquete);
 
-    enviar_paquete_confirmacion(client_socket_fd);
+    enviar_paquete_confirmacion(client_socket_fd, codigo_operacion);
 
     // TODO: Generar memory dump proceso
 
