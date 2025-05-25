@@ -30,14 +30,18 @@ typedef struct {
     void (*verificar_si_puede_ingresar_proceso_nuevo)();
     void (*manejar_proceso_nuevo)(pcb_t *);      // Realizar acciones necesarias una vez que el proceso pasa a NEW
     void (*manejar_proceso_finalizado)(pcb_t *); // Realizar acciones necesarias una vez que el proceso pasa a EXIT
+    /*
+        Si bien estas deberían ser responsabilidades del planificador de mediano plazo,
+        debido a que se pide que compartan algoritmo
+        es conveniente que las responsabildiades sean absorbidas por el de largo plazo.
+    */
+    void (*manejar_proceso_suspendido_bloqueado)(pcb_t *); // Realizar acciones necesarias una vez que el proceso pasa a SUSP_BLOCKED
+    void (*manejar_proceso_suspendido_listo)(pcb_t *);     // Realizar acciones necesarias una vez que el proceso pasa a SUSP_READY
 } planificador_largo_plazo_t;
 
 typedef struct {
     void (*inicializar_estructuras)();
-    void (*verificar_si_puede_ingresar_proceso_susp_listo)();
-    void (*manejar_proceso_bloqueado)(pcb_t *);            // Realizar acciones necesarias una vez que el proceso pasa a BLOCKED
-    void (*manejar_proceso_suspendido_bloqueado)(pcb_t *); // Realizar acciones necesarias una vez que el proceso pasa a SUSP_BLOCKED
-    void (*manejar_proceso_suspendido_listo)(pcb_t *);     // Realizar acciones necesarias una vez que el proceso pasa a SUSP_READY
+    void (*manejar_proceso_bloqueado)(pcb_t *); // Realizar acciones necesarias una vez que el proceso pasa a BLOCKED
 } planificador_mediano_plazo_t;
 
 typedef struct {
