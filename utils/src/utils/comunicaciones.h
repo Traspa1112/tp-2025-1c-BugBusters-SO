@@ -4,7 +4,8 @@
 
 enum codigo_operacion {
     CONEXION_IO,
-    CONEXION_CPU,
+    CONEXION_CPU_DISPATCH,
+    CONEXION_CPU_INTERRUPT,
     INTERRUPCION,
     CONEXION_MEMORIA,
     NUEVO_PROCESO,
@@ -16,7 +17,7 @@ enum codigo_operacion {
     CONEXION_KERNEL,
     SOLICITUD_IO,
     RESPUESTA_IO,
-    DESPACHO_PROC,
+    SOLICITUD_EJECUCION_CPU
 };
 
 typedef struct {

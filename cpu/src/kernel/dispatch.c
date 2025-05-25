@@ -84,7 +84,7 @@ static t_paquete* crear_respuesta(estado_proceso_t* estado_proceso)
         }
     }
 
-    return crear_paquete(DESPACHO_PROC,  buffer);
+    return crear_paquete(SOLICITUD_EJECUCION_CPU,  buffer);
 }
 
 static void enviar_respuesta(t_paquete* respuesta)
@@ -106,7 +106,7 @@ static void* hilo_dispatch(void* args)
             continue;
         }
 
-        if(solicitud->codigo_operacion != DESPACHO_PROC) {
+        if(solicitud->codigo_operacion != SOLICITUD_EJECUCION_CPU) {
             enum codigo_operacion codigo_operacion = solicitud->codigo_operacion;
             destruir_paquete(solicitud);
             log_error_and_abort(logger, "Operacion inválida: \"%d\"", codigo_operacion);
