@@ -1,6 +1,7 @@
 #ifndef KERNEL_PROCESOS_H
 #define KERNEL_PROCESOS_H
 
+#include <commons/collections/queue.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <utils/init.h>
@@ -11,7 +12,7 @@ enum estado_proceso {
     SUSP_READY = 2,
     BLOCKED = 3,
     SUSP_BLOCKED = 4,
-    EXEC = 5,
+    RUNNING = 5,
     EXIT = 6
 };
 
@@ -25,17 +26,22 @@ typedef struct {
 } pcb_t;
 
 typedef struct {
-    void (*manejar_proceso_nuevo)(pcb_t *);                // Realizar acciones necesarias una vez que el proceso pasa a NEW
-    void (*manejar_proceso_suspendido_bloqueado)(pcb_t *); // Realizar acciones necesarias una vez que el proceso pasa a SUSP_BLOCKED
-    void (*manejar_proceso_suspendido_listo)(pcb_t *);     // Realizar acciones necesarias una vez que el proceso pasa a SUSP_READY
-    void (*manejar_proceso_finalizado)(pcb_t *);           // Realizar acciones necesarias una vez que el proceso pasa a EXIT
+    void (*inicializar_estructuras)();
+    void (*verificar_si_puede_ingresar_proceso_nuevo)();
+    void (*manejar_proceso_nuevo)(pcb_t *);      // Realizar acciones necesarias una vez que el proceso pasa a NEW
+    void (*manejar_proceso_finalizado)(pcb_t *); // Realizar acciones necesarias una vez que el proceso pasa a EXIT
 } planificador_largo_plazo_t;
 
 typedef struct {
-    void (*manejar_proceso_bloqueado)(pcb_t *); // Realizar acciones necesarias una vez que el proceso pasa a BLOCKED
+    void (*inicializar_estructuras)();
+    void (*verificar_si_puede_ingresar_proceso_susp_listo)();
+    void (*manejar_proceso_bloqueado)(pcb_t *);            // Realizar acciones necesarias una vez que el proceso pasa a BLOCKED
+    void (*manejar_proceso_suspendido_bloqueado)(pcb_t *); // Realizar acciones necesarias una vez que el proceso pasa a SUSP_BLOCKED
+    void (*manejar_proceso_suspendido_listo)(pcb_t *);     // Realizar acciones necesarias una vez que el proceso pasa a SUSP_READY
 } planificador_mediano_plazo_t;
 
 typedef struct {
+    void (*inicializar_estructuras)();
     void (*manejar_proceso_listo)(pcb_t *); // Realizar acciones necesarias una vez que el proceso pasa a READY
 } planificador_corto_plazo_t;
 
@@ -44,8 +50,11 @@ extern planificador_mediano_plazo_t planificador_mediano_plazo;
 extern planificador_corto_plazo_t planificador_corto_plazo;
 
 extern planificador_largo_plazo_t planificador_largo_plazo_fifo;
-extern planificador_largo_plazo_t planificador_largo_plazo_sjf;
+extern planificador_largo_plazo_t planificador_largo_plazo_pmcp;
 
 extern planificador_mediano_plazo_t planificador_mediano_plazo_utn;
+
+extern planificador_corto_plazo_t planificador_corto_plazo_fifo;
+extern planificador_corto_plazo_t planificador_corto_plazo_sjf;
 
 #endif
