@@ -41,7 +41,7 @@ void * ejecutar_io(void * _instancia) {
     // En caso de que se produzca una desconexión con la instancia enviamos el proceso a exit y eliminamos la instancia
     // TODO: Consultar si este comportamiento es correcto/esperable
     if (paquete_respuesta_io == NULL) {
-        proceso->estado = EXIT;
+        proceso->estado = SYSCALL_EXIT;
         eliminar_instancia_io(instancia);
         return;
     }
@@ -152,7 +152,7 @@ void * manejar_conexion_inicial_io(void * _socket) {
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     io_t * modulo = dictionary_get(modulos_io, nombre_io);
     if (modulo == NULL) {
-        pcb->estado = EXIT;
+        pcb->estado = SYSCALL_EXIT;
         return;
     }
     pcb->estado = BLOCKED; // TODO: Revisar que pasa con el susp_blocked;
@@ -200,7 +200,7 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
                 while (proceso_pendiente = queue_pop(modulo->procesos_en_espera) != NULL) {
                     // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
                     // TODO: Consultar si tendría sentido mantener los procesos esperando en caso de que aparezca una nueva instancia de este tipo.
-                    proceso_pendiente->proceso->estado = EXIT;
+                    proceso_pendiente->proceso->estado = SYSCALL_EXIT;
                     free(proceso_pendiente);
                 }
             }

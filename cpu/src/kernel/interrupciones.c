@@ -26,13 +26,13 @@ static void* hilo_interrupciones(void* args)
 
         // Log requerido
         log_info(logger, "## Llega interrupción al puerto Interrupt");
-        uint32_t id_proceso = buffer_read_uint32(solicitud->buffer);
+        uint32_t pid = buffer_read_uint32(solicitud->buffer);
 
         // Notificar interrupción
-        bool interrupcion_notificada = notificar_interrupcion(id_proceso);
+        bool interrupcion_notificada = notificar_interrupcion(pid);
         destruir_paquete(solicitud);
         if(!interrupcion_notificada) {
-            log_warning(logger, "Interrupción no notificada para el proceso %d", id_proceso);
+            log_warning(logger, "Interrupción no notificada para el proceso %d", pid);
         }
 
         // TODO: Responderle al kernel
@@ -41,7 +41,7 @@ static void* hilo_interrupciones(void* args)
     return NULL;
 }
 
-pthread_t crear_hilo_interrupciones(char* ip, char* puerto)
+void crear_hilo_interrupciones(char* ip, char* puerto)
 {
     fd_interrupciones = crear_conexion(ip, puerto);
     // No es necesario revisar el socket porque crear_conexion() asegura que 
@@ -54,5 +54,5 @@ pthread_t crear_hilo_interrupciones(char* ip, char* puerto)
         log_error_and_abort(logger, "Error al crear hilo de interrupciones! Error: \"%s\"",  strerror(error_code));
     }
 
-    return hilo;
+    pthread_detach(hilo);
 }

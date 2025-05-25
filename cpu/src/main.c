@@ -18,8 +18,6 @@
 #define KEY_PUERTO_KERNEL_DISPATCH "PUERTO_KERNEL_DISPATCH"
 #define KEY_PUERTO_KERNEL_INTERRUPT "PUERTO_KERNEL_INTERRUPT"
 
-static pthread_t hilo_dispatch;
-static pthread_t hilo_interrupciones;
 static pthread_t hilo_cpu;
 
 static char* crear_ruta_archivo_log(const char* const ruta, const char* id_cpu) {
@@ -193,12 +191,12 @@ int main(int argc, char* argv[]) {
     char* ip = config_get_string_value((t_config *) configuracion, KEY_IP_KERNEL);
     char* puerto = config_get_string_value((t_config *) configuracion, KEY_PUERTO_KERNEL_DISPATCH);
     
-    hilo_dispatch = crear_hilo_cliente_dispatch(id_cpu, ip, puerto);
+    inicializar_cliente_dispatch(id_cpu, ip, puerto);
     log_debug(logger, "Dispatch OK");
 
     log_debug(logger, "Inicializando interrupciones...");
     puerto = config_get_string_value((t_config *) configuracion, KEY_PUERTO_KERNEL_INTERRUPT);
-    hilo_interrupciones = crear_hilo_interrupciones(ip, puerto);
+    crear_hilo_interrupciones(ip, puerto);
     log_debug(logger, "Interrupciones OK");
 
     log_debug(logger, "Inicializando memoria...");
@@ -209,10 +207,8 @@ int main(int argc, char* argv[]) {
 
     hilo_cpu = crear_hilo_cpu(id_cpu);
 
-    // Espera a que finalicen los hilos
+    // Espera a que finalice la CPU
     pthread_join(hilo_cpu, NULL);
-    pthread_join(hilo_interrupciones, NULL);
-    pthread_join(hilo_dispatch, NULL);
 
     /* Lógica de limpieza */
 

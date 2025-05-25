@@ -31,7 +31,11 @@ static void* hilo_dispatch(void* args)
         // Dispatch de procesos
         uint32_t id_proceso = buffer_read_uint32(solicitud->buffer);
         uint32_t pc = buffer_read_uint32(solicitud->buffer);
-        resultado_dispatch_t resultado = despachar_proceso(id_proceso, pc);
+        estado_proceso_t* estado_proceso = despachar_proceso(id_proceso, pc);
+
+        // TODO
+
+        liberar_estado_proceso(estado_proceso);
     }
 
     return NULL;
@@ -53,7 +57,7 @@ static bool realizar_handshake(const char* id_cpu)
     return bytes_enviados > 0;
 }
 
-pthread_t crear_hilo_cliente_dispatch(char* id_cpu, char* ip, char* puerto) 
+void inicializar_cliente_dispatch(char* id_cpu, char* ip, char* puerto) 
 {
     fd_dispatch = crear_conexion((char*)ip, (char*)puerto);
     // No es necesario revisar el socket porque crear_conexion() asegura que 
@@ -70,5 +74,5 @@ pthread_t crear_hilo_cliente_dispatch(char* id_cpu, char* ip, char* puerto)
         log_error_and_abort(logger, "Error al crear hilo de dispatch");
     }
 
-    return hilo;
+    pthread_detach(hilo);
 }
