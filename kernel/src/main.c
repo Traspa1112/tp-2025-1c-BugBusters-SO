@@ -48,20 +48,6 @@ void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void
     pthread_join(&hilo, NULL);
 }
 
-void manejador(t_paquete * paquete) {
-    switch (paquete->codigo_operacion) {
-    case CONEXION_IO: {
-        uint32_t nombre_length;
-        char * nombre = buffer_read_string(paquete->buffer, &nombre_length);
-        log_info(logger, "Dispositivo IO conectado: %s", nombre);
-        free(nombre);
-        break;
-    }
-    default:
-        log_warning(logger, "Codigo de operacion desconocido %d", paquete->codigo_operacion);
-    }
-}
-
 void inicializar_estructuras_conexion_con_modulos() {
     io_fds = list_create();
     dispatch_fds = list_create();
