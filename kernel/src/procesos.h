@@ -38,7 +38,7 @@ typedef struct {
     void (*manejar_proceso_listo)(pcb_t *); // Realizar acciones necesarias una vez que el proceso pasa a READY
 } planificador_corto_plazo_t;
 
-/**** PLANIFICADOES LARGO PLAZO ****/
+/**** PLANIFICADORES LARGO PLAZO ****/
 
 // Planificador Largo Plazo: Manejar Proceso Nuevo - FIFO
 void _plan_lp_mpn_fifo(pcb_t * proceso);
