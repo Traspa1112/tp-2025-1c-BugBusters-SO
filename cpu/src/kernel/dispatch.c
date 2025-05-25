@@ -11,6 +11,91 @@
  */
 static int fd_dispatch;
 
+static uint32_t calcular_tamanio_buffer_respuesta(estado_proceso_t* estado_proceso)
+{
+    uint32_t tamanio = 0;
+
+    /* PID */
+    tamanio += (uint32_t)sizeof(uint32_t);
+    /* PC */
+    tamanio += (uint32_t)sizeof(uint32_t);
+    /* MOTIVO del desalojo */
+    tamanio += (uint32_t)sizeof(motivo_desalojo_t);
+
+    if(estado_proceso->motivo == MOTIVO_SYSCALL)
+    {
+        /* Tipo de syscall */
+        tamanio += (uint32_t)sizeof(tipo_syscall_t);
+        switch (estado_proceso->syscall->tipo)
+        {
+        case SYSCALL_IO:
+            /* TIEMPO de IO */
+            tamanio += (uint32_t)sizeof(uint32_t);
+            /** NOMBRE del dispositivo IO */
+            tamanio += (uint32_t)strlen(estado_proceso->syscall->informacion->io.nombre_dispositivo);
+            break;
+
+        case SYSCALL_INIT_PROC:
+            /* Tamaño del proceso */
+            tamanio += (uint32_t)sizeof(uint32_t);
+            /** NOMBRE del archivo de instrucciones */
+            tamanio += (uint32_t)strlen(estado_proceso->syscall->informacion->init_proc.archivo_instrucciones);
+            break;
+        
+        default:
+            break;
+        }
+    }
+
+    return tamanio;
+}
+
+static t_paquete* crear_respuesta(estado_proceso_t* estado_proceso)
+{
+    t_buffer* buffer = buffer_create(calcular_tamanio_buffer_respuesta(estado_proceso));
+
+    buffer_add_uint32(buffer, estado_proceso->pid);
+    buffer_add_uint32(buffer, estado_proceso->pc);
+    buffer_add(buffer, (void*)estado_proceso->motivo, (uint32_t)sizeof(motivo_desalojo_t));
+    if(estado_proceso->motivo == MOTIVO_SYSCALL)
+    {
+        buffer_add(buffer, (void*)estado_proceso->syscall->tipo, (uint32_t)sizeof(tipo_syscall_t));
+        switch (estado_proceso->syscall->tipo)
+        {
+        case SYSCALL_IO:
+            /* TIEMPO de IO */
+            buffer_add_uint32(buffer, estado_proceso->syscall->informacion->io.tiempo);
+
+            /** NOMBRE del dispositivo IO */
+            buffer_add_string(buffer, (char*)estado_proceso->syscall->informacion->io.nombre_dispositivo);
+    
+            break;
+
+        case SYSCALL_INIT_PROC:
+            /* Tamaño del proceso */
+            buffer_add_uint32(buffer, estado_proceso->syscall->informacion->init_proc.tamanio);
+            /** NOMBRE del archivo de instrucciones */
+            buffer_add_string(buffer, (char*)estado_proceso->syscall->informacion->init_proc.archivo_instrucciones);
+
+            break;
+        
+        default:
+            break;
+        }
+    }
+
+    return crear_paquete(DESPACHO_PROC,  buffer);
+}
+
+static void enviar_respuesta(t_paquete* respuesta)
+{
+    ssize_t enviados = enviar_paquete(fd_dispatch, respuesta, 0);
+    if(enviados <= 0)
+    {
+        log_error(logger, "Error al enviar respuesta de dispatch");
+    }
+}
+
 static void* hilo_dispatch(void* args) 
 {
     for( ; ; ) {
@@ -31,9 +116,13 @@ static void* hilo_dispatch(void* args)
         // Dispatch de procesos
         uint32_t id_proceso = buffer_read_uint32(solicitud->buffer);
         uint32_t pc = buffer_read_uint32(solicitud->buffer);
+        destruir_paquete(solicitud);
         estado_proceso_t* estado_proceso = despachar_proceso(id_proceso, pc);
 
-        // TODO
+        t_paquete* respuesta = crear_respuesta(estado_proceso);
+        enviar_respuesta(respuesta);
+        
+        destruir_paquete(respuesta);
 
         liberar_estado_proceso(estado_proceso);
     }
