@@ -72,7 +72,7 @@ void * ejecutar_io(void * _instancia) {
         // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
         proceso->estado = SUSP_READY;
         pthread_mutex_unlock(&(proceso->lock_estado));
-        planificador_largo_plazo.manejar_proceso_suspendido_listo(proceso);
+        (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(proceso);
     }
 
     instancia->estado = LIBRE;
