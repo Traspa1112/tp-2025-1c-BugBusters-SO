@@ -434,7 +434,7 @@ static void inicializar_estado_cpu()
         log_error_and_abort(logger, "Fallo la creacion del mutex del estado del CPU");
     }
 
-    if (sem_init(&context_switch, 0, 1) != 0)
+    if (sem_init(&context_switch, 0, 0) != 0)
     {
         log_error_and_abort(logger, "Fallo la creacion del semáforo de cambio de contexto del CPU");
     }
