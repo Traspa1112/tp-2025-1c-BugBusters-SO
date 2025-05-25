@@ -1,7 +1,7 @@
 #include <conexiones.h>
 
 int iniciar_servidor(){
-    int server_socket_fd = crear_servidor_escucha_con_config("PUERTO_ESCUCHA", false);
+    int server_socket_fd = crear_servidor_escucha_con_config("PUERTO_ESCUCHA", true);
 
     pthread_t hilo;
     
@@ -27,8 +27,7 @@ void finalizar_servidor(int server_socket_fd){
 
 void* aceptar_nuevas_conexiones(void* server_socket_fd_ptr){
     int server_socket_fd = *(int*)server_socket_fd_ptr;
-    free(server_socket_fd_ptr);
-    
+
     while(true){
         struct sockaddr_in client_addr;
         socklen_t client_addr_len = sizeof(client_addr);
