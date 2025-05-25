@@ -100,6 +100,42 @@ cpu_t * obtener_cpu_disponible() {
     return list_get(list_filter(cpus, _esta_libre), 0);
 }
 
+typedef struct {
+    pcb_t * proceso;
+    cpu_t * cpu;
+} datos_ejecucion_cpu_t;
+
+void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
+    datos_ejecucion_cpu_t * datos = (datos_ejecucion_cpu_t *)_datos;
+
+    t_buffer * buffer = buffer_create(sizeof(datos->proceso->pid) + sizeof(datos->proceso->pc));
+    buffer_add_uint32(buffer, datos->proceso->pid);
+    buffer_add_uint32(buffer, datos->proceso->pc);
+
+    t_paquete * paquete = crear_paquete(SOLICITUD_EJECUCION_CPU, buffer);
+
+    ssize_t bytes_enviados = enviar_paquete(datos->cpu->socket_dispatch, paquete, NULL);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        log_error(logger, "Se ha producido un error al solicitar la ejecucion del proceso [%d] en la CPU [%s]", datos->proceso->pid, datos->cpu->identificador);
+        // TODO: Ver qué hacer en caso de que el mensaje se haya enviado mal
+        free(datos);
+        return;
+    }
+    log_trace(logger, "Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
+
+    t_paquete * paquete_respuesta_cpu = recibir_paquete(datos->cpu->socket_dispatch);
+
+    // FIXME: Procesar respuesta del CPU
+    free(datos);
+}
+
 void ejecutar_proceso_en_cpu(pcb_t * proceso, cpu_t * cpu) {
-    // TODO: Comunicarse con la CPU para indicarle qué debe ejecutar
+    datos_ejecucion_cpu_t * datos = malloc(sizeof(datos_ejecucion_cpu_t));
+    datos->proceso = proceso;
+    datos->cpu = cpu;
+
+    pthread_t * hilo;
+    pthread_create(&hilo, NULL, _ejecutar_en_cpu_y_procesar_respuesta, datos);
 }

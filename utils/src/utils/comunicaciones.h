@@ -10,7 +10,8 @@ enum codigo_operacion {
     CONEXION_MEMORIA,
     CONEXION_KERNEL,
     SOLICITUD_IO,
-    RESPUESTA_IO
+    RESPUESTA_IO,
+    SOLICITUD_EJECUCION_CPU
 };
 
 typedef struct {

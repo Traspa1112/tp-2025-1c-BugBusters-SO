@@ -40,7 +40,7 @@ void ejecutar_procesos_si_es_posible() {
         pthread_mutex_unlock(&lock_cpus);
 
         pthread_mutex_lock(&(proceso->lock_estado));
-        proceso->estado = RUNNING;
+        proceso->estado = EXEC;
         pthread_mutex_unlock(&(proceso->lock_estado));
 
         ejecutar_proceso_en_cpu(proceso, cpu_a_utilizar);
@@ -51,10 +51,10 @@ void ejecutar_procesos_si_es_posible() {
 }
 
 int nivel_multiprogramacion_actual() {
-    // Un proceso está en memoria si está en READY, RUNNING o BLOQUEADO
+    // Un proceso está en memoria si está en READY, EXEC o BLOQUEADO
     bool _esta_en_memoria(void * _pcb) {
         pcb_t * pcb = (pcb_t *)_pcb;
-        return pcb->estado == READY || pcb->estado == RUNNING || pcb->estado == BLOCKED;
+        return pcb->estado == READY || pcb->estado == EXEC || pcb->estado == BLOCKED;
     }
     // El nivel de multiprogramación está dado por la cantidad de procesos en memoria
     pthread_mutex_lock(&lock_lista_proceos);

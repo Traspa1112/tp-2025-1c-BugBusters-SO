@@ -13,7 +13,7 @@ enum estado_proceso {
     SUSP_READY = 2,
     BLOCKED = 3,
     SUSP_BLOCKED = 4,
-    RUNNING = 5,
+    EXEC = 5,
     EXIT = 6
 };
 
@@ -21,7 +21,7 @@ typedef struct {
     uint32_t pid;
     pthread_mutex_t lock_estado;
     enum estado_proceso estado;
-    uint16_t pc;
+    uint32_t pc;
     uint16_t me[7];
     double mt[7];
 } pcb_t;
