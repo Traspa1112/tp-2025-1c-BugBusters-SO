@@ -48,7 +48,10 @@ void _plan_lp_ie_fifo() {
 void _plan_lp_verificar_si_puede_ingresar_otro_proceso_fifo() {
     if (nivel_multiprogramacion_actual() < grado_multiprogramacion()) {
         pthread_mutex_lock(&lock_procesos_nuevos);
-        pcb_t * proceso_aceptado = queue_pop(procesos_nuevos);
+        pcb_t * proceso_aceptado = NULL;
+        if (!queue_is_empty(procesos_nuevos)) {
+            proceso_aceptado = queue_pop(procesos_nuevos);
+        }
         pthread_mutex_unlock(&lock_procesos_nuevos);
 
         if (proceso_aceptado != NULL) {
@@ -113,7 +116,10 @@ void _plan_mp_ie_utn() {
 void _plan_mp_verificar_si_puede_ingresar_otro_proceso_utn() {
     if (nivel_multiprogramacion_actual() < grado_multiprogramacion()) {
         pthread_mutex_lock(&lock_procesos_susp_listos);
-        pcb_t * proceso_aceptado = queue_pop(procesos_susp_listos);
+        pcb_t * proceso_aceptado = NULL;
+        if (!queue_is_empty(procesos_susp_listos)) {
+            proceso_aceptado = queue_pop(procesos_susp_listos);
+        }
         pthread_mutex_unlock(&lock_procesos_susp_listos);
 
         if (proceso_aceptado != NULL) {
