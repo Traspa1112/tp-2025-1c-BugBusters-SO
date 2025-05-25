@@ -1,7 +1,7 @@
 #include <cpu.h>
 t_dictionary * cpus_pendientes;
-t_list * cpus;
 pthread_mutex_t lock_cpus_pendientes;
+t_list * cpus;
 pthread_mutex_t lock_cpus;
 
 typedef struct {
@@ -27,23 +27,19 @@ void init_cpu() {
 }
 
 void * manejar_conexion_inicial_cpu_dispatch(void * _socket) {
-    int socket = *((int *)_socket);
-    manejar_conexion_inicial_cpu(socket, true);
+    manejar_conexion_inicial_cpu(*((int *)_socket), true);
 }
 
 void * manejar_conexion_inicial_cpu_interrupt(void * _socket) {
-    int socket = *((int *)_socket);
-    manejar_conexion_inicial_cpu(socket, false);
+    manejar_conexion_inicial_cpu(*((int *)_socket), false);
 }
 
-void * manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
-    // FIXME: Agregar semáforos
+void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     t_paquete * paquete = recibir_paquete(socket);
-    // FIXME: Revisar cómo quedan los códigos de operación
-    if (paquete->codigo_operacion != CONEXION_CPU_DISPATCH) {
+    if (paquete->codigo_operacion != (esDispatch ? CONEXION_CPU_DISPATCH : CONEXION_CPU_INTERRUPT)) {
         destruir_paquete(paquete);
         // TODO Probablemente haya que matar solo al hilo. Revisar
-        log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para entablar la conexión desde CPU Dispatch");
+        log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para entablar la conexión desde CPU %s", esDispatch ? "DISPATCH" : "INTERRUPT");
     }
 
     char * identificador_cpu = buffer_read_string(paquete->buffer, NULL);
@@ -57,24 +53,34 @@ void * manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu->socket_dispatch = -1;
         cpu->socket_interrupt = -1;
         cpu->identificador = identificador_cpu;
-        dictionary_put(cpus_pendientes, cpu);
+        dictionary_put(cpus_pendientes, identificador_cpu, cpu);
     }
 
     pthread_mutex_unlock(&lock_cpus_pendientes); // FIXME: Evaluar error devuelto
 
+    int * socket_destino;
+
     if (esDispatch) {
-        cpu->socket_dispatch = socket;
+        socket_destino = &(cpu->socket_dispatch);
     } else {
-        cpu->socket_interrupt = socket;
+        socket_destino = &(cpu->socket_interrupt);
     }
 
-    if (!estaCompleto(cpu)) {
+    if (*socket_destino != -1) {
+        close(*socket_destino);
+        log_warning(logger, "El puerto %s de la CPU [%s] ha sido reemplazo debido a una nueva conexión", esDispatch ? "DISPATCH" : "INTERRUPT", identificador_cpu);
+    }
+
+    *socket_destino = socket;
+
+    if (estaCompleto(cpu)) {
         pthread_mutex_lock(&lock_cpus); // FIXME: Evaluar error devuelto
         list_add(cpus, cpu);
         pthread_mutex_unlock(&lock_cpus); // FIXME: Evaluar error devuelto
+        log_trace(logger, "Se completó la conexión con la CPU [%s]", identificador_cpu);
     }
 
     // FIXME: Revisar qué log va acá
-    log_info(logger, "CPU conectado: %s", identificador_cpu);
+    log_trace(logger, "Se recibió conexión de %s para la CPU [%s]", esDispatch ? "DISPATCH" : "INTERRUPT", identificador_cpu);
     free(identificador_cpu);
 }
