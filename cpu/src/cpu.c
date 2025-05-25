@@ -1,234 +1,649 @@
-#include "cpu.h"
-#include <sys/socket.h>
-#include <sys/types.h>
-#include <netdb.h>
-#include <stdlib.h>
+#include <cpu.h>
+#include <utils/logs.h>
+#include <pthread.h>
 #include <string.h>
-#include <unistd.h>
-#include <commons/error.h>
+#include <stdlib.h>
+#include <semaphore.h>
+#include <instrucciones.h>
+#include <memoria/memoria.h>
 
-#define KEY_IP_MEMORIA "IP_MEMORIA"
-#define KEY_PUERTO_MEMORIA "PUERTO_MEMORIA"
-#define KEY_IP_KERNEL "IP_KERNEL"
-#define KEY_PUERTO_KERNEL_DISPATCH "PUERTO_KERNEL_DISPATCH"
-#define KEY_PUERTO_KERNEL_INTERRUPT "PUERTO_KERNEL_INTERRUPT"
-
-bool es_identificador_valido(int id_cpu) {
-    /* Keeping it in 0 .. 99 range for simplicity */
-    return id_cpu >= 0 && id_cpu < 100;
-}
-
-static bool es_configuracion_memoria_valida(const t_config* config) {
-    if(config == NULL) {
-        return false;
-    }
-
-    bool tiene_ip = config_has_property((t_config *) config, KEY_IP_MEMORIA);
-    bool tiene_puerto = config_has_property((t_config *) config, KEY_PUERTO_MEMORIA);
-
-    return tiene_ip && tiene_puerto;
-}
-
-static bool es_puerto_valido(int port) {
-    return port > 0 && port < 65535;
-}
-
-static bool es_configuracion_kernel_valida(const t_config* config) {
-    if(config == NULL) {
-        return false;
-    }
-
-    bool tiene_ip = config_has_property((t_config *) config, KEY_IP_KERNEL);
-    if(!tiene_ip) {
-        return false;
-    }
-
-    bool tiene_puerto_dispatch = config_has_property((t_config *) config, KEY_PUERTO_KERNEL_DISPATCH);
-    bool tiene_puerto_interrupciones = config_has_property((t_config *) config, KEY_PUERTO_KERNEL_INTERRUPT);
-    if(!tiene_puerto_dispatch || !tiene_puerto_interrupciones) {
-        return false;
-    }
-
-    int puerto_dispatch = config_get_int_value((t_config *) config, KEY_PUERTO_KERNEL_DISPATCH);
-    int puerto_interrupt = config_get_int_value((t_config *) config, KEY_PUERTO_KERNEL_INTERRUPT);
-
-    if(!es_puerto_valido(puerto_dispatch)) {
-        return false;
-    }
-
-    if (!es_puerto_valido(puerto_interrupt)) {
-        return false;
-    }
-
-    if(puerto_dispatch == puerto_interrupt) {
-        return false;
-    }
-
-    return true;
-}
-
-static bool es_configuracion_valida(const t_config* config) {
-    if(config == NULL) {
-        return false;
-    }
-
-    if(!es_configuracion_memoria_valida((t_config *) config)) {
-        return false;
-    }
-
-    if(!es_configuracion_kernel_valida((t_config *) config)) {
-        return false;
-    }
-
-    return true;
-}
-
-static int crear_socket(const char* ip_servidor, const char *const puerto)
+struct cpu
 {
-    struct addrinfo hints, *server_info;
+    uint32_t pid;
+    uint32_t pc;
+    bool interrupciones_pendientes;
+    syscall_t *syscall;
+};
 
-    /*  Conexión a memoria */
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
+static struct cpu estado_cpu = {.interrupciones_pendientes = false};
+static pthread_mutex_t mutex_cpu;
 
-    int err = getaddrinfo(ip_servidor, puerto, &hints, &server_info);
-    if (err != 0)
+//
+static sem_t cpu_disponible;
+static sem_t context_switch;
+
+/*
+    ##################
+    # INTERRUPCIONES #
+    ##################
+*/
+static bool hay_interrupciones_pendientes()
+{
+    return estado_cpu.interrupciones_pendientes;
+}
+
+/*
+    ###################
+    # Program counter #
+    ###################
+*/
+static void incrementar_program_counter()
+{
+    estado_cpu.pc++;
+}
+
+static void setear_program_counter(uint32_t pc)
+{
+    estado_cpu.pc = pc;
+}
+
+/**
+ *  ###################
+ *  #     syscalls    #
+ *  ###################
+ */
+static void cpu_configurar_syscall(syscall_t* syscall)
+{
+
+}
+
+static syscall_data_t *crear_data_syscall_io(char* nombre_dispositivo, uint32_t tiempo_io)
+{
+    syscall_data_t *informacion = malloc(sizeof(syscall_data_t));
+    if (informacion == NULL)
     {
-        error_show("Error al obtener información del servidor. [IP:Puerto]=%s:%s", ip_servidor, puerto);
-        return -1;
+        log_error_and_abort(logger, "Error al asignar memoria para la informacion de la syscall");
     }
 
-    int fd = socket(server_info->ai_family,
-                        server_info->ai_socktype,
-                        server_info->ai_protocol);
-
-    err = connect(fd, server_info->ai_addr, server_info->ai_addrlen);
-
-    /* Release resources */
-    freeaddrinfo(server_info);
-    if (err < 0)
+    if (nombre_dispositivo == NULL)
     {
-        error_show("Error al conectar con el servidor. [IP:Puerto]=%s:%s", ip_servidor, puerto);
-        return err;
+        free(informacion);
+        log_error_and_abort(logger, "Informacion de la syscall no disponible");
     }
 
-    return fd;
+    char *copia_nombre_dispositivo = malloc(strlen(nombre_dispositivo) + 1);
+    if (copia_nombre_dispositivo == NULL)
+    {
+        free(informacion);
+        log_error_and_abort(logger, "Error al crear la informacion de la syscall");
+    }
+
+    strcpy(copia_nombre_dispositivo, nombre_dispositivo);
+
+    informacion->io.nombre_dispositivo = nombre_dispositivo;
+    informacion->io.tiempo = tiempo_io;
+
+    return informacion;
 }
 
-static int liberar_socket(int fd)
+static void liberar_data_syscall_io(syscall_data_t* data)
 {
-    return close(fd);
+    if(data == NULL)
+    {
+        return;
+    }
+
+    if (data->io.nombre_dispositivo != NULL)
+    {
+        free((void *)data->io.nombre_dispositivo);
+    }
+
+    free(data);
 }
 
-static int crear_socket_memoria(const t_config *config)
+static syscall_data_t *crear_data_syscall_init_proc(char* nombre_archivo, uint32_t tamanio_proceso)
 {
-    char* ip = config_get_string_value((t_config *) config, KEY_IP_MEMORIA);
-    char* puerto = config_get_string_value((t_config *) config, KEY_PUERTO_MEMORIA);
+    if (nombre_archivo == NULL)
+    {
+        log_error_and_abort(logger, "Informacion de la syscall no disponible");
+    }
 
-    return crear_socket(ip, puerto);
+    syscall_data_t *informacion = malloc(sizeof(syscall_data_t));
+    if (informacion == NULL)
+    {
+        log_error_and_abort(logger, "Error al asignar memoria para la informacion de la syscall");
+    }
+
+    char *archivo_instrucciones = malloc(strlen(nombre_archivo) + 1);
+    if (archivo_instrucciones == NULL)
+    {
+        free(informacion);
+        log_error_and_abort(logger, "Error al crear la informacion de la syscall");
+    }
+
+    strcpy(archivo_instrucciones, nombre_archivo);
+
+    informacion->init_proc.archivo_instrucciones = archivo_instrucciones;
+    informacion->init_proc.tamanio = tamanio_proceso;
+
+    return informacion;
 }
 
-static void liberar_socket_memoria(int fd, const t_log* logger) 
+static void liberar_data_syscall_init_proc(syscall_data_t* data)
 {
-    log_trace((t_log *) logger, "Memoria - Liberando conexión. FD: %d", fd);
-    liberar_socket(fd);
+    if(data == NULL)
+    {
+        return;
+    }
+
+    if (data->init_proc.archivo_instrucciones != NULL)
+    {
+        free((void *)data->init_proc.archivo_instrucciones);
+    }
+
+    free(data);
 }
 
-static int crear_socket_kernel_dispatch(const t_config *config)
+static syscall_t *crear_syscall(tipo_syscall_t tipo, syscall_data_t *data)
 {
-    char* ip = config_get_string_value((t_config *) config, KEY_IP_KERNEL);
-    char* puerto = config_get_string_value((t_config *) config, KEY_PUERTO_KERNEL_DISPATCH);
+    syscall_t *syscall = (syscall_t *)malloc(sizeof(syscall_t));
+    syscall = malloc(sizeof(syscall_t));
+    if (syscall == NULL)
+    {
+        log_error_and_abort(logger, "Error al asignar memoria para la respuesta de estado de proceso");
+    }
 
-    return crear_socket(ip, puerto);
+    syscall->tipo = tipo;
+    syscall->informacion = data;
+
+    return syscall;
 }
 
-static void liberar_socket_kernel_dispatch(int fd, const t_log* logger) 
+static void liberar_syscall(syscall_t *syscall)
 {
-    log_trace((t_log *) logger, "Kernel - Liberando conexión de dispatch. FD: %d", fd);
-    liberar_socket(fd);
+    if (syscall == NULL)
+    {
+        return;
+    }
+
+    switch (syscall->tipo)
+    {
+    case SYSCALL_IO:
+    {
+        liberar_data_syscall_io(syscall->informacion);
+        syscall->informacion = NULL;
+
+        break;
+    }
+
+    case SYSCALL_INIT_PROC:
+    {
+        liberar_data_syscall_init_proc(syscall->informacion);
+        syscall->informacion = NULL;
+        break;
+    }
+
+    default:
+        break;
+    }
+
+    free(syscall);
 }
 
-static int crear_socket_kernel_interrupt(const t_config *config)
+/**
+ * ##########################################
+ * # Interfaz con el cliente del dispatcher #
+ * ##########################################
+ */
+ /* */
+estado_proceso_t *despachar_proceso(uint32_t id_proceso, uint32_t pc)
 {
-    char* ip = config_get_string_value((t_config *) config, KEY_IP_KERNEL);
-    char* puerto = config_get_string_value((t_config *) config, KEY_PUERTO_KERNEL_DISPATCH);
+    estado_proceso_t *estado_proceso = malloc(sizeof(estado_proceso_t));
+    if (estado_proceso == NULL)
+    {
+        log_error_and_abort(logger, "Error al asignar memoria al estado de proceso");
+    }
 
-    return crear_socket(ip, puerto);
+    /* Espero a que la CPU este disponible para operar */
+    int error_code = sem_wait(&cpu_disponible);
+    if (error_code != 0)
+    {
+        estado_proceso->pid = id_proceso;
+        estado_proceso->pc = pc;
+        estado_proceso->motivo = ERROR;
+
+        return estado_proceso;
+    }
+
+    error_code = pthread_mutex_lock(&mutex_cpu);
+    if (error_code != 0)
+    {
+        estado_proceso->pid = id_proceso;
+        estado_proceso->pc = pc;
+        estado_proceso->motivo = ERROR;
+
+        return estado_proceso;
+    }
+
+    // Context switch
+    estado_cpu.pid = id_proceso;
+    estado_cpu.pc = pc;
+
+    error_code = pthread_mutex_unlock(&mutex_cpu);
+    if (error_code != 0)
+    {
+        estado_proceso->pid = id_proceso;
+        estado_proceso->pc = pc;
+        estado_proceso->motivo = ERROR;
+
+        return estado_proceso;
+    }
+
+    // Notificar context switch al thread del CPU
+    error_code = sem_post(&context_switch);
+    if (error_code != 0)
+    {
+        estado_proceso->pid = id_proceso;
+        estado_proceso->pc = pc;
+        estado_proceso->motivo = ERROR;
+
+        return estado_proceso;
+    }
+
+    // Espero a que la CPU este disponible otra vez
+    error_code = sem_wait(&cpu_disponible);
+    if (error_code != 0)
+    {
+        estado_proceso->pid = id_proceso;
+        estado_proceso->pc = pc;
+        estado_proceso->motivo = ERROR;
+
+        return estado_proceso;
+    }
+
+    estado_proceso->pid = estado_cpu.pid;
+    estado_proceso->pc = estado_cpu.pc;
+    if (estado_cpu.interrupciones_pendientes)
+    {
+        estado_proceso->motivo = MOTIVO_INTERRUPCION;
+    }
+
+    if (estado_cpu.syscall != NULL)
+    {
+        estado_proceso->motivo = MOTIVO_SYSCALL;
+    }
+
+    syscall_t *syscall;
+    if (estado_cpu.syscall != NULL)
+    {
+        syscall_data_t* data = NULL;
+        switch (estado_cpu.syscall->tipo)
+        {
+        case SYSCALL_IO:
+        {
+            data = crear_data_syscall_io((char*)estado_cpu.syscall->informacion->io.nombre_dispositivo, estado_cpu.syscall->informacion->io.tiempo);
+            break;
+        }
+        case SYSCALL_INIT_PROC:
+        {
+            data = crear_data_syscall_init_proc((char*)estado_cpu.syscall->informacion->init_proc.archivo_instrucciones, estado_cpu.syscall->informacion->init_proc.tamanio);
+            break;
+        }
+        default:
+            break;
+        }
+
+        syscall = crear_syscall(estado_cpu.syscall->tipo, data);
+    }
+
+    estado_proceso->syscall = syscall;
+
+    return estado_proceso;
 }
 
-static void liberar_socket_kernel_interrupt(int fd, const t_log* logger) 
+void liberar_estado_proceso(estado_proceso_t *estado_proceso)
 {
-    log_trace((t_log *) logger, "Kernel - Liberando conexión de interrupción. FD: %d", fd);
-    liberar_socket(fd);
+    if (estado_proceso == NULL)
+    {
+        return;
+    }
+
+    if (estado_proceso->syscall != NULL)
+    {
+        liberar_syscall(estado_proceso->syscall);
+
+        estado_proceso->syscall = NULL;
+    }
+
+    free(estado_proceso);
 }
 
-static bool realizar_handshake_kernel(int fd, int id_cpu) {
-    // TODO hacer el handshake
+bool notificar_interrupcion(uint32_t pid)
+{
+    if (estado_cpu.pid != pid)
+    {
+        return false;
+    }
+
+    int error_code = pthread_mutex_lock(&mutex_cpu);
+    if (error_code != 0)
+    {
+        return false;
+    }
+
+    // Context switch
+    estado_cpu.interrupciones_pendientes = true;
+
+    error_code = pthread_mutex_unlock(&mutex_cpu);
+    if (error_code != 0)
+    {
+        return false;
+    }
+
     return true;
 }
 
-int correr_cpu(int id, const t_config* config, const t_log* logger) 
+/**
+ *  ##############################
+ *  # Ejecución de instrucciones #
+ *  ##############################
+ * */
+
+/**
+ * Ejecuta la instrucción NOOP
+ */
+static inline void cpu_ejecutar_noop()
 {
-    // Validar parametros
-    if(!es_identificador_valido(id)) {
-        return -1;
+    // Quién diría que un NOOP no haría nada
+    incrementar_program_counter();
+}
+
+/**
+ * Ejecuta una escritura en memoria.
+ */
+static void cpu_ejecutar_write(int direccion, char *datos)
+{
+    // TODO
+    incrementar_program_counter();
+}
+
+/**
+ * Ejecuta la instrucción READ en memoria.
+ */
+static void cpu_ejecutar_read(int direccion, int tamanio)
+{
+    // TODO
+    incrementar_program_counter();
+}
+
+/**
+ * Ejecuta la instrucción GOTO, que cambia el PC actual por el dado como argumento.
+ */
+static void cpu_ejecutar_goto(int pc)
+{
+    // TODO
+    setear_program_counter(pc);
+}
+
+/**
+ * Ejecuta una syscall de E/S (I/O) en el dispositivo, por el tiempo definido.
+ *
+ */
+static void cpu_ejecutar_io(char *nombre_dispositivo, uint32_t tiempo_io)
+{
+    syscall_data_t* io_data = crear_data_syscall_io(nombre_dispositivo, tiempo_io);
+    cpu_configurar_syscall(crear_syscall(SYSCALL_IO, io_data));
+    incrementar_program_counter();
+}
+
+/**
+ * Ejecuta una syscall para inicializar un nuevo proceso, dado su archivo de definicion y
+ * el tamaño en memoria.
+ */
+static void cpu_ejecutar_init_proc(char *nombre_archivo, uint32_t tamanio_proceso)
+{
+    syscall_data_t* init_proc_data = crear_data_syscall_init_proc(nombre_archivo, tamanio_proceso);
+    cpu_configurar_syscall(crear_syscall(SYSCALL_INIT_PROC, init_proc_data));
+    incrementar_program_counter();
+}
+
+/**
+ * Ejecuta la syscall de solicitud de volcado de memoria para el proceso actual.
+ */
+static void cpu_ejecutar_dump_memory()
+{
+    cpu_configurar_syscall(crear_syscall(SYSCALL_DUMP_MEMORY, NULL));
+    incrementar_program_counter();
+}
+
+/**
+ * Ejecuta la syscall para solicitar que el proceso actual se termine.
+ */
+static void cpu_ejecutar_exit()
+{
+    cpu_configurar_syscall(crear_syscall(SYSCALL_EXIT, NULL));
+    incrementar_program_counter();
+}
+
+static void inicializar_estado_cpu()
+{
+    if (pthread_mutex_init(&mutex_cpu, NULL) != 0)
+    {
+        log_error_and_abort(logger, "Fallo la creacion del mutex del estado del CPU");
     }
 
-    // Validar configuracion
-    if(!es_configuracion_valida(config)) {
-        return -1;
+    if (sem_init(&context_switch, 0, 1) != 0)
+    {
+        log_error_and_abort(logger, "Fallo la creacion del semáforo de cambio de contexto del CPU");
     }
 
-    // Validar que el logger exista
-    if(logger == NULL) {
-        return -1;
+    if (sem_init(&cpu_disponible, 0, 1) != 0)
+    {
+        log_error_and_abort(logger, "Fallo la creacion del semáforo de CPU disponible");
+    }
+}
+
+static void ejecutar_proceso(int pc, int pid, char* id_cpu)
+{
+    t_paquete *paquete;
+    instruccion_cpu_t instruccion;
+    t_list *argumentos;
+
+    while (true)
+    {
+        /* Buscar operacion con el PC actual */
+        bool fetch_ok = memoria_obtener_instruccion(pc, &paquete);
+        if (!fetch_ok)
+        {
+            log_error_and_abort(logger, "Error al obtener instrucción en el PC: %d", pc);
+        }
+
+        /* Decodificar operacion */
+        instruccion = decodificar_instruccion(paquete->buffer, &argumentos);
+        destruir_paquete(paquete);
+        paquete = NULL;
+
+        switch (instruccion)
+        {
+        case INSTR_NOOP:
+        {
+            cpu_ejecutar_noop();
+            break;
+        }
+
+        case INSTR_WRITE:
+        {
+            if (argumentos == NULL || list_size(argumentos) != 2)
+            {
+                log_error_and_abort(logger, "Instruccion inválida: WRITE sin argumentos");
+            }
+
+            int direccion = (int)list_get(argumentos, 0);
+            char *arg_datos = (char *)list_get(argumentos, 1);
+
+            /* Executar instruccion */
+            cpu_ejecutar_write(direccion, arg_datos);
+
+            list_remove_and_destroy_element(argumentos, 1, free);
+            break;
+        }
+
+        case INSTR_READ:
+        {
+            if (argumentos == NULL || list_is_empty(argumentos))
+            {
+                log_error_and_abort(logger, "Instruccion inválida: READ sin argumentos");
+            }
+            /* Buscar operando a memoria */
+            int direccion = (int)list_get(argumentos, 0);
+            int arg_tamanio = (int)list_get(argumentos, 1);
+
+            /* Executar instruccion */
+            cpu_ejecutar_read(direccion, arg_tamanio);
+
+            break;
+        }
+
+        case INSTR_GOTO:
+        {
+            if (argumentos == NULL || list_is_empty(argumentos))
+            {
+                log_error_and_abort(logger, "Instruccion inválida: GOTO sin argumentos");
+            }
+
+            int nuevo_pc = (int)list_get(argumentos, 0);
+
+            /* Executar instruccion */
+            cpu_ejecutar_goto(nuevo_pc);
+
+            break;
+        }
+
+        case INSTR_IO:
+        {
+            if (argumentos == NULL || list_size(argumentos) != 2)
+            {
+                log_error_and_abort(logger, "Instruccion inválida: syscall IO sin argumentos");
+            }
+
+            char *nombre_dispositivo = (char *)list_get(argumentos, 0);
+            int tiempo = (int)list_get(argumentos, 1);
+
+            /* Executar instruccion */
+            cpu_ejecutar_io(nombre_dispositivo, tiempo);
+
+            list_remove_and_destroy_element(argumentos, 0, free);
+
+            // TODO clean
+
+            return;
+            break;
+        }
+
+        case INSTR_INIT_PROC:
+        {
+            if (argumentos == NULL || list_size(argumentos) != 2)
+            {
+                log_error_and_abort(logger, "Instruccion inválida: syscall IO sin argumentos");
+            }
+
+            char *nombre_archivo = (char *)list_get(argumentos, 0);
+            int tamanio_proceso = (int)list_get(argumentos, 1);
+
+            /* Executar instruccion */
+            cpu_ejecutar_init_proc(nombre_archivo, tamanio_proceso);
+
+            list_remove_and_destroy_element(argumentos, 0, free);
+            break;
+        }
+
+        case INSTR_DUMP_MEMORY:
+        {
+            cpu_ejecutar_dump_memory();
+            break;
+        }
+
+        case INSTR_EXIT:
+        {
+            cpu_ejecutar_exit();
+            break;
+        }
+        }
+
+        // Limpio la lista de argumentos antes de recibir la proxima instrucción
+        if (argumentos != NULL)
+        {
+            list_destroy(argumentos);
+            argumentos = NULL;
+        }
+
+        /* Validar interrupciones */
+        if (hay_interrupciones_pendientes())
+        {
+            log_debug(logger, "Se interrumpió al proceso PID: %d(PC: %d) en la CPU %s", pid, pc, id_cpu);
+            break;
+        }
+    }
+}
+
+static void *correr_cpu(void *args)
+{
+    char *id_cpu = (char *)args;
+
+    inicializar_estado_cpu();
+
+    for (;;)
+    {
+        // Esperar al cambio de contexto
+        sem_wait(&context_switch);
+
+        int error_code = pthread_mutex_lock(&mutex_cpu);
+        if (error_code != 0)
+        {
+            log_error_and_abort(logger, "Error al bloquear el mutex del estado de CPU %s. Error = \"%s\"", id_cpu, strerror(error_code));
+        }
+
+        // Context switch
+        int pid = estado_cpu.pid;
+        int pc = estado_cpu.pc;
+
+        /* Limpio el flag de interrupciones pendientes, que ya tendria que haberse manejado */
+        estado_cpu.interrupciones_pendientes = false;
+
+        error_code = pthread_mutex_unlock(&mutex_cpu);
+        if (error_code != 0)
+        {
+            log_error_and_abort(logger, "Error al desbloquear el mutex del estado de CPU %s. Error = \"%s\"", id_cpu, strerror(error_code));
+        }
+
+        log_debug(logger, "Solicitud de despacho recibida por CPU %s. PID: %d - PC: %d", id_cpu, pid, pc);
+
+        // Una vez que el proceso termine (por llamar a una syscall, o por interrupcion) ya podemos señalizar que esta disponible el CPU
+        ejecutar_proceso(pc, pid, id_cpu);
+
+        sem_post(&cpu_disponible);
     }
 
-    // crear sockets
-    int fd_memoria, fd_kernel_dispatch, fd_kernel_interrupt;
+    return NULL;
+}
 
-    fd_memoria = crear_socket_memoria(config);
-    if(fd_memoria < 0) {
-        return -1;
-    }
-    log_debug((t_log *) logger, "Memoria - conexión establecida. FD: %d", fd_memoria);
-
-    fd_kernel_dispatch = crear_socket_kernel_dispatch(config);
-    if(fd_kernel_dispatch < 0) {
-        liberar_socket_memoria(fd_memoria, logger);
-    
-        return -1;
-    }
-    log_debug((t_log *) logger, "Kernel - conexión al puerto de dispatch establecido. FD: %d", fd_kernel_dispatch);
-
-    fd_kernel_interrupt = crear_socket_kernel_interrupt(config);
-    if(fd_kernel_interrupt < 0) {
-        liberar_socket_memoria(fd_memoria, logger);
-        liberar_socket_kernel_dispatch(fd_kernel_dispatch, logger);
-
-        return -1;
-    }
-    log_debug((t_log *) logger, "Kernel - conexión al puerto de interrupción establecido. FD: %d", fd_kernel_interrupt);
-
-    if(!realizar_handshake_kernel(fd_kernel_dispatch, id)) {
-        log_debug((t_log *) logger, "Kernel - Falló el handshake");
-        return -1;
+pthread_t crear_hilo_cpu(char *id_cpu)
+{
+    char *copia_id_cpu = malloc(strlen(id_cpu) + 1);
+    if (copia_id_cpu == NULL)
+    {
+        log_error_and_abort(logger, "No se pudo crear variable para el nombre de la CPU");
     }
 
-    log_debug((t_log *) logger, "Kernel - Handshake exitoso");
+    strcpy(copia_id_cpu, (const char *)id_cpu);
 
-    for( ; ; ) { 
-        // TODO: Procesar mensajes
+    pthread_t hilo;
+    int error_code = pthread_create(&hilo, NULL, correr_cpu, copia_id_cpu);
+    if (error_code != 0)
+    {
+        free(copia_id_cpu);
+        log_error_and_abort(logger, "Error al crear hilo de la CPU! Error: \"%s\"", strerror(error_code));
     }
-    
-    // Cerrar conexión a la memoria
-    liberar_socket_memoria(fd_memoria, logger);
 
-    // Cerrar conexión al kernel (x2)
-    liberar_socket_kernel_interrupt(fd_kernel_interrupt, logger);
-
-    liberar_socket_kernel_dispatch(fd_kernel_dispatch, logger);
-
-    return 0;
+    return hilo;
 }

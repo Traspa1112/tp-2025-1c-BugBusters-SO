@@ -10,7 +10,7 @@ enum estado_proceso {
     BLOCKED = 3,
     SUSP_BLOCKED = 4,
     EXEC = 5,
-    EXIT = 6
+    SYSCALL_EXIT = 6
 };
 
 typedef struct {
