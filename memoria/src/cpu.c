@@ -32,7 +32,6 @@ void obtener_instruccion(t_paquete* paquete, int client_socket_fd){
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
 
-    // TODO: Obtener la siguiente instrucción
     char path[256];
     snprintf(path, sizeof(path), "%s/%d.txt", memconfig.direccion_carpeta_instrucciones, pid);
 
@@ -47,12 +46,13 @@ void obtener_instruccion(t_paquete* paquete, int client_socket_fd){
 
     t_buffer* buffer = buffer_create((uint32_t)buffer_size);
 
-    char instruccion[1024];
-    while(fgets(instruccion, sizeof(instruccion), archivo)){
-        // TODO: Imprimir en consola las instrucciones obtenidas
-        // log_info(logger, "## PID: %d - Obtener instrucción: <PC> - Instrucción: %s <...ARGS>", pid, instruccion);
-        
-        buffer_add_string(buffer, instruccion);
+    char linea[256];
+
+    while(fgets(linea, sizeof(linea), archivo)){
+        linea[strcspn(linea, "\n")] = '\0';
+
+        log_info(logger, "## PID: %d - Obtener instrucción: <PC> - Instrucción: %s", pid, linea);
+        buffer_add_string(buffer, linea);
     }
 
     txt_close_file(archivo);
