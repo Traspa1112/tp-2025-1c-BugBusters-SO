@@ -4,12 +4,6 @@ pthread_mutex_t lock_cpus_pendientes;
 t_list * cpus;
 pthread_mutex_t lock_cpus;
 
-typedef struct {
-    int socket_dispatch;
-    int socket_interrupt;
-    char * identificador;
-} cpu_t;
-
 bool estaCompleto(cpu_t * cpu) {
     return cpu->socket_dispatch > -1 && cpu->socket_interrupt > -1;
 }
@@ -53,6 +47,11 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu->socket_dispatch = -1;
         cpu->socket_interrupt = -1;
         cpu->identificador = identificador_cpu;
+        cpu->estado = LIBRE;
+        if (pthread_mutex_init(&(cpu->lock_estado), NULL) == -1) {
+            log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la CPU nueva. Error: %s", strerror(errno));
+            // TODO: revisar si corresponde matar todo o sólo al hilo
+        }
         dictionary_put(cpus_pendientes, identificador_cpu, cpu);
     }
 
@@ -83,4 +82,24 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     // FIXME: Revisar qué log va acá
     log_trace(logger, "Se recibió conexión de %s para la CPU [%s]", esDispatch ? "DISPATCH" : "INTERRUPT", identificador_cpu);
     free(identificador_cpu);
+}
+
+bool _esta_libre(cpu_t * cpu) {
+    return cpu->estado == LIBRE;
+}
+
+bool hay_cpus_libres() {
+    return list_any_satisfy(cpus, _esta_libre);
+}
+
+cpu_t * obtener_cpu_disponible() {
+    if (!hay_cpus_libres()) {
+        return NULL;
+    }
+    // Obtenemos la primer CPU libre y la devolvemos
+    return list_get(list_filter(cpus, _esta_libre), 0);
+}
+
+void ejecutar_proceso_en_cpu(pcb_t * proceso, cpu_t * cpu) {
+    // TODO: Comunicarse con la CPU para indicarle qué debe ejecutar
 }

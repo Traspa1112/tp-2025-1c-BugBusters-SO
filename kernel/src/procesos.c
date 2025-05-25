@@ -13,6 +13,43 @@ void * procesos_listos;
 pthread_mutex_t lock_procesos_susp_listos;
 void * procesos_susp_listos;
 
+void ingresar_procesos_si_es_posible() {
+    planificador_mediano_plazo.verificar_si_puede_ingresar_proceso_susp_listo();
+
+    // Sólo deben ingresar procesos a READY desde la cola de NEW cuando ya no queden procesos esperando en SUSP_READY
+    if (!(planificador_mediano_plazo.hay_procesos_esperando_para_ingresar)()) {
+        planificador_largo_plazo.verificar_si_puede_ingresar_proceso_nuevo();
+    }
+}
+
+void ejecutar_procesos_si_es_posible() {
+    cpu_t * cpu_a_utilizar;
+    pcb_t * proceso;
+
+    pthread_mutex_lock(&lock_procesos_listos);
+    pthread_mutex_lock(&lock_cpus);
+    if ((planificador_corto_plazo).hay_procesos_esperando_ejecutar() && hay_cpus_libres()) {
+        cpu_a_utilizar = obtener_cpu_disponible();
+        pthread_mutex_lock(&(cpu_a_utilizar->lock_estado));
+        cpu_a_utilizar->estado = OCUPADO;
+        pthread_mutex_unlock(&(cpu_a_utilizar->lock_estado));
+
+        proceso = planificador_corto_plazo.obtener_siguiente_proceso_a_ejecutar();
+
+        pthread_mutex_unlock(&lock_procesos_listos);
+        pthread_mutex_unlock(&lock_cpus);
+
+        pthread_mutex_lock(&(proceso->lock_estado));
+        proceso->estado = RUNNING;
+        pthread_mutex_unlock(&(proceso->lock_estado));
+
+        ejecutar_proceso_en_cpu(proceso, cpu_a_utilizar);
+    } else {
+        pthread_mutex_unlock(&lock_procesos_listos);
+        pthread_mutex_unlock(&lock_cpus);
+    }
+}
+
 int nivel_multiprogramacion_actual() {
     // Un proceso está en memoria si está en READY, RUNNING o BLOQUEADO
     bool _esta_en_memoria(void * _pcb) {
@@ -34,7 +71,14 @@ int grado_multiprogramacion() {
     return config_get_int_value(config, config_grado_multiprogramacion);
 }
 
-/**** PLANIFICADORES LARGO PLAZO ****/
+/*
+██╗      █████╗ ██████╗  ██████╗  ██████╗         ██████╗ ██╗      █████╗ ███████╗ ██████╗
+██║     ██╔══██╗██╔══██╗██╔════╝ ██╔═══██╗        ██╔══██╗██║     ██╔══██╗╚══███╔╝██╔═══██╗
+██║     ███████║██████╔╝██║  ███╗██║   ██║        ██████╔╝██║     ███████║  ███╔╝ ██║   ██║
+██║     ██╔══██║██╔══██╗██║   ██║██║   ██║        ██╔═══╝ ██║     ██╔══██║ ███╔╝  ██║   ██║
+███████╗██║  ██║██║  ██║╚██████╔╝╚██████╔╝        ██║     ███████╗██║  ██║███████╗╚██████╔╝
+╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝  ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
+*/
 
 // Planificador Largo Plazo: Inicializar estructuras - FIFO
 void _plan_lp_ie_fifo() {
@@ -44,12 +88,6 @@ void _plan_lp_ie_fifo() {
     }
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una cola");
 
-    procesos_susp_listos = queue_create();
-    if (pthread_mutex_init(&lock_procesos_susp_listos, NULL) == -1) {
-        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la cola de procesos suspendidos_listos. Error: %s", strerror(errno));
-    }
-    log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_suspendidos_listos como una cola");
-
     procesos = list_create();
     if (pthread_mutex_init(&lock_lista_proceos, NULL) == -1) {
         log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos. Error: %s", strerror(errno));
@@ -57,7 +95,7 @@ void _plan_lp_ie_fifo() {
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
 }
 
-void __plan_lp_inicializar_primer_proceso_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * lock) {
+void _ingresar_primer_proceso_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * lock) {
     if (nivel_multiprogramacion_actual() < grado_multiprogramacion()) {
         pthread_mutex_lock(lock);
         pcb_t * proceso_aceptado = NULL;
@@ -73,18 +111,13 @@ void __plan_lp_inicializar_primer_proceso_si_es_posible_fifo(t_queue * cola, pth
 
             // TODO: Comunicarse con la memoria para pedir que el proceso sea creado/reestablecido
 
-            __plan_lp_inicializar_primer_proceso_si_es_posible_fifo(cola, lock);
+            _ingresar_primer_proceso_si_es_posible_fifo(cola, lock);
         }
     }
 }
 
-void _plan_lp_verificar_si_puede_ingresar_otro_proceso_fifo() {
-    __plan_lp_inicializar_primer_proceso_si_es_posible_fifo(procesos_susp_listos, &lock_procesos_susp_listos);
-
-    // Sólo deben ingresar procesos desde NEW si no quedan procesos en SUSP_BLOCKED
-    if (queue_is_empty(procesos_susp_listos)) {
-        __plan_lp_inicializar_primer_proceso_si_es_posible_fifo(procesos_nuevos, &lock_procesos_nuevos);
-    }
+void _plan_lp_ingresar_otro_proceso_si_es_posible_fifo() {
+    _ingresar_primer_proceso_si_es_posible_fifo(procesos_nuevos, &lock_procesos_nuevos);
 }
 
 // Planificador Largo Plazo: Manejar Proceso Nuevo - FIFO
@@ -97,54 +130,44 @@ void _plan_lp_mpn_fifo(pcb_t * proceso) {
     list_add(procesos, proceso);
     pthread_mutex_unlock(&lock_lista_proceos);
 
-    _plan_lp_verificar_si_puede_ingresar_otro_proceso_fifo();
+    _plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
 }
 
 // Planificador Largo Plazo: Manejar Proceso Finalizado - FIFO
 void _plan_lp_mpf_fifo(pcb_t * proceso) {
-    _plan_lp_verificar_si_puede_ingresar_otro_proceso_fifo();
+    _plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
     // TODO: Ver que hacer con el PCB una vez finalizado
-}
-
-// Planificador Largo Plazo: Manejar Proceso Suspendido Bloqueado - UTN
-void _plan_lp_mpsb_fifo(pcb_t * proceso) {
-    _plan_lp_verificar_si_puede_ingresar_otro_proceso_fifo();
-}
-
-// Planificador Largo Plazo: Manejar Proceso Suspendido Listo - UTN
-void _plan_lp_mpsl_fifo(pcb_t * proceso) {
-    pthread_mutex_lock(&lock_procesos_susp_listos);
-    queue_push(procesos_susp_listos, proceso);
-    pthread_mutex_unlock(&lock_procesos_susp_listos);
-
-    _plan_lp_verificar_si_puede_ingresar_otro_proceso_fifo();
 }
 
 planificador_largo_plazo_t planificador_largo_plazo_fifo = {
     .inicializar_estructuras = _plan_lp_ie_fifo,
-    .verificar_si_puede_ingresar_proceso_nuevo = _plan_lp_verificar_si_puede_ingresar_otro_proceso_fifo,
+    .verificar_si_puede_ingresar_proceso_nuevo = _plan_lp_ingresar_otro_proceso_si_es_posible_fifo,
     .manejar_proceso_nuevo = _plan_lp_mpn_fifo,
-    .manejar_proceso_finalizado = _plan_lp_mpf_fifo,
-    .manejar_proceso_suspendido_bloqueado = _plan_lp_mpsb_fifo,
-    .manejar_proceso_suspendido_listo = _plan_lp_mpsl_fifo};
+    .manejar_proceso_finalizado = _plan_lp_mpf_fifo};
 
-// Planificador Largo Plazo: Manejar Proceso Nuevo - PMCP
-void _plan_lp_mpn_pmcp(pcb_t * proceso);
-// Planificador Largo Plazo: Manejar Proceso Finalizado - PMCP
-void _plan_lp_mpf_pmcp(pcb_t * proceso);
+/*
+███╗   ███╗███████╗██████╗ ██╗ █████╗ ███╗   ██╗ ██████╗         ██████╗ ██╗      █████╗ ███████╗ ██████╗
+████╗ ████║██╔════╝██╔══██╗██║██╔══██╗████╗  ██║██╔═══██╗        ██╔══██╗██║     ██╔══██╗╚══███╔╝██╔═══██╗
+██╔████╔██║█████╗  ██║  ██║██║███████║██╔██╗ ██║██║   ██║        ██████╔╝██║     ███████║  ███╔╝ ██║   ██║
+██║╚██╔╝██║██╔══╝  ██║  ██║██║██╔══██║██║╚██╗██║██║   ██║        ██╔═══╝ ██║     ██╔══██║ ███╔╝  ██║   ██║
+██║ ╚═╝ ██║███████╗██████╔╝██║██║  ██║██║ ╚████║╚██████╔╝        ██║     ███████╗██║  ██║███████╗╚██████╔╝
+╚═╝     ╚═╝╚══════╝╚═════╝ ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝ ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
+*/
 
-planificador_largo_plazo_t planificador_largo_plazo_pmcp = {
-    .manejar_proceso_nuevo = _plan_lp_mpn_pmcp,
-    .manejar_proceso_finalizado = _plan_lp_mpf_pmcp};
+void _plan_mp_ie_fifo() {
+    procesos_susp_listos = queue_create();
+    if (pthread_mutex_init(&lock_procesos_susp_listos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la cola de procesos suspendidos_listos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Mediano Plazo: Se inicializó la colección de procesos_suspendidos_listos como una cola");
+}
 
-/**** PLANIFICADORES MEDIANO PLAZO ****/
+bool _plan_mp_hay_procesos_esperando_para_ingresar() {
+    return !queue_is_empty(procesos_susp_listos);
+}
 
-void _plan_mp_ie_utn() {
-    /*
-        Debido a que el control de la colección de procesos_susendidos_listos fue cedida al planificador de largo plazo,
-        el planificador de corto plazo ya no maneja estructuras pero mantenemos la función
-        por compatibilidad con posibles nuevos algoritmos.
-    */
+void _plan_mp_reanudar_procesos_si_es_posible_fifo() {
+    _ingresar_primer_proceso_si_es_posible_fifo(procesos_susp_listos, &lock_procesos_susp_listos);
 }
 
 void _supsender_despues_de_un_tiempo(void * _pcb) {
@@ -164,25 +187,50 @@ void _supsender_despues_de_un_tiempo(void * _pcb) {
         pcb->estado = SUSP_BLOCKED;
         pthread_mutex_unlock(&(pcb->lock_estado));
         // TODO: Avisarle a memoria que tiene que pasar el proceso a SWAP
-        (planificador_largo_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
+        (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
     } else {
         pthread_mutex_unlock(&(pcb->lock_estado));
     }
 }
 
-// Planificador Mediano Plazo: Manejar Proceso Bloqueado - UTN
-void _plan_mp_mpb_utn(pcb_t * pcb) {
+// Planificador Mediano Plazo: Manejar Proceso Bloqueado - FIFO
+void _plan_mp_mpb_fifo(pcb_t * pcb) {
     pthread_t hilo_conexion_inicial;
     pthread_create(&hilo_conexion_inicial, NULL, _supsender_despues_de_un_tiempo, pcb);
     // TODO: Revisar si el hilo debe o no ser joineado
+    // TODO: Verificar si puede ejecutar otro proceso
 }
 
-planificador_mediano_plazo_t planificador_mediano_plazo_utn = {
-    .inicializar_estructuras = _plan_mp_ie_utn,
-    .manejar_proceso_bloqueado = _plan_mp_mpb_utn,
-};
+// Planificador Mediano Plazo: Manejar Proceso Suspendido Bloqueado - FIFO
+void _plan_mp_mpsb_fifo(pcb_t * proceso) {
+    ingresar_procesos_si_es_posible();
+}
 
-/**** PLANIFICADORES CORTO PLAZO ****/
+// Planificador Mediano Plazo: Manejar Proceso Suspendido Listo - FIFO
+void _plan_mp_mpsl_fifo(pcb_t * proceso) {
+    pthread_mutex_lock(&lock_procesos_susp_listos);
+    queue_push(procesos_susp_listos, proceso);
+    pthread_mutex_unlock(&lock_procesos_susp_listos);
+
+    ingresar_procesos_si_es_posible();
+}
+
+planificador_mediano_plazo_t planificador_mediano_plazo_fifo = {
+    .inicializar_estructuras = _plan_mp_ie_fifo,
+    .manejar_proceso_bloqueado = _plan_mp_mpb_fifo,
+    .manejar_proceso_suspendido_bloqueado = _plan_mp_mpsb_fifo,
+    .manejar_proceso_suspendido_listo = _plan_mp_mpsl_fifo,
+    .hay_procesos_esperando_para_ingresar = _plan_mp_hay_procesos_esperando_para_ingresar,
+    .verificar_si_puede_ingresar_proceso_susp_listo = _plan_mp_reanudar_procesos_si_es_posible_fifo};
+
+/*
+ ██████╗ ██████╗ ██████╗ ████████╗ ██████╗         ██████╗ ██╗      █████╗ ███████╗ ██████╗
+██╔════╝██╔═══██╗██╔══██╗╚══██╔══╝██╔═══██╗        ██╔══██╗██║     ██╔══██╗╚══███╔╝██╔═══██╗
+██║     ██║   ██║██████╔╝   ██║   ██║   ██║        ██████╔╝██║     ███████║  ███╔╝ ██║   ██║
+██║     ██║   ██║██╔══██╗   ██║   ██║   ██║        ██╔═══╝ ██║     ██╔══██║ ███╔╝  ██║   ██║
+╚██████╗╚██████╔╝██║  ██║   ██║   ╚██████╔╝        ██║     ███████╗██║  ██║███████╗╚██████╔╝
+ ╚═════╝ ╚═════╝ ╚═╝  ╚═╝   ╚═╝    ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
+*/
 
 // Planificador Corto Plazo: Inicializar estructuras - FIFO
 void _plan_cp_ie_fifo() {
@@ -197,6 +245,21 @@ void _plan_cp_mpl_fifo(pcb_t * proceso) {
     // TODO: Implementar: Debe verificar si existen CPUs disponibles
 }
 
+bool _plan_cp_hay_procesos_esperando_ejecutar_fifo() {
+    return !queue_is_empty(procesos_listos);
+}
+
+pcb_t * _plan_cp_obtener_siguiente_proceso_a_ejecutar() {
+    pcb_t * siguiente_proceso = NULL;
+    // TODO: Definir que vamos a querer hacer en caso de que se produzca un error con la CPU. Tal vez sea conveniente hacer un peek en vez de un pop
+    if (_plan_cp_hay_procesos_esperando_ejecutar_fifo()) {
+        siguiente_proceso = queue_pop(procesos_listos);
+    }
+    return siguiente_proceso;
+}
+
 planificador_corto_plazo_t planificador_corto_plazo_fifo = {
     .inicializar_estructuras = _plan_cp_ie_fifo,
-    .manejar_proceso_listo = _plan_cp_mpl_fifo};
+    .manejar_proceso_listo = _plan_cp_mpl_fifo,
+    .hay_procesos_esperando_ejecutar = _plan_cp_hay_procesos_esperando_ejecutar_fifo,
+    .obtener_siguiente_proceso_a_ejecutar = _plan_cp_obtener_siguiente_proceso_a_ejecutar};
