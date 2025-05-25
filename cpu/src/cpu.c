@@ -352,8 +352,10 @@ bool notificar_interrupcion(uint32_t pid)
 /**
  * Ejecuta la instrucción NOOP
  */
-static inline void cpu_ejecutar_noop()
+static inline void cpu_ejecutar_noop(uint32_t pid)
 {
+    // Log obligatorio
+    log_info(logger, "## PID: %d - Ejecutando: NOOP", pid);
     // Quién diría que un NOOP no haría nada
     incrementar_program_counter();
 }
@@ -361,8 +363,10 @@ static inline void cpu_ejecutar_noop()
 /**
  * Ejecuta una escritura en memoria.
  */
-static void cpu_ejecutar_write(int direccion, char *datos)
+static void cpu_ejecutar_write(uint32_t pid, char* direccion, char *datos)
 {
+    // Log obligatorio
+    log_info(logger, "## PID: %d - Ejecutando: WRITE - %s,%s", pid, direccion, datos);
     // TODO
     incrementar_program_counter();
 }
@@ -370,8 +374,10 @@ static void cpu_ejecutar_write(int direccion, char *datos)
 /**
  * Ejecuta la instrucción READ en memoria.
  */
-static void cpu_ejecutar_read(int direccion, int tamanio)
+static void cpu_ejecutar_read(uint32_t pid, char* direccion, char* tamanio)
 {
+    // Log obligatorio
+    log_info(logger, "## PID: %d - Ejecutando: READ - %s,%s", pid, direccion, tamanio);
     // TODO
     incrementar_program_counter();
 }
@@ -379,19 +385,24 @@ static void cpu_ejecutar_read(int direccion, int tamanio)
 /**
  * Ejecuta la instrucción GOTO, que cambia el PC actual por el dado como argumento.
  */
-static void cpu_ejecutar_goto(int pc)
+static void cpu_ejecutar_goto(uint32_t pid, char* pc)
 {
-    // TODO
-    setear_program_counter(pc);
+    // Log obligatorio
+    log_info(logger, "## PID: %d - Ejecutando: GOTO - %s", pid, pc);
+    uint32_t nuevo_pc = atoi(pc);
+    setear_program_counter(nuevo_pc);
 }
 
 /**
  * Ejecuta una syscall de E/S (I/O) en el dispositivo, por el tiempo definido.
  *
  */
-static void cpu_ejecutar_io(char *nombre_dispositivo, uint32_t tiempo_io)
+static void cpu_ejecutar_io(uint32_t pid, char *nombre_dispositivo, char* tiempo_io)
 {
-    syscall_data_t* io_data = crear_data_syscall_io(nombre_dispositivo, tiempo_io);
+    // Log obligatorio
+    log_info(logger, "## PID: %d - Ejecutando: IO - %s,%s", pid, nombre_dispositivo, tiempo_io);
+    uint32_t tiempo_io_int = atoi(tiempo_io);
+    syscall_data_t* io_data = crear_data_syscall_io(nombre_dispositivo, tiempo_io_int);
     cpu_configurar_syscall(crear_syscall(SYSCALL_IO, io_data));
     incrementar_program_counter();
 }
@@ -400,9 +411,12 @@ static void cpu_ejecutar_io(char *nombre_dispositivo, uint32_t tiempo_io)
  * Ejecuta una syscall para inicializar un nuevo proceso, dado su archivo de definicion y
  * el tamaño en memoria.
  */
-static void cpu_ejecutar_init_proc(char *nombre_archivo, uint32_t tamanio_proceso)
+static void cpu_ejecutar_init_proc(uint32_t pid, char *nombre_archivo, char* tamanio_proceso)
 {
-    syscall_data_t* init_proc_data = crear_data_syscall_init_proc(nombre_archivo, tamanio_proceso);
+    // Log obligatorio
+    log_info(logger, "## PID: %d - Ejecutando: INIT_PROC - %s,%s", pid, nombre_archivo, tamanio_proceso);
+    uint32_t tamanio_proceso_int = atoi(tamanio_proceso);
+    syscall_data_t* init_proc_data = crear_data_syscall_init_proc(nombre_archivo, tamanio_proceso_int);
     cpu_configurar_syscall(crear_syscall(SYSCALL_INIT_PROC, init_proc_data));
     incrementar_program_counter();
 }
@@ -410,8 +424,10 @@ static void cpu_ejecutar_init_proc(char *nombre_archivo, uint32_t tamanio_proces
 /**
  * Ejecuta la syscall de solicitud de volcado de memoria para el proceso actual.
  */
-static void cpu_ejecutar_dump_memory()
+static void cpu_ejecutar_dump_memory(uint32_t pid)
 {
+    // Log obligatorio
+    log_info(logger, "## PID: %d - Ejecutando: DUMP_MEMORY", pid);
     cpu_configurar_syscall(crear_syscall(SYSCALL_DUMP_MEMORY, NULL));
     incrementar_program_counter();
 }
@@ -419,8 +435,10 @@ static void cpu_ejecutar_dump_memory()
 /**
  * Ejecuta la syscall para solicitar que el proceso actual se termine.
  */
-static void cpu_ejecutar_exit()
+static void cpu_ejecutar_exit(uint32_t pid)
 {
+    // Log obligatorio
+    log_info(logger, "## PID: %d - Ejecutando: EXIT", pid);
     cpu_configurar_syscall(crear_syscall(SYSCALL_EXIT, NULL));
     incrementar_program_counter();
 }
@@ -432,7 +450,7 @@ static void inicializar_estado_cpu()
         log_error_and_abort(logger, "Fallo la creacion del mutex del estado del CPU");
     }
 
-    if (sem_init(&context_switch, 0, 1) != 0)
+    if (sem_init(&context_switch, 0, 0) != 0)
     {
         log_error_and_abort(logger, "Fallo la creacion del semáforo de cambio de contexto del CPU");
     }
@@ -445,29 +463,30 @@ static void inicializar_estado_cpu()
 
 static void ejecutar_proceso(int pc, int pid, char* id_cpu)
 {
-    t_paquete *paquete;
+    t_buffer *buffer;
     instruccion_cpu_t instruccion;
     t_list *argumentos;
 
     while (true)
     {
         /* Buscar operacion con el PC actual */
-        bool fetch_ok = memoria_obtener_instruccion(pc, &paquete);
+        // Log obligatorio
+        log_info(logger, "## PID: %d - FETCH - Program Counter: %d", pid, pc);
+        bool fetch_ok = memoria_obtener_instruccion(pc, &buffer);
         if (!fetch_ok)
         {
             log_error_and_abort(logger, "Error al obtener instrucción en el PC: %d", pc);
         }
 
         /* Decodificar operacion */
-        instruccion = decodificar_instruccion(paquete->buffer, &argumentos);
-        destruir_paquete(paquete);
-        paquete = NULL;
+        instruccion = decodificar_instruccion(buffer, &argumentos);
+        buffer = NULL;
 
         switch (instruccion)
         {
         case INSTR_NOOP:
         {
-            cpu_ejecutar_noop();
+            cpu_ejecutar_noop(pid);
             break;
         }
 
@@ -478,11 +497,11 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
                 log_error_and_abort(logger, "Instruccion inválida: WRITE sin argumentos");
             }
 
-            int direccion = (int)list_get(argumentos, 0);
-            char *arg_datos = (char *)list_get(argumentos, 1);
+            char* direccion = (char *)list_get(argumentos, 0);
+            char* arg_datos = (char *)list_get(argumentos, 1);
 
             /* Executar instruccion */
-            cpu_ejecutar_write(direccion, arg_datos);
+            cpu_ejecutar_write(pid, direccion, arg_datos);
 
             list_remove_and_destroy_element(argumentos, 1, free);
             break;
@@ -495,11 +514,11 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
                 log_error_and_abort(logger, "Instruccion inválida: READ sin argumentos");
             }
             /* Buscar operando a memoria */
-            int direccion = (int)list_get(argumentos, 0);
-            int arg_tamanio = (int)list_get(argumentos, 1);
+            char* direccion = (char *)list_get(argumentos, 0);
+            char* arg_tamanio = (char *)list_get(argumentos, 1);
 
             /* Executar instruccion */
-            cpu_ejecutar_read(direccion, arg_tamanio);
+            cpu_ejecutar_read(pid, direccion, arg_tamanio);
 
             break;
         }
@@ -511,10 +530,10 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
                 log_error_and_abort(logger, "Instruccion inválida: GOTO sin argumentos");
             }
 
-            int nuevo_pc = (int)list_get(argumentos, 0);
+            char* nuevo_pc = (char *)list_get(argumentos, 0);
 
             /* Executar instruccion */
-            cpu_ejecutar_goto(nuevo_pc);
+            cpu_ejecutar_goto(pid, nuevo_pc);
 
             break;
         }
@@ -526,11 +545,11 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
                 log_error_and_abort(logger, "Instruccion inválida: syscall IO sin argumentos");
             }
 
-            char *nombre_dispositivo = (char *)list_get(argumentos, 0);
-            int tiempo = (int)list_get(argumentos, 1);
+            char* nombre_dispositivo = (char *)list_get(argumentos, 0);
+            char* tiempo = (char *)list_get(argumentos, 1);
 
             /* Executar instruccion */
-            cpu_ejecutar_io(nombre_dispositivo, tiempo);
+            cpu_ejecutar_io(pid, nombre_dispositivo, tiempo);
 
             list_remove_and_destroy_element(argumentos, 0, free);
 
@@ -547,11 +566,11 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
                 log_error_and_abort(logger, "Instruccion inválida: syscall IO sin argumentos");
             }
 
-            char *nombre_archivo = (char *)list_get(argumentos, 0);
-            int tamanio_proceso = (int)list_get(argumentos, 1);
+            char* nombre_archivo = (char *)list_get(argumentos, 0);
+            char* tamanio_proceso = (char *)list_get(argumentos, 1);
 
             /* Executar instruccion */
-            cpu_ejecutar_init_proc(nombre_archivo, tamanio_proceso);
+            cpu_ejecutar_init_proc(pid, nombre_archivo, tamanio_proceso);
 
             list_remove_and_destroy_element(argumentos, 0, free);
             break;
@@ -559,13 +578,13 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
 
         case INSTR_DUMP_MEMORY:
         {
-            cpu_ejecutar_dump_memory();
+            cpu_ejecutar_dump_memory(pid);
             break;
         }
 
         case INSTR_EXIT:
         {
-            cpu_ejecutar_exit();
+            cpu_ejecutar_exit(pid);
             break;
         }
         }
@@ -573,7 +592,7 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
         // Limpio la lista de argumentos antes de recibir la proxima instrucción
         if (argumentos != NULL)
         {
-            list_destroy(argumentos);
+            list_destroy_and_destroy_elements(argumentos, free);
             argumentos = NULL;
         }
 
