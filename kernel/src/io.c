@@ -41,7 +41,11 @@ void * ejecutar_io(void * _instancia) {
     // En caso de que se produzca una desconexión con la instancia enviamos el proceso a exit y eliminamos la instancia
     // TODO: Consultar si este comportamiento es correcto/esperable
     if (paquete_respuesta_io == NULL) {
+        pthread_mutex_lock(&(proceso->lock_estado));
         proceso->estado = EXIT;
+        pthread_mutex_unlock(&(proceso->lock_estado));
+        planificador_largo_plazo.manejar_proceso_finalizado(proceso);
+
         eliminar_instancia_io(instancia);
         return;
     }
@@ -58,7 +62,19 @@ void * ejecutar_io(void * _instancia) {
         // TODO: Revisar qué hacer en caso de que no coincidan
         log_error_and_abort(logger, "El PID del proceso no coincide con el recibido del IO");
     }
-    proceso->estado = READY; // TODO: Revisar si el estado debería ser READY o SUSP_READY
+
+    pthread_mutex_lock(&(proceso->lock_estado));
+    if (proceso->estado == BLOCKED) {
+        proceso->estado = READY;
+        pthread_mutex_unlock(&(proceso->lock_estado));
+        planificador_corto_plazo.manejar_proceso_listo(proceso);
+    } else {
+        // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
+        proceso->estado = SUSP_READY;
+        pthread_mutex_unlock(&(proceso->lock_estado));
+        planificador_largo_plazo.manejar_proceso_suspendido_listo(proceso);
+    }
+
     instancia->estado = LIBRE;
     sem_post(&(instancia->modulo->sem_instancias_disponibles)); // FIXME: Evaluar error devuelto
 }
@@ -152,10 +168,17 @@ void * manejar_conexion_inicial_io(void * _socket) {
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     io_t * modulo = dictionary_get(modulos_io, nombre_io);
     if (modulo == NULL) {
+        pthread_mutex_lock(&(pcb->lock_estado));
         pcb->estado = EXIT;
+        pthread_mutex_unlock(&(pcb->lock_estado));
+        planificador_largo_plazo.manejar_proceso_finalizado(pcb);
         return;
     }
-    pcb->estado = BLOCKED; // TODO: Revisar que pasa con el susp_blocked;
+    pthread_mutex_lock(&(pcb->lock_estado));
+    pcb->estado = BLOCKED;
+    pthread_mutex_unlock(&(pcb->lock_estado));
+    planificador_mediano_plazo.manejar_proceso_bloqueado(pcb);
+
     proceso_en_espera_t * proceso_en_espera = malloc(sizeof(proceso_en_espera_t));
     if (proceso_en_espera == NULL) {
         // TODO: Mejorar el nombre
@@ -200,7 +223,11 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
                 while (proceso_pendiente = queue_pop(modulo->procesos_en_espera) != NULL) {
                     // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
                     // TODO: Consultar si tendría sentido mantener los procesos esperando en caso de que aparezca una nueva instancia de este tipo.
+                    pthread_mutex_lock(&(proceso_pendiente->proceso->lock_estado));
                     proceso_pendiente->proceso->estado = EXIT;
+                    pthread_mutex_unlock(&(proceso_pendiente->proceso->lock_estado));
+                    planificador_largo_plazo.manejar_proceso_finalizado(proceso_pendiente->proceso);
+
                     free(proceso_pendiente);
                 }
             }
