@@ -96,7 +96,10 @@ enum codigo_operacion recibir_codigo_operacion(int socket) {
     if (bytes <= 0) {
         close(socket);
         // TODO: Mejorar el logueo agregando información más detallada del error
-        log_error_and_abort(logger, "Error o conexion cerrada");
+        // log_error_and_abort(logger, "Error o conexion cerrada");
+        // TODO: Lo paso a log_error sin abort porque al momento de recibir el paquete aborta en vez de retornar el -1 en los bytes_recibidos
+        log_error(logger, "Error o conexion cerrada");
+        return 0;
     }
     return operacion;
 }
