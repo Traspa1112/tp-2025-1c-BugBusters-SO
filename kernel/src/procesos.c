@@ -69,6 +69,10 @@ void _plan_lp_mpn_fifo(pcb_t * proceso) {
     queue_push(procesos_nuevos, proceso);
     pthread_mutex_unlock(&lock_procesos_nuevos);
 
+    pthread_mutex_lock(&lock_lista_proceos);
+    list_add(procesos, proceso);
+    pthread_mutex_unlock(&lock_lista_proceos);
+
     planificador_mediano_plazo.verificar_si_puede_ingresar_proceso_susp_listo();
     _plan_lp_verificar_si_puede_ingresar_otro_proceso_fifo();
 }
