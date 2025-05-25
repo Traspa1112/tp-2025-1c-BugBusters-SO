@@ -361,7 +361,7 @@ static inline void cpu_ejecutar_noop()
 /**
  * Ejecuta una escritura en memoria.
  */
-static void cpu_ejecutar_write(int direccion, char *datos)
+static void cpu_ejecutar_write(char* direccion, char *datos)
 {
     // TODO
     incrementar_program_counter();
@@ -370,7 +370,7 @@ static void cpu_ejecutar_write(int direccion, char *datos)
 /**
  * Ejecuta la instrucción READ en memoria.
  */
-static void cpu_ejecutar_read(int direccion, int tamanio)
+static void cpu_ejecutar_read(char* direccion, char* tamanio)
 {
     // TODO
     incrementar_program_counter();
@@ -379,19 +379,20 @@ static void cpu_ejecutar_read(int direccion, int tamanio)
 /**
  * Ejecuta la instrucción GOTO, que cambia el PC actual por el dado como argumento.
  */
-static void cpu_ejecutar_goto(int pc)
+static void cpu_ejecutar_goto(char* pc)
 {
-    // TODO
-    setear_program_counter(pc);
+    uint32_t nuevo_pc = atoi(pc);
+    setear_program_counter(nuevo_pc);
 }
 
 /**
  * Ejecuta una syscall de E/S (I/O) en el dispositivo, por el tiempo definido.
  *
  */
-static void cpu_ejecutar_io(char *nombre_dispositivo, uint32_t tiempo_io)
+static void cpu_ejecutar_io(char *nombre_dispositivo, char* tiempo_io)
 {
-    syscall_data_t* io_data = crear_data_syscall_io(nombre_dispositivo, tiempo_io);
+    uint32_t tiempo_io_int = atoi(tiempo_io);
+    syscall_data_t* io_data = crear_data_syscall_io(nombre_dispositivo, tiempo_io_int);
     cpu_configurar_syscall(crear_syscall(SYSCALL_IO, io_data));
     incrementar_program_counter();
 }
@@ -400,9 +401,10 @@ static void cpu_ejecutar_io(char *nombre_dispositivo, uint32_t tiempo_io)
  * Ejecuta una syscall para inicializar un nuevo proceso, dado su archivo de definicion y
  * el tamaño en memoria.
  */
-static void cpu_ejecutar_init_proc(char *nombre_archivo, uint32_t tamanio_proceso)
+static void cpu_ejecutar_init_proc(char *nombre_archivo, char* tamanio_proceso)
 {
-    syscall_data_t* init_proc_data = crear_data_syscall_init_proc(nombre_archivo, tamanio_proceso);
+    uint32_t tamanio_proceso_int = atoi(tamanio_proceso);
+    syscall_data_t* init_proc_data = crear_data_syscall_init_proc(nombre_archivo, tamanio_proceso_int);
     cpu_configurar_syscall(crear_syscall(SYSCALL_INIT_PROC, init_proc_data));
     incrementar_program_counter();
 }
@@ -445,23 +447,22 @@ static void inicializar_estado_cpu()
 
 static void ejecutar_proceso(int pc, int pid, char* id_cpu)
 {
-    t_paquete *paquete;
+    t_buffer *buffer;
     instruccion_cpu_t instruccion;
     t_list *argumentos;
 
     while (true)
     {
         /* Buscar operacion con el PC actual */
-        bool fetch_ok = memoria_obtener_instruccion(pc, &paquete);
+        bool fetch_ok = memoria_obtener_instruccion(pc, &buffer);
         if (!fetch_ok)
         {
             log_error_and_abort(logger, "Error al obtener instrucción en el PC: %d", pc);
         }
 
         /* Decodificar operacion */
-        instruccion = decodificar_instruccion(paquete->buffer, &argumentos);
-        destruir_paquete(paquete);
-        paquete = NULL;
+        instruccion = decodificar_instruccion(buffer, &argumentos);
+        buffer = NULL;
 
         switch (instruccion)
         {
@@ -478,8 +479,8 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
                 log_error_and_abort(logger, "Instruccion inválida: WRITE sin argumentos");
             }
 
-            int direccion = (int)list_get(argumentos, 0);
-            char *arg_datos = (char *)list_get(argumentos, 1);
+            char* direccion = (char *)list_get(argumentos, 0);
+            char* arg_datos = (char *)list_get(argumentos, 1);
 
             /* Executar instruccion */
             cpu_ejecutar_write(direccion, arg_datos);
@@ -495,8 +496,8 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
                 log_error_and_abort(logger, "Instruccion inválida: READ sin argumentos");
             }
             /* Buscar operando a memoria */
-            int direccion = (int)list_get(argumentos, 0);
-            int arg_tamanio = (int)list_get(argumentos, 1);
+            char* direccion = (char *)list_get(argumentos, 0);
+            char* arg_tamanio = (char *)list_get(argumentos, 1);
 
             /* Executar instruccion */
             cpu_ejecutar_read(direccion, arg_tamanio);
@@ -511,7 +512,7 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
                 log_error_and_abort(logger, "Instruccion inválida: GOTO sin argumentos");
             }
 
-            int nuevo_pc = (int)list_get(argumentos, 0);
+            char* nuevo_pc = (char *)list_get(argumentos, 0);
 
             /* Executar instruccion */
             cpu_ejecutar_goto(nuevo_pc);
@@ -526,8 +527,8 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
                 log_error_and_abort(logger, "Instruccion inválida: syscall IO sin argumentos");
             }
 
-            char *nombre_dispositivo = (char *)list_get(argumentos, 0);
-            int tiempo = (int)list_get(argumentos, 1);
+            char* nombre_dispositivo = (char *)list_get(argumentos, 0);
+            char* tiempo = (char *)list_get(argumentos, 1);
 
             /* Executar instruccion */
             cpu_ejecutar_io(nombre_dispositivo, tiempo);
@@ -547,8 +548,8 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
                 log_error_and_abort(logger, "Instruccion inválida: syscall IO sin argumentos");
             }
 
-            char *nombre_archivo = (char *)list_get(argumentos, 0);
-            int tamanio_proceso = (int)list_get(argumentos, 1);
+            char* nombre_archivo = (char *)list_get(argumentos, 0);
+            char* tamanio_proceso = (char *)list_get(argumentos, 1);
 
             /* Executar instruccion */
             cpu_ejecutar_init_proc(nombre_archivo, tamanio_proceso);
@@ -573,7 +574,7 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
         // Limpio la lista de argumentos antes de recibir la proxima instrucción
         if (argumentos != NULL)
         {
-            list_destroy(argumentos);
+            list_destroy_and_destroy_elements(argumentos, free);
             argumentos = NULL;
         }
 

@@ -2,51 +2,44 @@
 #include <instrucciones.h>
 #include <utils/logs.h>
 
-static instruccion_cpu_t instruccion_obtener_desde_buffer(t_buffer* buffer)
+static instruccion_cpu_t instruccion_desde_string(char *nombre_instruccion)
 {
-    uint32_t largo_nombre;
-    char* nombre_instruccion = buffer_read_string(buffer, &largo_nombre);
-    if(nombre_instruccion == NULL)
-    {
-        log_error_and_abort(logger, "No se pudo obtener el nombre de la instruccion a ejecutar");
-    }
-
-    if(strncasecmp("noop", nombre_instruccion, (size_t)largo_nombre) == 0)
+    if (strcasecmp("noop", nombre_instruccion) == 0)
     {
         return INSTR_NOOP;
     }
 
-    if(strncasecmp("write", nombre_instruccion, (size_t)largo_nombre) == 0)
+    if (strcasecmp("write", nombre_instruccion) == 0)
     {
         return INSTR_WRITE;
     }
 
-    if(strncasecmp("read", nombre_instruccion, (size_t)largo_nombre) == 0)
+    if (strcasecmp("read", nombre_instruccion) == 0)
     {
         return INSTR_READ;
     }
 
-    if(strncasecmp("goto", nombre_instruccion, (size_t)largo_nombre) == 0)
+    if (strcasecmp("goto", nombre_instruccion) == 0)
     {
         return INSTR_GOTO;
     }
 
-    if(strncasecmp("io", nombre_instruccion, (size_t)largo_nombre) == 0)
+    if (strcasecmp("io", nombre_instruccion) == 0)
     {
         return INSTR_IO;
     }
 
-    if(strncasecmp("init_proc", nombre_instruccion, (size_t)largo_nombre) == 0)
+    if (strcasecmp("init_proc", nombre_instruccion) == 0)
     {
         return INSTR_INIT_PROC;
     }
 
-    if(strncasecmp("dump_memory", nombre_instruccion, (size_t)largo_nombre) == 0)
+    if (strcasecmp("dump_memory", nombre_instruccion) == 0)
     {
         return INSTR_DUMP_MEMORY;
     }
 
-    if(strncasecmp("exit", nombre_instruccion, (size_t)largo_nombre) == 0)
+    if (strcasecmp("exit", nombre_instruccion) == 0)
     {
         return INSTR_EXIT;
     }
@@ -55,158 +48,230 @@ static instruccion_cpu_t instruccion_obtener_desde_buffer(t_buffer* buffer)
     return INSTR_EXIT;
 }
 
-static t_list* instrucciones_decodificar_write(t_buffer* buffer)
+static t_list *instrucciones_decodificar_write(const char *const direccion, const char *const datos)
 {
-    t_list* argumentos = list_create();
-
-    uint32_t direccion = buffer_read_uint32(buffer);
-
-    uint32_t tamanio_datos;
-    char* datos = buffer_read_string(buffer, &tamanio_datos);
-    
-    char* argumento_dato = (char*)malloc(tamanio_datos + 1);
-    if(argumento_dato == NULL)
+    if (direccion == NULL || datos == NULL)
     {
-        log_error_and_abort(logger, "No se pudo inicializar espacio para la variable de datos en instrucción WRITE");
+        log_error_and_abort(logger, "Instrucción inválida: datos faltantes");
     }
 
-    strncpy(argumento_dato, datos, (size_t)(tamanio_datos + 1));
+    char *copia_dirección = strdup(direccion);
+    if (copia_dirección == NULL)
+    {
+        log_error_and_abort(logger, "Error al reservar memoria para la dirección");
+    }
 
-    list_add(argumentos, (void*)direccion);
-    list_add(argumentos, (void*)argumento_dato);
+    t_list *argumentos = list_create();
+    list_add(argumentos, (void *)copia_dirección);
 
-    return argumentos;
-}
-
-static t_list* instrucciones_decodificar_read(t_buffer* buffer)
-{
-    t_list* argumentos = list_create();
-
-    uint32_t direccion = buffer_read_uint32(buffer);
-    uint32_t tamanio_datos = buffer_read_uint32(buffer);
-    
-    list_add(argumentos, (void*)direccion);
-    list_add(argumentos, (void*)tamanio_datos);
+    char *copia_datos = strdup(datos);
+    if (copia_datos == NULL)
+    {
+        log_error_and_abort(logger, "Error al reservar memoria para la copia de los datos");
+    }
+    list_add(argumentos, (void *)copia_datos);
 
     return argumentos;
 }
 
-static t_list* instrucciones_decodificar_goto(t_buffer* buffer)
+static t_list *instrucciones_decodificar_read(const char *const direccion, const char *const tamanio_datos)
 {
-    t_list* argumentos = list_create();
+    if (direccion == NULL || tamanio_datos == NULL)
+    {
+        log_error_and_abort(logger, "Instrucción inválida: datos faltantes");
+    }
 
-    uint32_t pc = buffer_read_uint32(buffer);
-    
-    list_add(argumentos, (void *)pc);
+    char *copia_dirección = strdup(direccion);
+    if (copia_dirección == NULL)
+    {
+        log_error_and_abort(logger, "Error al reservar memoria para la dirección");
+    }
+
+    t_list *argumentos = list_create();
+    list_add(argumentos, (void *)copia_dirección);
+
+    char *copia_tamanio_datos = strdup(tamanio_datos);
+    if (copia_tamanio_datos == NULL)
+    {
+        list_destroy(argumentos);
+        log_error_and_abort(logger, "Error al reservar memoria para la dirección");
+    }
+    list_add(argumentos, (void *)copia_tamanio_datos);
 
     return argumentos;
 }
 
-static t_list* instrucciones_decodificar_io(t_buffer* buffer)
+static t_list *instrucciones_decodificar_goto(const char *const pc)
 {
-    t_list* argumentos = list_create();
+    if (pc == NULL)
+    {
+        log_error_and_abort(logger, "Instrucción inválida: datos faltantes");
+    }
 
-    uint32_t tamanio_datos;
-    char* dispositivo = buffer_read_string(buffer, &tamanio_datos);
-    
-    char* nombre_dispositivo = (char*)malloc(tamanio_datos + 1);
-    if(nombre_dispositivo == NULL)
+    char *copia_pc = strdup(pc);
+    if (copia_pc == NULL)
+    {
+        log_error_and_abort(logger, "Error al reservar memoria para la dirección");
+    }
+
+    t_list *argumentos = list_create();
+    list_add(argumentos, (void *)copia_pc);
+
+    return argumentos;
+}
+
+static t_list *instrucciones_decodificar_io(const char *const nombre_dispositivo, const char *const tiempo_io)
+{
+    if (nombre_dispositivo == NULL || tiempo_io == NULL)
+    {
+        log_error_and_abort(logger, "Instrucción inválida: datos faltantes");
+    }
+
+    char *copia_dispositivo = strdup(nombre_dispositivo);
+    if (copia_dispositivo == NULL)
     {
         log_error_and_abort(logger, "No se pudo inicializar espacio para la variable de datos en instrucción IO");
     }
+    t_list *argumentos = list_create();
+    list_add(argumentos, (void *)copia_dispositivo);
 
-    strncpy(nombre_dispositivo, dispositivo, (size_t)(tamanio_datos + 1));
-    list_add(argumentos, (void*)nombre_dispositivo);
-
-    uint32_t tiempo_io = buffer_read_uint32(buffer);
-    list_add(argumentos, (void*)tiempo_io);
-
-    return argumentos;
-}
-
-static t_list* instrucciones_decodificar_init_process(t_buffer* buffer)
-{
-    t_list* argumentos = list_create();
-
-    uint32_t tamanio_datos;
-    char* datos = buffer_read_string(buffer, &tamanio_datos);
-    
-    char* nombre_archivo = (char*)malloc(tamanio_datos + 1);
-    if(nombre_archivo == NULL)
+    char *copia_tiempo_io = strdup(tiempo_io);
+    if (copia_tiempo_io == NULL)
     {
-        log_error_and_abort(logger, "No se pudo inicializar espacio para la variable de datos en instrucción INIT_PROC");
+        list_destroy(argumentos);
+        log_error_and_abort(logger, "No se pudo inicializar espacio para la variable de datos en instrucción IO");
     }
 
-    strncpy(nombre_archivo, datos, (size_t)(tamanio_datos + 1));
-    list_add(argumentos, (void*)nombre_archivo);
-
-    uint32_t tamanio_proceso = buffer_read_uint32(buffer);
-    list_add(argumentos, (void*)tamanio_proceso);
+    list_add(argumentos, (void *)copia_tiempo_io);
 
     return argumentos;
 }
 
-instruccion_cpu_t decodificar_instruccion(t_buffer* buffer, t_list** args)
+static t_list *instrucciones_decodificar_init_process(const char *const nombre_archivo, const char *const tamanio_proceso)
 {
-    if(buffer == NULL)
+    if (nombre_archivo == NULL || tamanio_proceso == NULL)
+    {
+        log_error_and_abort(logger, "Instrucción inválida: datos faltantes");
+    }
+
+    char *copia_nombre_archivo = strdup(nombre_archivo);
+    if (copia_nombre_archivo == NULL)
+    {
+        log_error_and_abort(logger, "No se pudo inicializar espacio para la variable de nombre de archivo en instrucción INIT_PROC");
+    }
+    t_list *argumentos = list_create();
+    list_add(argumentos, (void *)copia_nombre_archivo);
+
+    char *copia_tamanio_proceso = strdup(tamanio_proceso);
+    if (copia_tamanio_proceso == NULL)
+    {
+        log_error_and_abort(logger, "No se pudo inicializar espacio para la variable de tamaño de proceso en instrucción INIT_PROC");
+    }
+    list_add(argumentos, (void *)copia_tamanio_proceso);
+
+    return argumentos;
+}
+
+instruccion_cpu_t decodificar_instruccion(t_buffer *buffer, t_list **args)
+{
+    if (buffer == NULL)
     {
         log_error_and_abort(logger, "No se puede decodificar la instrucción: el buffer está vacio");
     }
 
-    instruccion_cpu_t instruccion = instruccion_obtener_desde_buffer(buffer);
+    uint32_t largo_linea;
+    char *linea = buffer_read_string(buffer, &largo_linea);
+    if (linea == NULL)
+    {
+        log_error_and_abort(logger, "No se pudo obtener el nombre de la instruccion a ejecutar");
+    }
+
+    char *nombre_instruccion = strtok(linea, " ");
+    if (nombre_instruccion == NULL)
+    {
+        /* No hay separadores, no hay argumentos */
+        nombre_instruccion = linea;
+    }
+
+    instruccion_cpu_t instruccion = instruccion_desde_string(nombre_instruccion);
     switch (instruccion)
     {
     case INSTR_WRITE:
-        if(args == NULL)
+    {
+        if (args == NULL)
         {
             log_error_and_abort(logger, "Imposible obtener argumentos sin una lista disponible");
         }
 
-        *args = instrucciones_decodificar_write(buffer);
+        char *direccion = strtok(NULL, " ");
+        char *datos = strtok(NULL, " ");
+
+        *args = instrucciones_decodificar_write(direccion, datos);
         break;
+    }
 
     case INSTR_READ:
-        if(args == NULL)
+    {
+        if (args == NULL)
         {
             log_error_and_abort(logger, "Imposible obtener argumentos sin una lista disponible");
         }
 
-        *args = instrucciones_decodificar_read(buffer);
+        char *direccion = strtok(NULL, " ");
+        char *tamanio_datos = strtok(NULL, " ");
+
+        *args = instrucciones_decodificar_read(direccion, tamanio_datos);
         break;
+    }
 
     case INSTR_GOTO:
-        if(args == NULL)
+    {
+        if (args == NULL)
         {
             log_error_and_abort(logger, "Imposible obtener argumentos sin una lista disponible");
         }
 
-        *args = instrucciones_decodificar_goto(buffer);
+        char *pc = strtok(NULL, " ");
+        *args = instrucciones_decodificar_goto(pc);
         break;
+    }
 
     case INSTR_IO:
-        if(args == NULL)
+    {
+        if (args == NULL)
         {
             log_error_and_abort(logger, "Imposible obtener argumentos sin una lista disponible");
         }
 
-        *args = instrucciones_decodificar_io(buffer);
+        char *nombre_dispositivo = strtok(NULL, " ");
+        char *tiempo_io = strtok(NULL, " ");
+        *args = instrucciones_decodificar_io(nombre_dispositivo, tiempo_io);
         break;
+    }
 
     case INSTR_INIT_PROC:
-        if(args == NULL)
+    {
+        if (args == NULL)
         {
             log_error_and_abort(logger, "Imposible obtener argumentos sin una lista disponible");
         }
-        *args = instrucciones_decodificar_init_process(buffer);
+        char *nombre_archivo = strtok(NULL, " ");
+        char *tamanio_proceso = strtok(NULL, " ");
+        *args = instrucciones_decodificar_init_process(nombre_archivo, tamanio_proceso);
         break;
-    
+    }
+
     default:
-        if(args != NULL)
+    {
+        if (args != NULL)
         {
             *args = NULL;
         }
         break;
     }
-    
+    }
+
+    free(linea);
+
     return instruccion;
 }
