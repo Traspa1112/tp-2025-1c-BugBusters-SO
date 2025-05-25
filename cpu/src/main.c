@@ -18,6 +18,10 @@
 #define KEY_PUERTO_KERNEL_DISPATCH "PUERTO_KERNEL_DISPATCH"
 #define KEY_PUERTO_KERNEL_INTERRUPT "PUERTO_KERNEL_INTERRUPT"
 
+static pthread_t hilo_dispatch;
+static pthread_t hilo_interrupciones;
+static pthread_t hilo_cpu;
+
 static char* crear_ruta_archivo_log(const char* const ruta, const char* id_cpu) {
     char* ruta_completa;
     int tamanio_ruta;
@@ -157,10 +161,10 @@ static bool es_configuracion_valida(const t_config* config) {
 }
 
 int main(int argc, char* argv[]) {
-    const char* id_cpu;
+    char* id_cpu;
     t_config* configuracion;
     
-    id_cpu = (const char*)obtener_id(argc, argv);
+    id_cpu = obtener_id(argc, argv);
     if(!es_identificador_valido(id_cpu)) {
         return -1;
     }
@@ -184,15 +188,17 @@ int main(int argc, char* argv[]) {
 
     log_debug(logger, "CPU %s INICIANDO...", id_cpu);
 
+    /** Inicializacion de kernel */
     log_debug(logger, "Inicializando dispatch...");
     char* ip = config_get_string_value((t_config *) configuracion, KEY_IP_KERNEL);
     char* puerto = config_get_string_value((t_config *) configuracion, KEY_PUERTO_KERNEL_DISPATCH);
-    inicializar_dispatch(id_cpu, ip, puerto);
+    
+    hilo_dispatch = crear_hilo_cliente_dispatch(id_cpu, ip, puerto);
     log_debug(logger, "Dispatch OK");
 
     log_debug(logger, "Inicializando interrupciones...");
     puerto = config_get_string_value((t_config *) configuracion, KEY_PUERTO_KERNEL_INTERRUPT);
-    inicializar_interrupciones(ip, puerto);
+    hilo_interrupciones = crear_hilo_interrupciones(ip, puerto);
     log_debug(logger, "Interrupciones OK");
 
     log_debug(logger, "Inicializando memoria...");
@@ -201,12 +207,19 @@ int main(int argc, char* argv[]) {
     inicializar_memoria(ip, puerto);
     log_debug(logger, "Memoria OK");
 
-    int return_code = correr_cpu(id_cpu);
+    hilo_cpu = crear_hilo_cpu(id_cpu);
+
+    // Espera a que finalicen los hilos
+    pthread_join(hilo_cpu, NULL);
+    pthread_join(hilo_interrupciones, NULL);
+    pthread_join(hilo_dispatch, NULL);
+
+    /* Lógica de limpieza */
 
     log_debug(logger, "CPU %s DETENIENDOSE...", id_cpu);
 
     config_destroy(configuracion);
     log_destroy(logger);
 
-    return return_code;
+    return 0;
 }

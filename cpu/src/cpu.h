@@ -2,6 +2,7 @@
 #define __CPU_H
 #include <stdbool.h>
 #include <stdint.h>
+#include <pthread.h>
 
 /**
  * Notifica a la CPU que una interrupción se solicitó para el proceso dado su ID.
@@ -24,12 +25,13 @@ typedef enum {
  */
 resultado_dispatch_t despachar_proceso(uint32_t id_proceso, uint32_t pc);
 
-/*
- * @brief       Comienza el procesamiento de la CPU.
+/**
+ * Crea el hilo que atiende la CPU y su operacion.
  * 
- * @param   id      Identificador de la CPU. 
- * 
-*/
-int correr_cpu(const char* id);
+ * @param   id_cpu      ID de la CPU. 
+ * @return  Referencia al hilo de la CPU.
+ * @throw   SIGABRT
+ */
+pthread_t crear_hilo_cpu(char*  id_cpu);
 
 #endif

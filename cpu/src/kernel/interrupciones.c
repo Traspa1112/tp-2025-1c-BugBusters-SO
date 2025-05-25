@@ -2,12 +2,14 @@
 #include <cpu.h>
 #include <utils/comunicaciones.h>
 #include <pthread.h>
+#include <string.h>
 
 static int fd_interrupciones;
-static int hilo_interrupciones_ref;
 
 static void* hilo_interrupciones(void* args) 
 {
+    (void)args;
+
     for( ; ; ) {
         t_paquete* solicitud = recibir_paquete(fd_interrupciones);
         if(solicitud == NULL) {
@@ -32,17 +34,25 @@ static void* hilo_interrupciones(void* args)
         if(!interrupcion_notificada) {
             log_warning(logger, "Interrupción no notificada para el proceso %d", id_proceso);
         }
+
+        // TODO: Responderle al kernel
     }
 
     return NULL;
 }
 
-void inicializar_interrupciones(const char* ip, const char* puerto)
+pthread_t crear_hilo_interrupciones(char* ip, char* puerto)
 {
-    fd_interrupciones = crear_conexion((char*)ip, (char*)puerto);
+    fd_interrupciones = crear_conexion(ip, puerto);
     // No es necesario revisar el socket porque crear_conexion() asegura que 
     // el socket está conectado.
 
     pthread_t hilo;
-    hilo_interrupciones_ref = pthread_create(&hilo, NULL, hilo_interrupciones, NULL);
+    int error_code = pthread_create(&hilo, NULL, hilo_interrupciones, NULL);
+    if(error_code != 0)
+    {
+        log_error_and_abort(logger, "Error al crear hilo de interrupciones! Error: \"%s\"",  strerror(error_code));
+    }
+
+    return hilo;
 }
