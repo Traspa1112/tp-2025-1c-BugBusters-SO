@@ -47,7 +47,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu->socket_dispatch = -1;
         cpu->socket_interrupt = -1;
         cpu->identificador = identificador_cpu;
-        cpu->estado = LIBRE;
+        cpu->estado = CPU_LIBRE;
         if (pthread_mutex_init(&(cpu->lock_estado), NULL) == -1) {
             log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la CPU nueva. Error: %s", strerror(errno));
             // TODO: revisar si corresponde matar todo o sólo al hilo
@@ -85,7 +85,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
 }
 
 bool _esta_libre(cpu_t * cpu) {
-    return cpu->estado == LIBRE;
+    return cpu->estado == CPU_LIBRE;
 }
 
 bool hay_cpus_libres() {

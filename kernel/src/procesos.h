@@ -2,7 +2,6 @@
 #define KERNEL_PROCESOS_H
 
 #include <commons/collections/queue.h>
-#include <cpu.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <utils/init.h>

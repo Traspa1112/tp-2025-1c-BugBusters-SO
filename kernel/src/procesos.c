@@ -1,3 +1,4 @@
+#include <cpu.h>
 #include <procesos.h>
 
 // TODO: Buscar un mejor lugar para inicializarla. De momento es responsabilidad del planificador de largo plazo
@@ -31,7 +32,7 @@ void ejecutar_procesos_si_es_posible() {
     if ((planificador_corto_plazo).hay_procesos_esperando_ejecutar() && hay_cpus_libres()) {
         cpu_a_utilizar = obtener_cpu_disponible();
         pthread_mutex_lock(&(cpu_a_utilizar->lock_estado));
-        cpu_a_utilizar->estado = OCUPADO;
+        cpu_a_utilizar->estado = CPU_OCUPADO;
         pthread_mutex_unlock(&(cpu_a_utilizar->lock_estado));
 
         proceso = planificador_corto_plazo.obtener_siguiente_proceso_a_ejecutar();
