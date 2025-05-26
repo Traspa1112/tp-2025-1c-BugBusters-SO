@@ -7,8 +7,8 @@
 #include <utils/logs.h>
 
 enum Estado_CPU {
-    LIBRE = 0,
-    OCUPADO = 1,
+    CPU_LIBRE = 0,
+    CPU_OCUPADO = 1,
 };
 
 typedef struct {

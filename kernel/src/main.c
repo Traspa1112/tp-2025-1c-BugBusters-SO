@@ -56,6 +56,7 @@ void inicializar_estructuras_conexion_con_modulos() {
 
 int main(int argc, char * argv[]) {
     inicializar();
+    init_planificadores();
     init_io();
     init_cpu();
     validar_argumentos(argc, argv);
