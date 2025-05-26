@@ -1,0 +1,313 @@
+#include <cpu.h>
+#include <procesos.h>
+
+// TODO: Buscar un mejor lugar para inicializarla. De momento es responsabilidad del planificador de largo plazo
+pthread_mutex_t lock_lista_procesos;
+t_list * procesos;
+
+pthread_mutex_t lock_procesos_nuevos;
+void * procesos_nuevos;
+
+pthread_mutex_t lock_procesos_listos;
+void * procesos_listos;
+
+pthread_mutex_t lock_procesos_susp_listos;
+void * procesos_susp_listos;
+
+planificador_largo_plazo_t planificador_largo_plazo;
+planificador_mediano_plazo_t planificador_mediano_plazo;
+planificador_corto_plazo_t planificador_corto_plazo;
+
+void init_planificadores() {
+    char * config_algoritmo_corto_plazo = "ALGORITMO_CORTO_PLAZO";
+
+    if (!config_has_property(config, config_algoritmo_corto_plazo)) {
+        log_error_and_abort(logger, "La configuracion %s es requerida", config_algoritmo_corto_plazo);
+    }
+
+    char * algoritmo_corto_plazo = config_get_string_value(config, config_algoritmo_corto_plazo);
+
+    if (string_equals_ignore_case(algoritmo_corto_plazo, "FIFO")) {
+        planificador_corto_plazo = planificador_corto_plazo_fifo;
+    } else if (string_equals_ignore_case(algoritmo_corto_plazo, "SJF")) {
+        // FIXME: Descomentar cuando esté implementado el algoritmo
+        // planificador_corto_plazo = planificador_corto_plazo_sjf;
+    } else if (string_equals_ignore_case(algoritmo_corto_plazo, "SRT")) {
+        // FIXME: Descomentar cuando esté implementado el algoritmo
+        // planificador_corto_plazo = planificador_corto_plazo_srt;
+    }
+
+    char * config_algoritmo_largo_mediano_plazo = "ALGORITMO_INGRESO_A_READY";
+
+    if (!config_has_property(config, config_algoritmo_largo_mediano_plazo)) {
+        log_error_and_abort(logger, "La configuracion %s es requerida", config_algoritmo_largo_mediano_plazo);
+    }
+
+    char * algoritmo_largo_mediano_plazo = config_get_string_value(config, config_algoritmo_largo_mediano_plazo);
+
+    if (string_equals_ignore_case(algoritmo_largo_mediano_plazo, "FIFO")) {
+        planificador_largo_plazo = planificador_largo_plazo_fifo;
+        planificador_mediano_plazo = planificador_mediano_plazo_fifo;
+    } else if (string_equals_ignore_case(algoritmo_largo_mediano_plazo, "PMCP")) {
+        // FIXME: Descomentar cuando esté implementado el algoritmo
+        // planificador_largo_plazo = planificador_largo_plazo_pmcp;
+        // planificador_mediano_plazo = planificador_mediano_plazo_pmcp;
+    }
+
+    free(algoritmo_corto_plazo);
+    free(algoritmo_largo_mediano_plazo);
+    planificador_largo_plazo.inicializar_estructuras();
+    planificador_mediano_plazo.inicializar_estructuras();
+    planificador_corto_plazo.inicializar_estructuras();
+}
+
+void ingresar_procesos_si_es_posible() {
+    planificador_mediano_plazo.verificar_si_puede_ingresar_proceso_susp_listo();
+
+    // Sólo deben ingresar procesos a READY desde la cola de NEW cuando ya no queden procesos esperando en SUSP_READY
+    if (!(planificador_mediano_plazo.hay_procesos_esperando_para_ingresar)()) {
+        planificador_largo_plazo.verificar_si_puede_ingresar_proceso_nuevo();
+    }
+}
+
+void ejecutar_procesos_si_es_posible() {
+    cpu_t * cpu_a_utilizar;
+    pcb_t * proceso;
+
+    pthread_mutex_lock(&lock_procesos_listos);
+    pthread_mutex_lock(&lock_cpus);
+    if ((planificador_corto_plazo).hay_procesos_esperando_ejecutar() && hay_cpus_libres()) {
+        cpu_a_utilizar = obtener_cpu_disponible();
+        pthread_mutex_lock(&(cpu_a_utilizar->lock_estado));
+        cpu_a_utilizar->estado = CPU_OCUPADO;
+        pthread_mutex_unlock(&(cpu_a_utilizar->lock_estado));
+
+        proceso = planificador_corto_plazo.obtener_siguiente_proceso_a_ejecutar();
+
+        pthread_mutex_unlock(&lock_procesos_listos);
+        pthread_mutex_unlock(&lock_cpus);
+
+        pthread_mutex_lock(&(proceso->lock_estado));
+        proceso->estado = EXEC;
+        pthread_mutex_unlock(&(proceso->lock_estado));
+
+        ejecutar_proceso_en_cpu(proceso, cpu_a_utilizar);
+    } else {
+        pthread_mutex_unlock(&lock_procesos_listos);
+        pthread_mutex_unlock(&lock_cpus);
+    }
+}
+
+int nivel_multiprogramacion_actual() {
+    // Un proceso está en memoria si está en READY, EXEC o BLOQUEADO
+    bool _esta_en_memoria(void * _pcb) {
+        pcb_t * pcb = (pcb_t *)_pcb;
+        return pcb->estado == READY || pcb->estado == EXEC || pcb->estado == BLOCKED;
+    }
+    // El nivel de multiprogramación está dado por la cantidad de procesos en memoria
+    pthread_mutex_lock(&lock_lista_procesos);
+    int nivel_multiprogramacion = list_count_satisfying(procesos, _esta_en_memoria);
+    pthread_mutex_unlock(&lock_lista_procesos);
+    return nivel_multiprogramacion;
+}
+
+int grado_multiprogramacion() {
+    char * config_grado_multiprogramacion = "GRADO_MULTIPROGRAMACION";
+    if (!config_has_property(config, config_grado_multiprogramacion)) {
+        log_error_and_abort(logger, "La configuracion %s es requerida", config_grado_multiprogramacion);
+    }
+    return config_get_int_value(config, config_grado_multiprogramacion);
+}
+
+/*
+██╗      █████╗ ██████╗  ██████╗  ██████╗         ██████╗ ██╗      █████╗ ███████╗ ██████╗
+██║     ██╔══██╗██╔══██╗██╔════╝ ██╔═══██╗        ██╔══██╗██║     ██╔══██╗╚══███╔╝██╔═══██╗
+██║     ███████║██████╔╝██║  ███╗██║   ██║        ██████╔╝██║     ███████║  ███╔╝ ██║   ██║
+██║     ██╔══██║██╔══██╗██║   ██║██║   ██║        ██╔═══╝ ██║     ██╔══██║ ███╔╝  ██║   ██║
+███████╗██║  ██║██║  ██║╚██████╔╝╚██████╔╝        ██║     ███████╗██║  ██║███████╗╚██████╔╝
+╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝  ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
+*/
+
+// Planificador Largo Plazo: Inicializar estructuras - FIFO
+void _plan_lp_ie_fifo() {
+    procesos_nuevos = queue_create();
+    if (pthread_mutex_init(&lock_procesos_nuevos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la cola de procesos nuevos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una cola");
+
+    procesos = list_create();
+    if (pthread_mutex_init(&lock_lista_procesos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
+}
+
+void _ingresar_primer_proceso_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * lock) {
+    if (nivel_multiprogramacion_actual() < grado_multiprogramacion()) {
+        pthread_mutex_lock(lock);
+        pcb_t * proceso_aceptado = NULL;
+        if (!queue_is_empty(cola)) {
+            proceso_aceptado = queue_pop(cola);
+        }
+        pthread_mutex_unlock(lock);
+
+        if (proceso_aceptado != NULL) {
+            pthread_mutex_lock(&(proceso_aceptado->lock_estado));
+            proceso_aceptado->estado = READY;
+            pthread_mutex_unlock(&(proceso_aceptado->lock_estado));
+
+            // TODO: Comunicarse con la memoria para pedir que el proceso sea creado/reestablecido
+
+            _ingresar_primer_proceso_si_es_posible_fifo(cola, lock);
+        }
+    }
+}
+
+void _plan_lp_ingresar_otro_proceso_si_es_posible_fifo() {
+    _ingresar_primer_proceso_si_es_posible_fifo(procesos_nuevos, &lock_procesos_nuevos);
+}
+
+// Planificador Largo Plazo: Manejar Proceso Nuevo - FIFO
+void _plan_lp_mpn_fifo(pcb_t * proceso) {
+    pthread_mutex_lock(&lock_procesos_nuevos);
+    queue_push(procesos_nuevos, proceso);
+    pthread_mutex_unlock(&lock_procesos_nuevos);
+
+    pthread_mutex_lock(&lock_lista_procesos);
+    list_add(procesos, proceso);
+    pthread_mutex_unlock(&lock_lista_procesos);
+
+    _plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
+}
+
+// Planificador Largo Plazo: Manejar Proceso Finalizado - FIFO
+void _plan_lp_mpf_fifo(pcb_t * proceso) {
+    _plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
+    // TODO: Ver que hacer con el PCB una vez finalizado
+}
+
+planificador_largo_plazo_t planificador_largo_plazo_fifo = {
+    .inicializar_estructuras = _plan_lp_ie_fifo,
+    .verificar_si_puede_ingresar_proceso_nuevo = _plan_lp_ingresar_otro_proceso_si_es_posible_fifo,
+    .manejar_proceso_nuevo = _plan_lp_mpn_fifo,
+    .manejar_proceso_finalizado = _plan_lp_mpf_fifo};
+
+/*
+███╗   ███╗███████╗██████╗ ██╗ █████╗ ███╗   ██╗ ██████╗         ██████╗ ██╗      █████╗ ███████╗ ██████╗
+████╗ ████║██╔════╝██╔══██╗██║██╔══██╗████╗  ██║██╔═══██╗        ██╔══██╗██║     ██╔══██╗╚══███╔╝██╔═══██╗
+██╔████╔██║█████╗  ██║  ██║██║███████║██╔██╗ ██║██║   ██║        ██████╔╝██║     ███████║  ███╔╝ ██║   ██║
+██║╚██╔╝██║██╔══╝  ██║  ██║██║██╔══██║██║╚██╗██║██║   ██║        ██╔═══╝ ██║     ██╔══██║ ███╔╝  ██║   ██║
+██║ ╚═╝ ██║███████╗██████╔╝██║██║  ██║██║ ╚████║╚██████╔╝        ██║     ███████╗██║  ██║███████╗╚██████╔╝
+╚═╝     ╚═╝╚══════╝╚═════╝ ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝ ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
+*/
+
+void _plan_mp_ie_fifo() {
+    procesos_susp_listos = queue_create();
+    if (pthread_mutex_init(&lock_procesos_susp_listos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la cola de procesos suspendidos_listos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Mediano Plazo: Se inicializó la colección de procesos_suspendidos_listos como una cola");
+}
+
+bool _plan_mp_hay_procesos_esperando_para_ingresar() {
+    return !queue_is_empty(procesos_susp_listos);
+}
+
+void _plan_mp_reanudar_procesos_si_es_posible_fifo() {
+    _ingresar_primer_proceso_si_es_posible_fifo(procesos_susp_listos, &lock_procesos_susp_listos);
+}
+
+void _suspender_despues_de_un_tiempo(void * _pcb) {
+    pcb_t * pcb = (pcb_t *)_pcb;
+
+    char * config_tiempo_suspension = "TIEMPO_SUSPENSION";
+    if (!config_has_property(config, config_tiempo_suspension)) {
+        log_error_and_abort(logger, "La configuración %s es requerida", config_tiempo_suspension);
+    }
+    int tiempo_suspension = config_get_int_value(config, config_tiempo_suspension);
+
+    // Esperamos el tiempo configurado y luego reevaluamos el estado del proceso. Si sigue bloqueado, lo suspendemos
+    usleep(tiempo_suspension);
+
+    pthread_mutex_lock(&(pcb->lock_estado));
+    if (pcb->estado == BLOCKED) {
+        pcb->estado = SUSP_BLOCKED;
+        pthread_mutex_unlock(&(pcb->lock_estado));
+        // TODO: Avisarle a memoria que tiene que pasar el proceso a SWAP
+        (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
+    } else {
+        pthread_mutex_unlock(&(pcb->lock_estado));
+    }
+}
+
+// Planificador Mediano Plazo: Manejar Proceso Bloqueado - FIFO
+void _plan_mp_mpb_fifo(pcb_t * pcb) {
+    pthread_t hilo_conexion_inicial;
+    pthread_create(&hilo_conexion_inicial, NULL, _suspender_despues_de_un_tiempo, pcb);
+    // TODO: Revisar si el hilo debe o no ser joineado
+    // TODO: Verificar si puede ejecutar otro proceso
+}
+
+// Planificador Mediano Plazo: Manejar Proceso Suspendido Bloqueado - FIFO
+void _plan_mp_mpsb_fifo(pcb_t * proceso) {
+    ingresar_procesos_si_es_posible();
+}
+
+// Planificador Mediano Plazo: Manejar Proceso Suspendido Listo - FIFO
+void _plan_mp_mpsl_fifo(pcb_t * proceso) {
+    pthread_mutex_lock(&lock_procesos_susp_listos);
+    queue_push(procesos_susp_listos, proceso);
+    pthread_mutex_unlock(&lock_procesos_susp_listos);
+
+    ingresar_procesos_si_es_posible();
+}
+
+planificador_mediano_plazo_t planificador_mediano_plazo_fifo = {
+    .inicializar_estructuras = _plan_mp_ie_fifo,
+    .manejar_proceso_bloqueado = _plan_mp_mpb_fifo,
+    .manejar_proceso_suspendido_bloqueado = _plan_mp_mpsb_fifo,
+    .manejar_proceso_suspendido_listo = _plan_mp_mpsl_fifo,
+    .hay_procesos_esperando_para_ingresar = _plan_mp_hay_procesos_esperando_para_ingresar,
+    .verificar_si_puede_ingresar_proceso_susp_listo = _plan_mp_reanudar_procesos_si_es_posible_fifo};
+
+/*
+ ██████╗ ██████╗ ██████╗ ████████╗ ██████╗         ██████╗ ██╗      █████╗ ███████╗ ██████╗
+██╔════╝██╔═══██╗██╔══██╗╚══██╔══╝██╔═══██╗        ██╔══██╗██║     ██╔══██╗╚══███╔╝██╔═══██╗
+██║     ██║   ██║██████╔╝   ██║   ██║   ██║        ██████╔╝██║     ███████║  ███╔╝ ██║   ██║
+██║     ██║   ██║██╔══██╗   ██║   ██║   ██║        ██╔═══╝ ██║     ██╔══██║ ███╔╝  ██║   ██║
+╚██████╗╚██████╔╝██║  ██║   ██║   ╚██████╔╝        ██║     ███████╗██║  ██║███████╗╚██████╔╝
+ ╚═════╝ ╚═════╝ ╚═╝  ╚═╝   ╚═╝    ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
+*/
+
+// Planificador Corto Plazo: Inicializar estructuras - FIFO
+void _plan_cp_ie_fifo() {
+    procesos_listos = queue_create();
+    if (pthread_mutex_init(&lock_procesos_listos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la cola de procesos listos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Corto Plazo: Se inicializó la colección de procesos_listos como una cola");
+}
+// Planificador Corto Plazo: Manejar Proceso Listo - FIFO
+void _plan_cp_mpl_fifo(pcb_t * proceso) {
+    // TODO: Implementar: Debe verificar si existen CPUs disponibles
+}
+
+bool _plan_cp_hay_procesos_esperando_ejecutar_fifo() {
+    return !queue_is_empty(procesos_listos);
+}
+
+pcb_t * _plan_cp_obtener_siguiente_proceso_a_ejecutar() {
+    pcb_t * siguiente_proceso = NULL;
+    // TODO: Definir que vamos a querer hacer en caso de que se produzca un error con la CPU. Tal vez sea conveniente hacer un peek en vez de un pop
+    if (_plan_cp_hay_procesos_esperando_ejecutar_fifo()) {
+        siguiente_proceso = queue_pop(procesos_listos);
+    }
+    return siguiente_proceso;
+}
+
+planificador_corto_plazo_t planificador_corto_plazo_fifo = {
+    .inicializar_estructuras = _plan_cp_ie_fifo,
+    .manejar_proceso_listo = _plan_cp_mpl_fifo,
+    .hay_procesos_esperando_ejecutar = _plan_cp_hay_procesos_esperando_ejecutar_fifo,
+    .obtener_siguiente_proceso_a_ejecutar = _plan_cp_obtener_siguiente_proceso_a_ejecutar};

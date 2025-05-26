@@ -1,64 +1,77 @@
+#include <commons/collections/list.h>
+#include <cpu.h>
+#include <io.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <utils/init.h>
-#include <commons/collections/list.h>
 
-int fd_conexiones_para_dispatch, fd_conexiones_para_interrupts, fd_conexiones_io;
+int fd_conexiones_para_dispatch, fd_conexiones_para_interrupts;
 
 t_list * io_fds;
-//TODO: Armar TDAs para unificar las conexiones a los módulos de CPU
+// TODO: Armar TDAs para unificar las conexiones a los módulos de CPU
 t_list * dispatch_fds;
 t_list * interrupt_fds;
+typedef struct {
+    int socket_escucha;
+    void * (*manejador_conexion_inicial)(void *);
+} argumentos_escuchar_nuevas_conexiones;
 
-void validar_argumentos(int argc, char* argv[]){
-    if(argc < 3){
+void validar_argumentos(int argc, char * argv[]) {
+    if (argc < 3) {
         log_error_and_abort(logger, "Kernel inicializado con cantiad inválida de argumentos. Se esperaban al menos el archivo del proceso inicial y el espacio ocupado en memoria");
     }
 }
 
-void inicializar_puertos_escucha(){  
-    fd_conexiones_para_dispatch = crear_servidor_escucha_con_config("PUERTO_ESCUCHA_DISPATCH", false);
-    fd_conexiones_para_interrupts = crear_servidor_escucha_con_config("PUERTO_ESCUCHA_INTERRUPT", false);
-    fd_conexiones_io = crear_servidor_escucha_con_config("PUERTO_ESCUCHA_IO", false);
-}
-
-void atender_nuevos_mensajes(){
-    //TODO: Implementar cuando tengamos definidos los protocolos.
-}
-
-void aceptar_y_guardar_conexion_si_existe(int fd_escucha, t_list * lista){
-    int * socket_cliente = malloc(sizeof(int));
-    if(socket_cliente == NULL){
-        log_error_and_abort(logger, "Error al obtener memoria para crear una nueva conexion");
-    }
-    *socket_cliente = accept(fd_escucha, NULL, NULL);
-    if(*socket_cliente != -1){
-        log_debug(logger, "Nueva conexion aceptada.");
-        list_add(lista, socket_cliente);
-    } else {
-        free(socket_cliente);
+void * escuchar_nuevas_conexiones(void * _argumentos) {
+    argumentos_escuchar_nuevas_conexiones * argumentos = (argumentos_escuchar_nuevas_conexiones *)_argumentos;
+    while (true) {
+        int socket_cliente = accept(argumentos->socket_escucha, NULL, NULL);
+        if (socket_cliente != -1) {
+            log_debug(logger, "Nueva conexion aceptada");
+            pthread_t hilo_conexion_inicial;
+            pthread_create(&hilo_conexion_inicial, NULL, argumentos->manejador_conexion_inicial, &socket_cliente);
+            log_trace(logger, "Joineando al segundo hilo");
+            pthread_join(hilo_conexion_inicial, NULL);
+        } else {
+            // TODO Ver si hay que abortar o solo matar al hilo
+            log_error_and_abort(logger, "Se cerró el socket escucha");
+        }
     }
 }
 
-void verificar_nuevas_conexiones(){
-    aceptar_y_guardar_conexion_si_existe(fd_conexiones_io, io_fds);
-    aceptar_y_guardar_conexion_si_existe(fd_conexiones_para_dispatch, dispatch_fds);
-    aceptar_y_guardar_conexion_si_existe(fd_conexiones_para_interrupts, interrupt_fds);
+void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void * (*manejador_conexion_inicial)(void *)) {
+    int socket_escucha = crear_servidor_escucha_con_config(config_asociada_al_puerto, true);
+    argumentos_escuchar_nuevas_conexiones argumentos = {.socket_escucha = socket_escucha, .manejador_conexion_inicial = manejador_conexion_inicial};
+    pthread_t hilo;
+    pthread_create(&hilo, NULL, escuchar_nuevas_conexiones, &argumentos);
+    log_trace(logger, "Joineando al primer hilo");
+    pthread_join(&hilo, NULL);
 }
 
-void inicializar_estructuras_conexion_con_modulos(){
+void inicializar_estructuras_conexion_con_modulos() {
     io_fds = list_create();
     dispatch_fds = list_create();
     interrupt_fds = list_create();
 }
 
-int main(int argc, char* argv[]) {
+int main(int argc, char * argv[]) {
     inicializar();
+    init_planificadores();
+    init_io();
+    init_cpu();
     validar_argumentos(argc, argv);
-    inicializar_puertos_escucha();
     inicializar_estructuras_conexion_con_modulos();
+    crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_DISPATCH", manejar_conexion_inicial_cpu_dispatch);
+    crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_INTERRUPT", manejar_conexion_inicial_cpu_interrupt);
+    crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_IO", manejar_conexion_inicial_io);
 
-    while(1){
-        verificar_nuevas_conexiones();
-        atender_nuevos_mensajes();
+    // sleep(15000);
+    // pcb_t pcb = {.pid = 1};
+    // usar_io(&pcb, "a", 10);
+
+    while (1) {
     }
+    //     verificar_nuevas_conexiones();
+    //     atender_nuevos_mensajes_generico(io_fds);
+    // }
 }
