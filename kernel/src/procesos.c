@@ -14,6 +14,53 @@ void * procesos_listos;
 pthread_mutex_t lock_procesos_susp_listos;
 void * procesos_susp_listos;
 
+planificador_largo_plazo_t planificador_largo_plazo;
+planificador_mediano_plazo_t planificador_mediano_plazo;
+planificador_corto_plazo_t planificador_corto_plazo;
+
+void init_planificadores() {
+    char * config_algoritmo_corto_plazo = "ALGORITMO_CORTO_PLAZO";
+
+    if (!config_has_property(config, config_algoritmo_corto_plazo)) {
+        log_error_and_abort(logger, "La configuracion %s es requerida", config_algoritmo_corto_plazo);
+    }
+
+    char * algoritmo_corto_plazo = config_get_string_value(config, config_algoritmo_corto_plazo);
+
+    if (string_equals_ignore_case(algoritmo_corto_plazo, "FIFO")) {
+        planificador_corto_plazo = planificador_corto_plazo_fifo;
+    } else if (string_equals_ignore_case(algoritmo_corto_plazo, "SJF")) {
+        // FIXME: Descomentar cuando esté implementado el algoritmo
+        // planificador_corto_plazo = planificador_corto_plazo_sjf;
+    } else if (string_equals_ignore_case(algoritmo_corto_plazo, "SRT")) {
+        // FIXME: Descomentar cuando esté implementado el algoritmo
+        // planificador_corto_plazo = planificador_corto_plazo_srt;
+    }
+
+    char * config_algoritmo_largo_mediano_plazo = "ALGORITMO_INGRESO_A_READY";
+
+    if (!config_has_property(config, config_algoritmo_largo_mediano_plazo)) {
+        log_error_and_abort(logger, "La configuracion %s es requerida", config_algoritmo_largo_mediano_plazo);
+    }
+
+    char * algoritmo_largo_mediano_plazo = config_get_string_value(config, config_algoritmo_largo_mediano_plazo);
+
+    if (string_equals_ignore_case(algoritmo_largo_mediano_plazo, "FIFO")) {
+        planificador_largo_plazo = planificador_largo_plazo_fifo;
+        planificador_mediano_plazo = planificador_mediano_plazo_fifo;
+    } else if (string_equals_ignore_case(algoritmo_largo_mediano_plazo, "PMCP")) {
+        // FIXME: Descomentar cuando esté implementado el algoritmo
+        // planificador_largo_plazo = planificador_largo_plazo_pmcp;
+        // planificador_mediano_plazo = planificador_mediano_plazo_pmcp;
+    }
+
+    free(algoritmo_corto_plazo);
+    free(algoritmo_largo_mediano_plazo);
+    planificador_largo_plazo.inicializar_estructuras();
+    planificador_mediano_plazo.inicializar_estructuras();
+    planificador_corto_plazo.inicializar_estructuras();
+}
+
 void ingresar_procesos_si_es_posible() {
     planificador_mediano_plazo.verificar_si_puede_ingresar_proceso_susp_listo();
 
@@ -181,7 +228,7 @@ void _suspender_despues_de_un_tiempo(void * _pcb) {
     int tiempo_suspension = config_get_int_value(config, config_tiempo_suspension);
 
     // Esperamos el tiempo configurado y luego reevaluamos el estado del proceso. Si sigue bloqueado, lo suspendemos
-    sleep(tiempo_suspension);
+    usleep(tiempo_suspension);
 
     pthread_mutex_lock(&(pcb->lock_estado));
     if (pcb->estado == BLOCKED) {

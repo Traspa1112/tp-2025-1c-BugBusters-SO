@@ -61,5 +61,8 @@ extern planificador_mediano_plazo_t planificador_mediano_plazo_pmcp;
 
 extern planificador_corto_plazo_t planificador_corto_plazo_fifo;
 extern planificador_corto_plazo_t planificador_corto_plazo_sjf;
+extern planificador_corto_plazo_t planificador_corto_plazo_srt;
+
+void init_planificadores();
 
 #endif
