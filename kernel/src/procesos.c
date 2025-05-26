@@ -2,7 +2,7 @@
 #include <procesos.h>
 
 // TODO: Buscar un mejor lugar para inicializarla. De momento es responsabilidad del planificador de largo plazo
-pthread_mutex_t lock_lista_proceos;
+pthread_mutex_t lock_lista_procesos;
 t_list * procesos;
 
 pthread_mutex_t lock_procesos_nuevos;
@@ -58,9 +58,9 @@ int nivel_multiprogramacion_actual() {
         return pcb->estado == READY || pcb->estado == EXEC || pcb->estado == BLOCKED;
     }
     // El nivel de multiprogramación está dado por la cantidad de procesos en memoria
-    pthread_mutex_lock(&lock_lista_proceos);
+    pthread_mutex_lock(&lock_lista_procesos);
     int nivel_multiprogramacion = list_count_satisfying(procesos, _esta_en_memoria);
-    pthread_mutex_unlock(&lock_lista_proceos);
+    pthread_mutex_unlock(&lock_lista_procesos);
     return nivel_multiprogramacion;
 }
 
@@ -90,7 +90,7 @@ void _plan_lp_ie_fifo() {
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una cola");
 
     procesos = list_create();
-    if (pthread_mutex_init(&lock_lista_proceos, NULL) == -1) {
+    if (pthread_mutex_init(&lock_lista_procesos, NULL) == -1) {
         log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
@@ -103,7 +103,7 @@ void _ingresar_primer_proceso_si_es_posible_fifo(t_queue * cola, pthread_mutex_t
         if (!queue_is_empty(cola)) {
             proceso_aceptado = queue_pop(cola);
         }
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(lock);
 
         if (proceso_aceptado != NULL) {
             pthread_mutex_lock(&(proceso_aceptado->lock_estado));
@@ -127,9 +127,9 @@ void _plan_lp_mpn_fifo(pcb_t * proceso) {
     queue_push(procesos_nuevos, proceso);
     pthread_mutex_unlock(&lock_procesos_nuevos);
 
-    pthread_mutex_lock(&lock_lista_proceos);
+    pthread_mutex_lock(&lock_lista_procesos);
     list_add(procesos, proceso);
-    pthread_mutex_unlock(&lock_lista_proceos);
+    pthread_mutex_unlock(&lock_lista_procesos);
 
     _plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
 }
@@ -171,7 +171,7 @@ void _plan_mp_reanudar_procesos_si_es_posible_fifo() {
     _ingresar_primer_proceso_si_es_posible_fifo(procesos_susp_listos, &lock_procesos_susp_listos);
 }
 
-void _supsender_despues_de_un_tiempo(void * _pcb) {
+void _suspender_despues_de_un_tiempo(void * _pcb) {
     pcb_t * pcb = (pcb_t *)_pcb;
 
     char * config_tiempo_suspension = "TIEMPO_SUSPENSION";
@@ -197,7 +197,7 @@ void _supsender_despues_de_un_tiempo(void * _pcb) {
 // Planificador Mediano Plazo: Manejar Proceso Bloqueado - FIFO
 void _plan_mp_mpb_fifo(pcb_t * pcb) {
     pthread_t hilo_conexion_inicial;
-    pthread_create(&hilo_conexion_inicial, NULL, _supsender_despues_de_un_tiempo, pcb);
+    pthread_create(&hilo_conexion_inicial, NULL, _suspender_despues_de_un_tiempo, pcb);
     // TODO: Revisar si el hilo debe o no ser joineado
     // TODO: Verificar si puede ejecutar otro proceso
 }
@@ -235,7 +235,7 @@ planificador_mediano_plazo_t planificador_mediano_plazo_fifo = {
 
 // Planificador Corto Plazo: Inicializar estructuras - FIFO
 void _plan_cp_ie_fifo() {
-    void * procesos_listos = queue_create();
+    procesos_listos = queue_create();
     if (pthread_mutex_init(&lock_procesos_listos, NULL) == -1) {
         log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la cola de procesos listos. Error: %s", strerror(errno));
     }
