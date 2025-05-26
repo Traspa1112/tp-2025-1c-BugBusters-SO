@@ -49,7 +49,7 @@ void* aceptar_nuevas_conexiones(void* server_socket_fd_ptr){
                 pthread_detach(thread_id);
                 break;
             }
-            case CONEXION_CPU: {
+            case CONEXION_CPU_MEMORIA: {
                 log_info(logger, "## CPU Conectado - FD del socket: %d", client_socket_fd);
 
                 pthread_t thread_id;

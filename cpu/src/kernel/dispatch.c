@@ -137,7 +137,7 @@ static bool realizar_handshake(const char* id_cpu)
     
     buffer_add_string(buffer, (char*)id_cpu);
 
-    t_paquete* handshake = crear_paquete(CONEXION_CPU, buffer);
+    t_paquete* handshake = crear_paquete(CONEXION_CPU_DISPATCH, buffer);
 
     ssize_t bytes_enviados = enviar_paquete(fd_dispatch, handshake, 0);
     // Nota: *buffer es destruido dentro de destruir_paquete();
