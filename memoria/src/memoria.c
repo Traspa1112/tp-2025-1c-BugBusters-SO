@@ -1,91 +1,75 @@
 #include <memoria.h>
+#define KEY_PUERTO_ESCUCHA "PUERTO_ESCUCHA"
+#define KEY_TAMANIO_MEMORIA "TAM_MEMORIA"
+#define KEY_TAMANIO_PAGINA "TAM_PAGINA"
+#define KEY_ENTRADAS_POR_TABLA "ENTRADAS_POR_TABLA"
+#define KEY_CANTIDAD_NIVELES "CANTIDAD_NIVELES"
+#define KEY_RETARDO_MEMORIA "RETARDO_MEMORIA"
+#define KEY_PATH_SWAPFILE "PATH_SWAPFILE"
+#define KEY_RETARDO_SWAP "RETARDO_SWAP"
+#define KEY_LOG_LEVEL "LOG_LEVEL"
+#define KEY_PATH_INSTRUCCIONES "PATH_INSTRUCCIONES"
+#define KEY_DUMP_PATH "DUMP_PATH"
 
+void* memoria_principal;
 t_memconfig memconfig;
 
-void cargar_configuraciones(void){
-    memconfig.puerto_memoria = config_get_int_value(config, "PUERTO_ESCUCHA");
-    memconfig.tamanio_memoria = config_get_int_value(config, "TAM_MEMORIA");
-    memconfig.tamanio_pagina = config_get_int_value(config, "TAM_PAGINA");
-    memconfig.entradas_por_tabla = config_get_int_value(config, "ENTRADAS_POR_TABLA");
-    memconfig.cantidad_niveles = config_get_int_value(config, "CANTIDAD_NIVELES");
-    memconfig.retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
-    memconfig.direccion_archivo_swap = config_get_string_value(config, "PATH_SWAPFILE");
-    memconfig.retardo_swap = config_get_int_value(config, "RETARDO_SWAP");
-    memconfig.log_level = config_get_string_value(config, "LOG_LEVEL");
-    memconfig.direccion_carpeta_dump = config_get_string_value(config, "DUMP_PATH");
-}
+bool verificar_configuracion(char* key){
+    bool tiene_configuracion = config_has_property(config, key);
 
-struct addrinfo* crear_direccion(char* ip, int puerto){
-    struct addrinfo hints;
-    struct addrinfo *server_info = malloc(sizeof(struct addrinfo));
-
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    hints.ai_flags = AI_PASSIVE;
-
-    char puerto_str[12];
-    snprintf(puerto_str, sizeof(puerto_str), "%d", puerto);
-
-    int err = getaddrinfo(ip, puerto_str, &hints, &server_info);
-
-    if (err != 0) {
-        log_error(logger, "%s", gai_strerror(err));
-        abort();
+    if(!tiene_configuracion){
+        log_error_and_abort(logger, "La configuracion [%s] es requerida", key);
     }
 
-    return server_info;
+    return tiene_configuracion;
 }
 
-int crear_socket(struct addrinfo* server_info){
-    return socket(server_info->ai_family,
-        server_info->ai_socktype,
-        server_info->ai_protocol);
+bool es_puerto_valido(int port){
+    return port >= 1024 && port <= 65535;
 }
 
-void* recibir_mensajes(void* socket_desc) {
-    int socket_fd = *(int*)socket_desc;
-    free(socket_desc);
-
-    char buffer[1024];
-
-    while (true)
-    {
-        ssize_t bytes_recibidos = recv(socket_fd, buffer, sizeof(buffer), 0);
-
-        if(bytes_recibidos>0)
-        {
-            buffer[bytes_recibidos] = 0;
-            printf("%s\n",buffer);
-        }
-
-        if(bytes_recibidos == 0){
-            break;
-        }
+void inicializar_configuracion(){
+    if(config == NULL){
+        log_error_and_abort(logger, "La configuracion de la memoria es requerida");
+        return;
     }
 
-    close(socket_fd);
-    return NULL;
+    verificar_configuracion(KEY_PUERTO_ESCUCHA);
+    verificar_configuracion(KEY_TAMANIO_MEMORIA);
+    verificar_configuracion(KEY_TAMANIO_PAGINA);
+    verificar_configuracion(KEY_ENTRADAS_POR_TABLA);
+    verificar_configuracion(KEY_CANTIDAD_NIVELES);
+    verificar_configuracion(KEY_RETARDO_MEMORIA);
+    verificar_configuracion(KEY_PATH_SWAPFILE);
+    verificar_configuracion(KEY_RETARDO_SWAP);
+    verificar_configuracion(KEY_LOG_LEVEL);
+    verificar_configuracion(KEY_DUMP_PATH);
+    verificar_configuracion(KEY_PATH_INSTRUCCIONES);
+
+    memconfig.puerto_memoria = config_get_int_value(config, KEY_PUERTO_ESCUCHA);
+    memconfig.tamanio_memoria = config_get_int_value(config, KEY_TAMANIO_MEMORIA);
+    memconfig.tamanio_pagina = config_get_int_value(config, KEY_TAMANIO_PAGINA);
+    memconfig.entradas_por_tabla = config_get_int_value(config, KEY_ENTRADAS_POR_TABLA);
+    memconfig.cantidad_niveles = config_get_int_value(config, KEY_CANTIDAD_NIVELES);
+    memconfig.retardo_memoria = config_get_int_value(config, KEY_RETARDO_MEMORIA);
+    memconfig.direccion_archivo_swap = config_get_string_value(config, KEY_PATH_SWAPFILE);
+    memconfig.retardo_swap = config_get_int_value(config, KEY_RETARDO_SWAP);
+    memconfig.log_level = config_get_string_value(config, KEY_LOG_LEVEL);
+    memconfig.direccion_carpeta_dump = config_get_string_value(config, KEY_DUMP_PATH);
+    memconfig.direccion_carpeta_instrucciones = config_get_string_value(config, KEY_PATH_INSTRUCCIONES);
+
+    es_puerto_valido(memconfig.puerto_memoria);
+
+    crear_archivo_si_no_existe(memconfig.direccion_archivo_swap);
+    crear_directorio_si_no_existe(memconfig.direccion_carpeta_dump);
+    crear_directorio_si_no_existe(memconfig.direccion_carpeta_instrucciones);
 }
 
-void escuchar_sockets_clientes(int server_socket_fd){
-    while(true){
-        struct sockaddr_in client_addr;
-        socklen_t client_addr_len = sizeof(client_addr);
-        int client_socket_fd = accept(server_socket_fd, (struct sockaddr*)&client_addr, &client_addr_len);
+void inicializar_memoria(){
+    memoria_principal = malloc(memconfig.tamanio_memoria);
 
-        if(client_socket_fd == -1){
-            log_error(logger, "Error al inicializar el socket de cliente");
-            continue;
-        }
-
-        log_info(logger, "## Kernel Conectado - FD del socket: %d", client_socket_fd);
-
-        int* pclient_fd = malloc(sizeof(int));
-        *pclient_fd = client_socket_fd;
-
-        pthread_t thread_id;
-        pthread_create(&thread_id, NULL, recibir_mensajes, pclient_fd);
-        pthread_detach(thread_id);
+    if(!memoria_principal){
+        log_error_and_abort(logger, "No se logro reservar la memoria principal");
+        return;
     }
 }
