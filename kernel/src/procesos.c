@@ -259,14 +259,14 @@ void _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp() {
     _ingresar_procesos_si_es_posible_pmcp(procesos_nuevos, &lock_procesos_nuevos);
 }
 
-bool _es_mas_chico(void * proceso1, void * proceso2) {
+bool _proceso_es_mas_chico(void * proceso1, void * proceso2) {
     return ((pcb_t *)proceso1)->espacio_memoria < ((pcb_t *)proceso2)->espacio_memoria;
 }
 
 // Planificador Largo Plazo: Manejar Proceso Nuevo - PMCP
 void _plan_lp_mpn_pmcp(pcb_t * proceso) {
     pthread_mutex_lock(&lock_procesos_nuevos);
-    list_add_sorted(procesos_nuevos, proceso, _es_mas_chico);
+    list_add_sorted(procesos_nuevos, proceso, _proceso_es_mas_chico);
     pthread_mutex_unlock(&lock_procesos_nuevos);
 
     pthread_mutex_lock(&lock_lista_procesos);
@@ -297,22 +297,6 @@ planificador_largo_plazo_t planificador_largo_plazo_pmcp = {
 ╚═╝     ╚═╝╚══════╝╚═════╝ ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝ ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
 */
 
-void _plan_mp_ie_fifo() {
-    procesos_susp_listos = queue_create();
-    if (pthread_mutex_init(&lock_procesos_susp_listos, NULL) == -1) {
-        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la cola de procesos suspendidos_listos. Error: %s", strerror(errno));
-    }
-    log_trace(logger, "Planificador Mediano Plazo: Se inicializó la colección de procesos_suspendidos_listos como una cola");
-}
-
-bool _plan_mp_hay_procesos_esperando_para_ingresar() {
-    return !queue_is_empty(procesos_susp_listos);
-}
-
-void _plan_mp_reanudar_procesos_si_es_posible_fifo() {
-    _ingresar_primer_proceso_si_es_posible_fifo(procesos_susp_listos, &lock_procesos_susp_listos);
-}
-
 void _suspender_despues_de_un_tiempo(void * _pcb) {
     pcb_t * pcb = (pcb_t *)_pcb;
 
@@ -336,12 +320,36 @@ void _suspender_despues_de_un_tiempo(void * _pcb) {
     }
 }
 
-// Planificador Mediano Plazo: Manejar Proceso Bloqueado - FIFO
-void _plan_mp_mpb_fifo(pcb_t * pcb) {
+// Planificador Mediano Plazo: Manejar Proceso Bloqueado
+void _plan_mp_mpb(pcb_t * pcb) {
     pthread_t hilo_conexion_inicial;
     pthread_create(&hilo_conexion_inicial, NULL, _suspender_despues_de_un_tiempo, pcb);
     // TODO: Revisar si el hilo debe o no ser joineado
     // TODO: Verificar si puede ejecutar otro proceso
+}
+
+/*
+ _____ ___ _____ ___
+|  ___|_ _|  ___/ _ \
+| |_   | || |_ | | | |
+|  _|  | ||  _|| |_| |
+|_|   |___|_|   \___/
+*/
+
+void _plan_mp_ie_fifo() {
+    procesos_susp_listos = queue_create();
+    if (pthread_mutex_init(&lock_procesos_susp_listos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la cola de procesos suspendidos_listos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Mediano Plazo: Se inicializó la colección de procesos_suspendidos_listos como una cola");
+}
+
+bool _plan_mp_hay_procesos_esperando_para_ingresar() {
+    return !queue_is_empty(procesos_susp_listos);
+}
+
+void _plan_mp_reanudar_procesos_si_es_posible_fifo() {
+    _ingresar_primer_proceso_si_es_posible_fifo(procesos_susp_listos, &lock_procesos_susp_listos);
 }
 
 // Planificador Mediano Plazo: Manejar Proceso Suspendido Bloqueado - FIFO
@@ -360,11 +368,57 @@ void _plan_mp_mpsl_fifo(pcb_t * proceso) {
 
 planificador_mediano_plazo_t planificador_mediano_plazo_fifo = {
     .inicializar_estructuras = _plan_mp_ie_fifo,
-    .manejar_proceso_bloqueado = _plan_mp_mpb_fifo,
+    .manejar_proceso_bloqueado = _plan_mp_mpb,
     .manejar_proceso_suspendido_bloqueado = _plan_mp_mpsb_fifo,
     .manejar_proceso_suspendido_listo = _plan_mp_mpsl_fifo,
     .hay_procesos_esperando_para_ingresar = _plan_mp_hay_procesos_esperando_para_ingresar,
     .verificar_si_puede_ingresar_proceso_susp_listo = _plan_mp_reanudar_procesos_si_es_posible_fifo};
+
+/*
+ ____  __  __  ____ ____
+|  _ \|  \/  |/ ___|  _ \
+| |_) | |\/| | |   | |_) |
+|  __/| |  | | |___|  __/
+|_|   |_|  |_|\____|_|
+*/
+
+void _plan_mp_ie_pmcp() {
+    procesos_susp_listos = list_create();
+    if (pthread_mutex_init(&lock_procesos_susp_listos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos suspendidos_listos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Mediano Plazo: Se inicializó la colección de procesos_suspendidos_listos como una lista");
+}
+
+bool _plan_mp_hay_procesos_esperando_para_ingresar() {
+    return !list_is_empty(procesos_susp_listos);
+}
+
+void _plan_mp_reanudar_procesos_si_es_posible_pmcp() {
+    _ingresar_procesos_si_es_posible_pmcp(procesos_susp_listos, &lock_procesos_susp_listos);
+}
+
+// Planificador Mediano Plazo: Manejar Proceso Suspendido Bloqueado - PMCP
+void _plan_mp_mpsb_pmcp(pcb_t * proceso) {
+    ingresar_procesos_si_es_posible();
+}
+
+// Planificador Mediano Plazo: Manejar Proceso Suspendido Listo - PMCP
+void _plan_mp_mpsl_pmcp(pcb_t * proceso) {
+    pthread_mutex_lock(&lock_procesos_susp_listos);
+    list_add_sorted(procesos_susp_listos, proceso, _proceso_es_mas_chico);
+    pthread_mutex_unlock(&lock_procesos_susp_listos);
+
+    ingresar_procesos_si_es_posible();
+}
+
+planificador_mediano_plazo_t planificador_mediano_plazo_pmcp = {
+    .inicializar_estructuras = _plan_mp_ie_pmcp,
+    .manejar_proceso_bloqueado = _plan_mp_mpb,
+    .manejar_proceso_suspendido_bloqueado = _plan_mp_mpsb_pmcp,
+    .manejar_proceso_suspendido_listo = _plan_mp_mpsl_pmcp,
+    .hay_procesos_esperando_para_ingresar = _plan_mp_hay_procesos_esperando_para_ingresar,
+    .verificar_si_puede_ingresar_proceso_susp_listo = _plan_mp_reanudar_procesos_si_es_posible_pmcp};
 
 /*
  ██████╗ ██████╗ ██████╗ ████████╗ ██████╗         ██████╗ ██╗      █████╗ ███████╗ ██████╗
