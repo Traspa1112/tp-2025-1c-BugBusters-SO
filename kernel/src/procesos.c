@@ -49,8 +49,9 @@ void init_planificadores() {
         planificador_largo_plazo = planificador_largo_plazo_fifo;
         planificador_mediano_plazo = planificador_mediano_plazo_fifo;
     } else if (string_equals_ignore_case(algoritmo_largo_mediano_plazo, "PMCP")) {
+        // Preguntarle a la memoria si tiene espacio para x tamaño
         // FIXME: Descomentar cuando esté implementado el algoritmo
-        // planificador_largo_plazo = planificador_largo_plazo_pmcp;
+        planificador_largo_plazo = planificador_largo_plazo_pmcp;
         // planificador_mediano_plazo = planificador_mediano_plazo_pmcp;
     }
 
@@ -128,6 +129,13 @@ int grado_multiprogramacion() {
 ╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝  ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
 */
 
+/*
+ _____ ___ _____ ___
+|  ___|_ _|  ___/ _ \
+| |_   | || |_ | | | |
+|  _|  | ||  _|| |_| |
+|_|   |___|_|   \___/
+*/
 // Planificador Largo Plazo: Inicializar estructuras - FIFO
 void _plan_lp_ie_fifo() {
     procesos_nuevos = queue_create();
@@ -144,13 +152,14 @@ void _plan_lp_ie_fifo() {
 }
 
 void _ingresar_primer_proceso_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * lock) {
+    // TODO: Probablemente reemplazar con la consulta a memoria
     if (nivel_multiprogramacion_actual() < grado_multiprogramacion()) {
-        pthread_mutex_lock(lock);
+        pthread_mutex_lock(&lock);
         pcb_t * proceso_aceptado = NULL;
         if (!queue_is_empty(cola)) {
             proceso_aceptado = queue_pop(cola);
         }
-        pthread_mutex_unlock(lock);
+        pthread_mutex_unlock(&lock);
 
         if (proceso_aceptado != NULL) {
             pthread_mutex_lock(&(proceso_aceptado->lock_estado));
@@ -192,6 +201,92 @@ planificador_largo_plazo_t planificador_largo_plazo_fifo = {
     .verificar_si_puede_ingresar_proceso_nuevo = _plan_lp_ingresar_otro_proceso_si_es_posible_fifo,
     .manejar_proceso_nuevo = _plan_lp_mpn_fifo,
     .manejar_proceso_finalizado = _plan_lp_mpf_fifo};
+
+/*
+ ____  __  __  ____ ____
+|  _ \|  \/  |/ ___|  _ \
+| |_) | |\/| | |   | |_) |
+|  __/| |  | | |___|  __/
+|_|   |_|  |_|\____|_|
+*/
+
+// Planificador Largo Plazo: Inicializar estructuras - PMCP
+void _plan_lp_ie_pmcp() {
+    procesos_nuevos = list_create();
+    if (pthread_mutex_init(&lock_procesos_nuevos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos nuevos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una lista");
+
+    procesos = list_create();
+    if (pthread_mutex_init(&lock_lista_procesos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
+}
+
+bool _reservar_memoria_para_proceso(pcb_t * pcb) {
+    pcb->espacio_memoria;
+    // FIXME: Hablarle a la memoria
+}
+
+void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock) {
+    pthread_mutex_lock(&lock);
+    pcb_t * proceso_aceptado = NULL;
+    if (!list_is_empty(lista)) {
+        proceso_aceptado = list_get(lista, 0);
+    }
+
+    if (proceso_aceptado != NULL) {
+        if (_reservar_memoria_para_proceso(proceso_aceptado)) {
+            pthread_mutex_lock(&(proceso_aceptado->lock_estado));
+            proceso_aceptado->estado = READY;
+            pthread_mutex_unlock(&(proceso_aceptado->lock_estado));
+
+            list_remove(lista, 0);
+            pthread_mutex_unlock(&lock);
+
+            _ingresar_procesos_si_es_posible_pmcp(lista, lock);
+        } else {
+            pthread_mutex_unlock(&lock);
+        }
+    } else {
+        pthread_mutex_unlock(&lock);
+    }
+}
+
+void _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp() {
+    _ingresar_procesos_si_es_posible_pmcp(procesos_nuevos, &lock_procesos_nuevos);
+}
+
+bool _es_mas_chico(void * proceso1, void * proceso2) {
+    return ((pcb_t *)proceso1)->espacio_memoria < ((pcb_t *)proceso2)->espacio_memoria;
+}
+
+// Planificador Largo Plazo: Manejar Proceso Nuevo - PMCP
+void _plan_lp_mpn_pmcp(pcb_t * proceso) {
+    pthread_mutex_lock(&lock_procesos_nuevos);
+    list_add_sorted(procesos_nuevos, proceso, _es_mas_chico);
+    pthread_mutex_unlock(&lock_procesos_nuevos);
+
+    pthread_mutex_lock(&lock_lista_procesos);
+    list_add(procesos, proceso);
+    pthread_mutex_unlock(&lock_lista_procesos);
+
+    _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp();
+}
+
+// Planificador Largo Plazo: Manejar Proceso Finalizado - PMCP
+void _plan_lp_mpf_pmcp(pcb_t * proceso) {
+    _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp();
+    // TODO: Ver que hacer con el PCB una vez finalizado
+}
+
+planificador_largo_plazo_t planificador_largo_plazo_pmcp = {
+    .inicializar_estructuras = _plan_lp_ie_pmcp,
+    .verificar_si_puede_ingresar_proceso_nuevo = _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp,
+    .manejar_proceso_nuevo = _plan_lp_mpn_pmcp,
+    .manejar_proceso_finalizado = _plan_lp_mpf_pmcp};
 
 /*
 ███╗   ███╗███████╗██████╗ ██╗ █████╗ ███╗   ██╗ ██████╗         ██████╗ ██╗      █████╗ ███████╗ ██████╗

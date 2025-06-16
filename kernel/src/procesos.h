@@ -23,6 +23,7 @@ typedef struct {
     uint32_t pc;
     uint16_t me[7];
     double mt[7];
+    uint32_t espacio_memoria;
 } pcb_t;
 
 typedef struct {
