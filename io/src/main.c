@@ -17,8 +17,9 @@ int conexion_kernel;
 int main(int argc, char * argv[]) {
     inicializar();
 
-    ip_kernel = config_get_string_value(config, "IP_KERNEL");
-    puerto_kernel = config_get_string_value(config, "PUERTO_KERNEL");
+    // FIXME: Validar que la clave exista
+    ip_kernel = config_obtener_o_abortar_string("IP_KERNEL");
+    puerto_kernel = config_obtener_o_abortar_string("PUERTO_KERNEL");
     conexion_kernel = crear_conexion(ip_kernel, puerto_kernel);
     printf("IP: %s, PUERTO: %s\n", ip_kernel, puerto_kernel);
 
@@ -45,6 +46,12 @@ int main(int argc, char * argv[]) {
     while (1) {
         t_paquete * paquete_recibido = recibir_paquete(conexion_kernel);
         t_operacion_io operacion;
+
+        if (paquete_recibido->codigo_operacion != SOLICITUD_IO) {
+            destruir_paquete(paquete_recibido);
+            // TODO Probablemente haya que matar solo al hilo. Revisar
+            log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para recibir la solicitud del Kernel");
+        }
 
         operacion.pid = buffer_read_uint32(paquete_recibido->buffer);
         operacion.tiempo = buffer_read_uint32(paquete_recibido->buffer);
