@@ -6,7 +6,7 @@ enum codigo_operacion {
     CONEXION_IO,
     CONEXION_CPU_DISPATCH,
     CONEXION_CPU_INTERRUPT,
-    CONEXION_CPU_MEMORIA, //TODO: Revisar si esto es correcto, debería haber un OPCode por operación
+    CONEXION_CPU_MEMORIA, // TODO: Revisar si esto es correcto, debería haber un OPCode por operación
     INTERRUPCION,
     CONEXION_MEMORIA,
     NUEVO_PROCESO,
@@ -18,7 +18,9 @@ enum codigo_operacion {
     CONEXION_KERNEL,
     SOLICITUD_IO,
     RESPUESTA_IO,
-    SOLICITUD_EJECUCION_CPU
+    SOLICITUD_EJECUCION_CPU,
+    SOLICITUD_RESERVACION_MEMORIA,
+    RESPUESTA_RESERVACION_MEMORIA
 };
 
 typedef struct {

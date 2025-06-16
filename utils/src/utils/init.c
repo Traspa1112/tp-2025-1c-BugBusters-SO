@@ -23,8 +23,8 @@ t_config * iniciar_config(void) {
 
 void inicializar() {
     config = iniciar_config();
-    nivel_log = config_get_string_value(config, KEY_LOG_LEVEL);
-    nombre_modulo = config_get_string_value(config, KEY_NOMBRE_MODULO);
+    nivel_log = config_obtener_o_abortar_string(KEY_LOG_LEVEL);
+    nombre_modulo = config_obtener_o_abortar_string(KEY_NOMBRE_MODULO);
     char * nombre_logger = malloc(strlen(nombre_modulo) + 1 + 4);
 
     sprintf(nombre_logger, "%s.log", nombre_modulo);

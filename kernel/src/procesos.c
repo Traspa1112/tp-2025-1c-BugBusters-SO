@@ -49,10 +49,8 @@ void init_planificadores() {
         planificador_largo_plazo = planificador_largo_plazo_fifo;
         planificador_mediano_plazo = planificador_mediano_plazo_fifo;
     } else if (string_equals_ignore_case(algoritmo_largo_mediano_plazo, "PMCP")) {
-        // Preguntarle a la memoria si tiene espacio para x tamaño
-        // FIXME: Descomentar cuando esté implementado el algoritmo
         planificador_largo_plazo = planificador_largo_plazo_pmcp;
-        // planificador_mediano_plazo = planificador_mediano_plazo_pmcp;
+        planificador_mediano_plazo = planificador_mediano_plazo_pmcp;
     }
 
     free(algoritmo_corto_plazo);
@@ -225,9 +223,48 @@ void _plan_lp_ie_pmcp() {
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
 }
 
+int inicializar_conexion_memoria() {
+    char * ip_memoria = config_obtener_o_abortar_string("IP_MEMORIA");
+    char * puerto_memoria = config_obtener_o_abortar_string("PUERTO_MEMORIA");
+
+    return crear_conexion(ip_memoria, puerto_memoria);
+}
+
 bool _reservar_memoria_para_proceso(pcb_t * pcb) {
-    pcb->espacio_memoria;
-    // FIXME: Hablarle a la memoria
+    int socket_memoria = inicializar_conexion_memoria();
+
+    t_buffer * buffer = buffer_create(sizeof(pcb->pid) + sizeof(pcb->espacio_memoria));
+    buffer_add_uint32(buffer, pcb->pid);
+    buffer_add_uint32(buffer, pcb->espacio_memoria);
+
+    t_paquete * paquete = crear_paquete(SOLICITUD_RESERVACION_MEMORIA, buffer);
+
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        // TODO Ver si hay que abortar
+        log_error(logger, "Error al enviar el handshake al kernel");
+    }
+
+    t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+
+    if (paquete_recibido->codigo_operacion != RESPUESTA_RESERVACION_MEMORIA) {
+        destruir_paquete(paquete_recibido);
+        // TODO Probablemente haya que matar solo al hilo. Revisar
+        log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para recibir la respuesta de la memoria");
+    }
+
+    uint32_t pid = buffer_read_uint32(paquete_recibido->buffer);
+    if (pcb->pid != pid) {
+        // TODO: Revisar qué hacer en caso de que no coincidan
+        log_error_and_abort(logger, "El PID del proceso no coincide con el recibido de la memoria");
+    }
+
+    bool reserva_exisosa = buffer_read_uint8(paquete_recibido->buffer);
+
+    destruir_paquete(paquete_recibido);
+    return reserva_exisosa;
 }
 
 void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock) {
