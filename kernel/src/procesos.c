@@ -224,8 +224,8 @@ void _plan_lp_ie_pmcp() {
 }
 
 int inicializar_conexion_memoria() {
-    char * ip_memoria = config_obtener_o_abortar_string("IP_MEMORIA");
-    char * puerto_memoria = config_obtener_o_abortar_string("PUERTO_MEMORIA");
+    char * ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
+    char * puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
 
     return crear_conexion(ip_memoria, puerto_memoria);
 }

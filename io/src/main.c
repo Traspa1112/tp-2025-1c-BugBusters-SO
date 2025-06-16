@@ -18,8 +18,8 @@ int main(int argc, char * argv[]) {
     inicializar();
 
     // FIXME: Validar que la clave exista
-    ip_kernel = config_obtener_o_abortar_string("IP_KERNEL");
-    puerto_kernel = config_obtener_o_abortar_string("PUERTO_KERNEL");
+    ip_kernel = config_obtener_string_o_abortar("IP_KERNEL");
+    puerto_kernel = config_obtener_string_o_abortar("PUERTO_KERNEL");
     conexion_kernel = crear_conexion(ip_kernel, puerto_kernel);
     printf("IP: %s, PUERTO: %s\n", ip_kernel, puerto_kernel);
 
