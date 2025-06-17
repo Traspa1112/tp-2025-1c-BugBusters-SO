@@ -362,7 +362,7 @@ void _plan_mp_mpb(pcb_t * pcb) {
     pthread_t hilo_conexion_inicial;
     pthread_create(&hilo_conexion_inicial, NULL, _suspender_despues_de_un_tiempo, pcb);
     // TODO: Revisar si el hilo debe o no ser joineado
-    // TODO: Verificar si puede ejecutar otro proceso
+    ejecutar_procesos_si_es_posible();
 }
 
 /*
@@ -476,14 +476,18 @@ void _plan_cp_ie_fifo() {
 }
 // Planificador Corto Plazo: Manejar Proceso Listo - FIFO
 void _plan_cp_mpl_fifo(pcb_t * proceso) {
-    // TODO: Implementar: Debe verificar si existen CPUs disponibles
+    pthread_mutex_lock(&lock_procesos_listos);
+    queue_push(procesos_listos, proceso);
+    pthread_mutex_unlock(&lock_procesos_listos);
+
+    ejecutar_procesos_si_es_posible();
 }
 
 bool _plan_cp_hay_procesos_esperando_ejecutar_fifo() {
     return !queue_is_empty(procesos_listos);
 }
 
-pcb_t * _plan_cp_obtener_siguiente_proceso_a_ejecutar() {
+pcb_t * _plan_cp_obtener_siguiente_proceso_a_ejecutar_fifo() {
     pcb_t * siguiente_proceso = NULL;
     // TODO: Definir que vamos a querer hacer en caso de que se produzca un error con la CPU. Tal vez sea conveniente hacer un peek en vez de un pop
     if (_plan_cp_hay_procesos_esperando_ejecutar_fifo()) {
@@ -496,4 +500,67 @@ planificador_corto_plazo_t planificador_corto_plazo_fifo = {
     .inicializar_estructuras = _plan_cp_ie_fifo,
     .manejar_proceso_listo = _plan_cp_mpl_fifo,
     .hay_procesos_esperando_ejecutar = _plan_cp_hay_procesos_esperando_ejecutar_fifo,
-    .obtener_siguiente_proceso_a_ejecutar = _plan_cp_obtener_siguiente_proceso_a_ejecutar};
+    .obtener_siguiente_proceso_a_ejecutar = _plan_cp_obtener_siguiente_proceso_a_ejecutar_fifo};
+
+/*
+ ____      _ _____ 
+/ ___|    | |  ___|
+\___ \ _  | | |_   
+ ___) | |_| |  _|  
+|____/ \___/|_|    
+*/
+
+// Planificador Corto Plazo: Inicializar estructuras - SJF
+void _plan_cp_ie_sjf() {
+    procesos_listos = list_create();
+    if (pthread_mutex_init(&lock_procesos_listos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos listos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Corto Plazo: Se inicializó la colección de procesos_listos como una lista");
+}
+
+bool _tiene_menor_estimacion_actual(void * proceso_a, void * proceso_b){
+    return ((pcb_t *) proceso_a)->estimacion_actual <= ((pcb_t *) proceso_b)->estimacion_actual;
+}
+
+void _calcular_nueva_estimacion(pcb_t * proceso){
+    if(proceso->tiempo_real_ejecutado_anterior == -1){
+        double estimacion_inicial = config_obtener_double_o_abortar("ESTIMACION_INICIAL");
+        proceso->estimacion_actual = estimacion_inicial;
+        log_trace(logger, "Planificador Corto Plazo: Se ha utilizado la estimacion inicial por defecto [%.5f] para el proceso [%d]", estimacion_inicial, proceso->pid);
+    }else{
+        double alpha = config_obtener_double_o_abortar("ALFA");
+        //Actalizamos la estimación actual en función de la última ejecución
+        proceso->estimacion_actual = alpha * proceso->tiempo_real_ejecutado_anterior + (1-alpha) * proceso->estimacion_actual;
+    }
+}
+
+// Planificador Corto Plazo: Manejar Proceso Listo - SJF
+void _plan_cp_mpl_sjf(pcb_t * proceso) {
+    _calcular_nueva_estimacion(proceso);
+
+    pthread_mutex_lock(&lock_procesos_listos);
+    list_add_sorted(procesos_listos, proceso, _tiene_menor_estimacion_actual);
+    pthread_mutex_unlock(&lock_procesos_listos);
+
+    ejecutar_procesos_si_es_posible();
+}
+
+bool _plan_cp_hay_procesos_esperando_ejecutar_sjf() {
+    return !list_is_empty(procesos_listos);
+}
+
+pcb_t * _plan_cp_obtener_siguiente_proceso_a_ejecutar_sjf() {
+    pcb_t * siguiente_proceso = NULL;
+    // TODO: Definir que vamos a querer hacer en caso de que se produzca un error con la CPU. Tal vez sea conveniente no eliminarlo
+    if (_plan_cp_hay_procesos_esperando_ejecutar_sjf()) {
+        siguiente_proceso = list_remove(procesos_listos, 0);
+    }
+    return siguiente_proceso;
+}
+
+planificador_corto_plazo_t planificador_corto_plazo_sjf = {
+    .inicializar_estructuras = _plan_cp_ie_sjf,
+    .manejar_proceso_listo = _plan_cp_mpl_sjf,
+    .hay_procesos_esperando_ejecutar = _plan_cp_hay_procesos_esperando_ejecutar_sjf,
+    .obtener_siguiente_proceso_a_ejecutar = _plan_cp_obtener_siguiente_proceso_a_ejecutar_sjf};
