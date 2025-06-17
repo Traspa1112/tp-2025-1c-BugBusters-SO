@@ -126,8 +126,32 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
     log_trace(logger, "Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
 
     t_paquete * paquete_respuesta_cpu = recibir_paquete(datos->cpu->socket_dispatch);
+    // FIXME: Implementar las otras variantes
+    switch (paquete_respuesta_cpu->codigo_operacion) {
+    case CPU_INTERRUPCION: {
+        uint32_t pid = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+        if (datos->proceso->pid != pid) {
+            log_error_and_abort(logger, "El PID del proceso no coincide con el enviado");
+        }
 
-    // FIXME: Procesar respuesta del CPU
+        uint32_t pc = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+        // Liberamos a la CPU
+        pthread_mutex_lock(&(datos->cpu->lock_estado));
+        datos->proceso->estado = CPU_LIBRE;
+        pthread_mutex_unlock(&(datos->cpu->lock_estado));
+
+        pthread_mutex_lock(&(datos->proceso->lock_estado));
+        datos->proceso->estado = READY;
+        pthread_mutex_unlock(&(datos->proceso->lock_estado));
+        datos->proceso->pc = pc;
+        planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
+    }
+    default: {
+        destruir_paquete(paquete_respuesta_cpu);
+        log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para recibir la respuesta del CPU");
+        break;
+    }
+    }
     free(datos);
 }
 

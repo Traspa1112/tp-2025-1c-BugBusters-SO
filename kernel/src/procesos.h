@@ -2,12 +2,12 @@
 #define KERNEL_PROCESOS_H
 
 #include <commons/collections/queue.h>
-#include <utils/config.h>
+#include <cpu.h>
 #include <pthread.h>
 #include <stdint.h>
-#include <utils/init.h>
 #include <sys/time.h>
-
+#include <utils/config.h>
+#include <utils/init.h>
 
 enum estado_proceso {
     NEW = 0,
@@ -24,12 +24,13 @@ typedef struct {
     pthread_mutex_t lock_estado;
     enum estado_proceso estado;
     uint32_t espacio_memoria;
-    double tiempo_real_ejecutado_anterior; //TODO: Inicializar en -1 para el correcto cálculo de estimaciones
+    double tiempo_real_ejecutado_anterior; // TODO: Inicializar en -1 para el correcto cálculo de estimaciones
     struct timeval timestamp_inicio_rafaga_actual;
     double estimacion_actual;
     uint32_t pc;
     uint16_t me[7];
     double mt[7];
+    cpu_t cpu;
 } pcb_t;
 
 typedef struct {
