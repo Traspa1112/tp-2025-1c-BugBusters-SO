@@ -82,6 +82,7 @@ void ejecutar_procesos_si_es_posible() {
         pthread_mutex_unlock(&(cpu_a_utilizar->lock_estado));
 
         proceso = planificador_corto_plazo.obtener_siguiente_proceso_a_ejecutar();
+        proceso->cpu = cpu_a_utilizar;
 
         pthread_mutex_unlock(&lock_procesos_listos);
         pthread_mutex_unlock(&lock_cpus);
@@ -503,11 +504,11 @@ planificador_corto_plazo_t planificador_corto_plazo_fifo = {
     .obtener_siguiente_proceso_a_ejecutar = _plan_cp_obtener_siguiente_proceso_a_ejecutar_fifo};
 
 /*
- ____      _ _____ 
+ ____      _ _____
 / ___|    | |  ___|
-\___ \ _  | | |_   
- ___) | |_| |  _|  
-|____/ \___/|_|    
+\___ \ _  | | |_
+ ___) | |_| |  _|
+|____/ \___/|_|
 */
 
 // Planificador Corto Plazo: Inicializar estructuras - SJF
@@ -519,19 +520,19 @@ void _plan_cp_ie_sjf() {
     log_trace(logger, "Planificador Corto Plazo: Se inicializó la colección de procesos_listos como una lista");
 }
 
-bool _tiene_menor_estimacion_actual(void * proceso_a, void * proceso_b){
-    return ((pcb_t *) proceso_a)->estimacion_actual <= ((pcb_t *) proceso_b)->estimacion_actual;
+bool _tiene_menor_estimacion_actual(void * proceso_a, void * proceso_b) {
+    return ((pcb_t *)proceso_a)->estimacion_actual <= ((pcb_t *)proceso_b)->estimacion_actual;
 }
 
-void _calcular_nueva_estimacion(pcb_t * proceso){
-    if(proceso->tiempo_real_ejecutado_anterior == -1){
+void _calcular_nueva_estimacion(pcb_t * proceso) {
+    if (proceso->tiempo_real_ejecutado_anterior == -1) {
         double estimacion_inicial = config_obtener_double_o_abortar("ESTIMACION_INICIAL");
         proceso->estimacion_actual = estimacion_inicial;
         log_trace(logger, "Planificador Corto Plazo: Se ha utilizado la estimacion inicial por defecto [%.5f] para el proceso [%d]", estimacion_inicial, proceso->pid);
-    }else{
+    } else {
         double alpha = config_obtener_double_o_abortar("ALFA");
-        //Actalizamos la estimación actual en función de la última ejecución
-        proceso->estimacion_actual = alpha * proceso->tiempo_real_ejecutado_anterior + (1-alpha) * proceso->estimacion_actual;
+        // Actualizamos la estimación actual en función de la última ejecución
+        proceso->estimacion_actual = alpha * proceso->tiempo_real_ejecutado_anterior + (1 - alpha) * proceso->estimacion_actual;
     }
 }
 
