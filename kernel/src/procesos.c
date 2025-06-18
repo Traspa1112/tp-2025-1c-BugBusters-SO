@@ -30,8 +30,7 @@ void init_planificadores() {
     if (string_equals_ignore_case(algoritmo_corto_plazo, "FIFO")) {
         planificador_corto_plazo = planificador_corto_plazo_fifo;
     } else if (string_equals_ignore_case(algoritmo_corto_plazo, "SJF")) {
-        // FIXME: Descomentar cuando esté implementado el algoritmo
-        // planificador_corto_plazo = planificador_corto_plazo_sjf;
+        planificador_corto_plazo = planificador_corto_plazo_sjf;
     } else if (string_equals_ignore_case(algoritmo_corto_plazo, "SRT")) {
         // FIXME: Descomentar cuando esté implementado el algoritmo
         // planificador_corto_plazo = planificador_corto_plazo_srt;
@@ -565,3 +564,109 @@ planificador_corto_plazo_t planificador_corto_plazo_sjf = {
     .manejar_proceso_listo = _plan_cp_mpl_sjf,
     .hay_procesos_esperando_ejecutar = _plan_cp_hay_procesos_esperando_ejecutar_sjf,
     .obtener_siguiente_proceso_a_ejecutar = _plan_cp_obtener_siguiente_proceso_a_ejecutar_sjf};
+
+/*
+ ____  ____ _____
+/ ___||  _ \_   _|
+\___ \| |_) || |
+ ___) |  _ < | |
+|____/|_| \_\|_|
+*/
+
+bool proceso_actual_menor_rafaga(pcb_t * proceso_nuevo) {
+}
+
+void ejecutar_procesos_si_es_posible() {
+    cpu_t * cpu_a_utilizar;
+    pcb_t * proceso;
+
+    pthread_mutex_lock(&lock_procesos_listos);
+    pthread_mutex_lock(&lock_cpus);
+    if ((planificador_corto_plazo).hay_procesos_esperando_ejecutar() && hay_cpus_libres()) {
+        cpu_a_utilizar = obtener_cpu_disponible();
+        pthread_mutex_lock(&(cpu_a_utilizar->lock_estado));
+        cpu_a_utilizar->estado = CPU_OCUPADO;
+        pthread_mutex_unlock(&(cpu_a_utilizar->lock_estado));
+
+        proceso = planificador_corto_plazo.obtener_siguiente_proceso_a_ejecutar();
+        proceso->cpu = cpu_a_utilizar;
+
+        pthread_mutex_unlock(&lock_procesos_listos);
+        pthread_mutex_unlock(&lock_cpus);
+
+        pthread_mutex_lock(&(proceso->lock_estado));
+        proceso->estado = EXEC;
+        pthread_mutex_unlock(&(proceso->lock_estado));
+
+        ejecutar_proceso_en_cpu(proceso, cpu_a_utilizar);
+    } else {
+        pthread_mutex_unlock(&lock_procesos_listos);
+        pthread_mutex_unlock(&lock_cpus);
+    }
+}
+
+bool _esta_en_ejecucion(void * proceso) {
+    return ((pcb_t *)proceso)->estado == EXEC;
+}
+
+double _obtener_tiempo_ejecucion(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_rafaga) {
+    return (tiempo_actual->tv_sec - tiempo_inicio_rafaga->tv_sec) * 1000.0 + (tiempo_actual->tv_usec - tiempo_inicio_rafaga->tv_usec) / 1000.0;
+}
+
+double _obtener_estimacion_restante(pcb_t * proceso, struct timeval * tiempo_actual) {
+    return _obtener_tiempo_ejecucion(tiempo_actual, &proceso->timestamp_inicio_rafaga_actual) - proceso->estimacion_actual;
+}
+
+uint32_t obtener_menor_rafaga_restante() {
+    struct timeval tiempo_actual;
+    clock_gettime(CLOCK_REALTIME, &tiempo_actual);
+    void * _le_queda_menos_tiempo(void * _proceso1, void * _proceso2) {
+        return _obtener_estimacion_restante((pcb_t *)_proceso1, &tiempo_actual) < _obtener_estimacion_restante((pcb_t *)_proceso2, &tiempo_actual);
+    }
+    pthread_mutex_loc(&lock_lista_procesos);
+    t_list * procesos_en_ejecucion = list_filter(procesos, _esta_en_ejecucion);
+    pthread_mutex_unlock(&lock_lista_procesos);
+    list_sort(procesos_en_ejecucion, _le_queda_menos_tiempo);
+    pcb_t * proceso_con_menor_rafaga_restante = list_get(procesos_en_ejecucion, 0);
+    list_destroy(procesos_en_ejecucion);
+    return proceso_con_menor_rafaga_restante;
+}
+
+// Planificador Corto Plazo: Inicializar estructuras - SRT
+void _plan_cp_ie_srt() {
+    procesos_listos = list_create();
+    if (pthread_mutex_init(&lock_procesos_listos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos listos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Corto Plazo: Se inicializó la colección de procesos_listos como una lista");
+}
+
+// Planificador Corto Plazo: Manejar Proceso Listo - SRT
+void _plan_cp_mpl_srt(pcb_t * proceso) {
+    _calcular_nueva_estimacion(proceso);
+
+    pthread_mutex_lock(&lock_procesos_listos);
+    list_add_sorted(procesos_listos, proceso, _tiene_menor_estimacion_actual);
+    pthread_mutex_unlock(&lock_procesos_listos);
+
+    ejecutar_procesos_si_es_posible();
+}
+
+bool _plan_cp_hay_procesos_esperando_ejecutar_srt() {
+    return !list_is_empty(procesos_listos);
+}
+
+pcb_t * _plan_cp_obtener_siguiente_proceso_a_ejecutar_srt() {
+    pcb_t * siguiente_proceso = NULL;
+    // TODO: Definir que vamos a querer hacer en caso de que se produzca un error con la CPU. Tal vez sea conveniente no eliminarlo
+    if (_plan_cp_hay_procesos_esperando_ejecutar_srt()) {
+        siguiente_proceso = list_remove(procesos_listos, 0);
+    }
+    return siguiente_proceso;
+}
+
+planificador_corto_plazo_t planificador_corto_plazo_srt = {
+    .inicializar_estructuras = _plan_cp_ie_srt,
+    .manejar_proceso_listo = _plan_cp_mpl_srt,
+    .hay_procesos_esperando_ejecutar = _plan_cp_hay_procesos_esperando_ejecutar_srt,
+    .obtener_siguiente_proceso_a_ejecutar = _plan_cp_obtener_siguiente_proceso_a_ejecutar_srt};

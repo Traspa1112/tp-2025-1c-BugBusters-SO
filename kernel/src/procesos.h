@@ -30,7 +30,7 @@ typedef struct {
     uint32_t pc;
     uint16_t me[7];
     double mt[7];
-    cpu_t cpu;
+    cpu_t * cpu;
 } pcb_t;
 
 typedef struct {
