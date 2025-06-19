@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <utils/init.h>
 #include <utils/archivos.h>
+#include <commons/collections/dictionary.h>
+#include <pthread.h>
 
 typedef struct  {
     int puerto_memoria;                     // Puerto al cual otros módulos se deberán conectar con la memoria
@@ -22,9 +24,43 @@ typedef struct  {
 
 extern t_memconfig memconfig;
 
+typedef struct {
+    void** elementos;
+} t_tabla_paginas;
+
+typedef struct {
+    int accesos_tablas;
+    int instrucciones_solicitadas;
+    int bajadas_swap;
+    int subidas_memoria;
+    int lecturas_memoria;
+    int escrituras_memoria;
+} t_metricas;
+
+typedef struct {
+    t_tabla_paginas* tabla_inicial; //Puntero al inicio de la primera tabla de paginas
+    int esta_en_memoria; //'Booleano' que indica si el proceso esta cargado en memoria o en swap
+    t_metricas* metricas;
+    char** instrucciones;
+    int cantidad_instrucciones;
+    int cantidad_paginas;
+} t_proceso;
+
+
+
 bool verificar_configuracion(char* key);
 bool es_puerto_valido(int port);
 void inicializar_configuracion();
 void inicializar_memoria();
+int crear_tablas_y_asignar_frames(t_tabla_paginas* tabla_actual, int cantidad_paginas, int nivel_tabla);
+void destruir_tablas_y_liberar_frames(t_tabla_paginas* tabla_actual, int nivel_tabla);
+void* calcular_puntero_con_frame(int frame);
+int calcular_frame_con_puntero(void* puntero);
+int asignar_frame();
+void liberar_frame(int i);
+void inicializar_metricas(t_metricas* metricas);
+char** leer_instrucciones(char* path, int* cantidad_instrucciones);
+int crear_proceso(char* pid, char* codigo, int tamanio);
+void liberar_proceso(char * pid);
 
 #endif
