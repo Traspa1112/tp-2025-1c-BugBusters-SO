@@ -19,7 +19,7 @@ enum estado_proceso {
     EXIT = 6
 };
 
-typedef struct {
+typedef struct pcb {
     uint32_t pid;
     pthread_mutex_t lock_estado;
     enum estado_proceso estado;
@@ -30,7 +30,7 @@ typedef struct {
     uint32_t pc;
     uint16_t me[7];
     double mt[7];
-    cpu_t * cpu;
+    struct cpu * cpu;
 } pcb_t;
 
 typedef struct {

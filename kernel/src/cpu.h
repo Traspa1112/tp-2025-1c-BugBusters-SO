@@ -11,7 +11,7 @@ enum Estado_CPU {
     CPU_OCUPADO = 1,
 };
 
-typedef struct {
+typedef struct cpu {
     int socket_dispatch;
     int socket_interrupt;
     char * identificador;
@@ -30,5 +30,5 @@ bool hay_cpus_libres();
 
 cpu_t * obtener_cpu_disponible();
 
-void ejecutar_proceso_en_cpu(pcb_t * proceso, cpu_t * cpu);
+void ejecutar_proceso_en_cpu(struct pcb * proceso, cpu_t * cpu);
 #endif
