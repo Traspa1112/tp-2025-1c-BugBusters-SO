@@ -135,9 +135,10 @@ void * manejar_conexion_inicial_io(void * _socket) {
     int socket = *((int *)_socket);
     t_paquete * paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != CONEXION_IO) {
+        log_error(logger, "[KERNEL-IO]: Se ha recibido un código de operación inválido [%d] en el socket para inicializar un módulo de IO");
         destruir_paquete(paquete);
-        // TODO Probablemente haya que matar solo al hilo. Revisar
-        log_error_and_abort(logger, "[KERNEL-IO]: Se ha recibido un código de operación inválido en el socket para inicializar un módulo de IO");
+        // Esto se ejecuta dentro de un hilo y es lo único que hace. Al retornar, finalizamos el hilo sin afectar al resto del programa.
+        return;
     }
 
     char * nombre_modulo = buffer_read_string(paquete->buffer, NULL);
@@ -207,8 +208,7 @@ void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
 
     proceso_en_espera_t * proceso_en_espera = malloc(sizeof(proceso_en_espera_t));
     if (proceso_en_espera == NULL) {
-        // TODO: Mejorar el nombre
-        log_error_and_abort(logger, "[KERNEL-IO]: No hay memoria suficiente para crear el elemento de la lista pendiente de io");
+        log_error_and_abort(logger, "[KERNEL-IO]: No hay memoria suficiente para instanciar proceso_en_espera_t. Este error exede el control de nuestro programa por lo que decidimos abortar la ejecución");
     }
 
     proceso_en_espera->proceso = pcb;
@@ -232,6 +232,7 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
     close(instancia->socket); // TODO: Revisar si es la forma correcta de liberar un socket
     if (list_remove_element(modulo->instancias, instancia)) {
         free(instancia);
+        char * nombre_modulo = string_duplicate(modulo->nombre);
         // Si la lista está vacía debo eliminar todo registro del módulo
         if (list_is_empty(modulo->instancias)) {
             // Empiezo eliminandolo del diccionario de módulos para poder desbloquearlo cuanto antes
@@ -247,8 +248,8 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
             proceso_en_espera_t * proceso_pendiente;
             if (!queue_is_empty(modulo->procesos_en_espera)) {
                 while (proceso_pendiente = queue_pop(modulo->procesos_en_espera) != NULL) {
+                    log_trace(logger, "[KERNEL-IO] Se envio el proceso [%d] a EXIT debido a desconexion de IO [%s]", proceso_pendiente->proceso->pid, modulo->nombre);
                     // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
-                    // TODO: Consultar si tendría sentido mantener los procesos esperando en caso de que aparezca una nueva instancia de este tipo.
                     pthread_mutex_lock(&(proceso_pendiente->proceso->lock_estado));
                     proceso_pendiente->proceso->estado = EXIT;
                     pthread_mutex_unlock(&(proceso_pendiente->proceso->lock_estado));
@@ -270,15 +271,17 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
             free(modulo->nombre);
             // Libero el espacio en memoria utilizado para guardar el struct del módulo que acabo de eliminar
             free(modulo);
+            log_trace(logger, "[KERNEL-IO] La instancia del modulo de IO [%s] se elimino. Como era la única restante, se eliminó toda referencia al modulo.", nombre_modulo);
         } else {
+            int cantidad_instancias_restantes = list_size(modulo->instancias);
             pthread_mutex_unlock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
-            pthread_mutex_unlock(&lock_modulos_io);
+            pthread_mutex_unlock(&lock_modulos_io);                 // FIXME: Evaluar error devuelto
+            log_trace(logger, "[KERNEL-IO] Se elimino una instnacia del modulo de io [%s]. Aun quedan %d instancias.", nombre_modulo, cantidad_instancias_restantes);
         }
-        // TODO: Ver cómo obtenemos el nombre del módulo para loguearlo
-        log_trace(logger, "KERNEL: IO Handler - La instancia del modulo de IO se eliminó");
+        free(nombre_modulo);
     } else {
-        log_error(logger, "KERNEL: IO Handler - La instancia del modulo de IO %s que se desea eliminar no fue encontrada", instancia->modulo->nombre);
+        log_error(logger, "[KERNEL-IO] La instancia del modulo de IO [%s] que se desea eliminar no fue encontrada", instancia->modulo->nombre);
         pthread_mutex_unlock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
-        pthread_mutex_unlock(&lock_modulos_io);
+        pthread_mutex_unlock(&lock_modulos_io);                 // FIXME: Evaluar error devuelto
     }
 }
