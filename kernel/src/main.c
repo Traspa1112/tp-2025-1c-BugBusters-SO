@@ -27,7 +27,7 @@ void * escuchar_nuevas_conexiones(void * _argumentos) {
             log_trace(logger, "Joineando al segundo hilo");
             pthread_join(hilo_conexion_inicial, NULL);
         } else {
-            // TODO Ver si hay que abortar o solo matar al hilo
+            // TODO: Implementar funcion para reabrir el puerto de escucha en caso de que se haya cerrado. De esta forma obtendríamos más resiliencia ya que no sería necesario matar todo el proceso en caso de que se produzca un error en el socket
             log_error_and_abort(logger, "Se cerró el socket escucha");
         }
     }

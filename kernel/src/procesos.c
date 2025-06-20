@@ -1,6 +1,5 @@
 #include <procesos.h>
 
-// TODO: Buscar un mejor lugar para inicializarla. De momento es responsabilidad del planificador de largo plazo
 pthread_mutex_t lock_lista_procesos;
 t_list * procesos;
 
@@ -125,6 +124,14 @@ int grado_multiprogramacion() {
 ╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝  ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
 */
 
+void _crear_lista_global_de_procesos() {
+    procesos = list_create();
+    if (pthread_mutex_init(&lock_lista_procesos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
+}
+
 /*
  _____ ___ _____ ___
 |  ___|_ _|  ___/ _ \
@@ -140,11 +147,7 @@ void _plan_lp_ie_fifo() {
     }
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una cola");
 
-    procesos = list_create();
-    if (pthread_mutex_init(&lock_lista_procesos, NULL) == -1) {
-        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos. Error: %s", strerror(errno));
-    }
-    log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
+    _crear_lista_global_de_procesos();
 }
 
 void _ingresar_primer_proceso_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * lock) {
@@ -214,11 +217,7 @@ void _plan_lp_ie_pmcp() {
     }
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una lista");
 
-    procesos = list_create();
-    if (pthread_mutex_init(&lock_lista_procesos, NULL) == -1) {
-        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos. Error: %s", strerror(errno));
-    }
-    log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
+    _crear_lista_global_de_procesos();
 }
 
 int inicializar_conexion_memoria() {
