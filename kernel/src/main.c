@@ -5,12 +5,6 @@
 #include <stdlib.h>
 #include <utils/init.h>
 
-int fd_conexiones_para_dispatch, fd_conexiones_para_interrupts;
-
-t_list * io_fds;
-// TODO: Armar TDAs para unificar las conexiones a los módulos de CPU
-t_list * dispatch_fds;
-t_list * interrupt_fds;
 typedef struct {
     int socket_escucha;
     void * (*manejador_conexion_inicial)(void *);
@@ -48,30 +42,17 @@ void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void
     pthread_join(&hilo, NULL);
 }
 
-void inicializar_estructuras_conexion_con_modulos() {
-    io_fds = list_create();
-    dispatch_fds = list_create();
-    interrupt_fds = list_create();
-}
-
 int main(int argc, char * argv[]) {
     inicializar();
     init_planificadores();
     init_io();
     init_cpu();
     validar_argumentos(argc, argv);
-    inicializar_estructuras_conexion_con_modulos();
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_DISPATCH", manejar_conexion_inicial_cpu_dispatch);
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_INTERRUPT", manejar_conexion_inicial_cpu_interrupt);
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_IO", manejar_conexion_inicial_io);
 
-    // sleep(15000);
-    // pcb_t pcb = {.pid = 1};
-    // usar_io(&pcb, "a", 10);
-
     while (1) {
+        // TODO: Utilizar un semaforo de procesos pendientes para saber cuando finalizar la ejecución
     }
-    //     verificar_nuevas_conexiones();
-    //     atender_nuevos_mensajes_generico(io_fds);
-    // }
 }
