@@ -32,8 +32,9 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     t_paquete * paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != (esDispatch ? CONEXION_CPU_DISPATCH : CONEXION_CPU_INTERRUPT)) {
         destruir_paquete(paquete);
-        // TODO Probablemente haya que matar solo al hilo. Revisar
-        log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para entablar la conexión desde CPU %s", esDispatch ? "DISPATCH" : "INTERRUPT");
+        // No abortamos porque se encuentra dentro de un hilo que sólo hace esto. Al retornar el hilo finaliza.
+        log_error(logger, "Se ha recibido un código de operación inválido en el socket para entablar la conexión desde CPU %s", esDispatch ? "DISPATCH" : "INTERRUPT");
+        return;
     }
 
     char * identificador_cpu = buffer_read_string(paquete->buffer, NULL);
@@ -49,8 +50,8 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu->identificador = identificador_cpu;
         cpu->estado = CPU_LIBRE;
         if (pthread_mutex_init(&(cpu->lock_estado), NULL) == -1) {
+            // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
             log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la CPU nueva. Error: %s", strerror(errno));
-            // TODO: revisar si corresponde matar todo o sólo al hilo
         }
         dictionary_put(cpus_pendientes, identificador_cpu, cpu);
     }

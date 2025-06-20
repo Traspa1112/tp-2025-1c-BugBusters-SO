@@ -1,5 +1,5 @@
+#include "cpu.h"
 #include <commons/collections/list.h>
-#include <cpu.h>
 #include <io.h>
 #include <pthread.h>
 #include <stdlib.h>
