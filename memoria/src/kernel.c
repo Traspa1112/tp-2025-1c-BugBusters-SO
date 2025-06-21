@@ -1,28 +1,32 @@
 #include <kernel.h>
 
-void* manejar_kernel(void* client_socket_fd_ptr){
+// TODO: modificar codigos de operacion
+void * manejar_kernel(void * client_socket_fd_ptr) {
     int client_socket_fd = (int)(intptr_t)client_socket_fd_ptr;
     free(client_socket_fd_ptr);
 
-    while(true){
-        t_paquete* paquete = recibir_paquete(client_socket_fd);
+    while (true) {
+        t_paquete * paquete = recibir_paquete(client_socket_fd);
 
         switch (paquete->codigo_operacion) {
-            case NUEVO_PROCESO: {
-                nuevo_proceso(paquete, client_socket_fd);
-                break;
-            }
-            case DESTRUIR_PROCESO: {
-                destruir_proceso(paquete, client_socket_fd);
-                break;
-            }
-            case MEMORY_DUMP: {
-                memory_dump_proceso(paquete, client_socket_fd);
-                break;
-            }
-            default: {
-                log_warning(logger, "Codigo de operacion desconocido %d", paquete->codigo_operacion);
-            }
+        case NUEVO_PROCESO: {
+            nuevo_proceso(paquete, client_socket_fd);
+            break;
+        }
+        case DESTRUIR_PROCESO: {
+            destruir_proceso(paquete, client_socket_fd);
+            break;
+        }
+        case SUSPENSION_PROCESO: {
+            // TODO Ver las comunicaciones de swap y los codigos
+        }
+        case MEMORY_DUMP: {
+            memory_dump_proceso(paquete, client_socket_fd);
+            break;
+        }
+        default: {
+            log_warning(logger, "Codigo de operacion desconocido %d", paquete->codigo_operacion);
+        }
         }
 
         destruir_paquete(paquete);
@@ -32,34 +36,66 @@ void* manejar_kernel(void* client_socket_fd_ptr){
     return NULL;
 }
 
-
-void nuevo_proceso(t_paquete* paquete, int client_socket_fd){
+void nuevo_proceso(t_paquete * paquete, int client_socket_fd) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     uint32_t tamanio = buffer_read_uint32(paquete->buffer);
+    char * archivo_codigo = buffer_read_string(paquete->buffer, NULL);
 
-    enviar_paquete_confirmacion(client_socket_fd);
+    uint8_t exito = crear_proceso(pid, archivo_codigo, tamanio);
 
-    // TODO: Crear el proceso
+    enviar_paquete_confirmacion_kernel(pid, exito, client_socket_fd);
 
     log_info(logger, "## PID: %d - Proceso Creado - Tamaño: %d", pid, tamanio);
+    free(archivo_codigo);
 }
 
-void destruir_proceso(t_paquete* paquete, int client_socket_fd){
+void destruir_proceso(t_paquete * paquete, int client_socket_fd) {
+    uint32_t pid = buffer_read_uint32(paquete->buffer);
+
+    liberar_proceso(pid);
+
+    enviar_paquete_confirmacion_kernel(pid, 1, client_socket_fd);
+
+    // Se loguea en la misma funcion que destruye ya que tambien se destruye la estructura que guarda las metricas
+}
+
+void suspender_proceso(t_paquete * paquete, int client_socket_fd) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
 
     enviar_paquete_confirmacion(client_socket_fd);
 
-    // TODO: Destruir el proceso
-
-    log_info(logger, "## PID: %d - Proceso Destruido - Métricas - Acc.T.Pag: <ATP>; Inst.Sol.: <Inst.Sol.>; SWAP: <SWAP>; Mem.Prin.: <Mem.Prin.>; Lec.Mem.: <Lec.Mem.>; Esc.Mem.: <Esc.Mem.>", pid);    
+    // TODO: suspender proceso
 }
 
-void memory_dump_proceso(t_paquete* paquete, int client_socket_fd){
+void dessuspender_proceso(t_paquete * paquete, int client_socket_fd) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
 
     enviar_paquete_confirmacion(client_socket_fd);
 
-    // TODO: Generar memory dump proceso
+    // TODO: des-suspender proceso
+}
+
+void memory_dump_proceso(t_paquete * paquete, int client_socket_fd) {
+    uint32_t pid = buffer_read_uint32(paquete->buffer);
+
+    hacer_memory_dump_proceso(pid);
+
+    enviar_paquete_confirmacion_kernel(pid, 1, client_socket_fd);
 
     log_info(logger, "## PID: %d - Memory Dump solicitado", pid);
+}
+
+void enviar_paquete_confirmacion_kernel(uint32_t pid, uint8_t exito, int client_socket_fd) {
+    t_buffer * buffer = buffer_create(sizeof(pid) + sizeof(exito));
+    buffer_add_uint32(buffer, pid);
+    buffer_add_uint8(buffer, exito);
+
+    t_paquete * paquete = crear_paquete(RESPUESTA_MEMORIA, buffer);
+    ssize_t bytes_enviados = enviar_paquete(client_socket_fd, paquete, 0);
+
+    if (bytes_enviados <= 0) {
+        log_error_and_abort(logger, "Error al enviar respuesta al modulo solicitante");
+    }
+
+    destruir_paquete(paquete);
 }

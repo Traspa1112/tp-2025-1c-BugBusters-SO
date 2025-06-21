@@ -1,0 +1,18 @@
+{
+    "files.associations": {
+        "queue.h": "c",
+        "pcb.h": "c",
+        "conversor.h": "c"
+    },
+    "C_Cpp.vcFormat.newLine.closeBraceSameLine.emptyType": true,
+    "C_Cpp.vcFormat.newLine.beforeOpenBrace.type": "sameLine",
+    "C_Cpp.clang_format_fallbackStyle": "{ BasedOnStyle: LLVM, UseTab: Never, IndentWidth: 4, TabWidth: 4, BreakBeforeBraces: Attach, AllowShortIfStatementsOnASingleLine: false, IndentCaseLabels: false, ColumnLimit: 0, AccessModifierOffset: -4, PointerAlignment: Middle }",
+    "C_Cpp.vcFormat.space.pointerReferenceAlignment": "center",
+    "[c]": {
+            "editor.wordBasedSuggestions": "off",
+            "editor.semanticHighlighting.enabled": true,
+            "editor.stickyScroll.defaultModel": "foldingProviderModel",
+            "editor.suggest.insertMode": "replace",
+            "editor.formatOnSave": true,
+        },
+}
