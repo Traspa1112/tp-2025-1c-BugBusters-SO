@@ -50,10 +50,11 @@ pcb_t * crear_proceso_nuevo(char * ruta_al_codigo_fuente, uint32_t tamanio_proce
     proceso_nuevo->estimacion_actual = -1;
     // TODO: Revisar si el PC empieza en 0 o 1
     proceso_nuevo->pc = 1;
-    proceso_nuevo->me = {0, 0, 0, 0, 0, 0, 0};
-    proceso_nuevo->mt = {0, 0, 0, 0, 0, 0, 0};
 
-    // TODO: Solicitar a memoria que reserve espacio
+    memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
+    memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
+
+    planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
 
     return proceso_nuevo;
 }

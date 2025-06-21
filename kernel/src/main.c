@@ -1,4 +1,5 @@
 #include "cpu.h"
+#include "procesos.h"
 #include <commons/collections/list.h>
 #include <io.h>
 #include <pthread.h>
@@ -62,12 +63,11 @@ int main(int argc, char * argv[]) {
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_INTERRUPT", manejar_conexion_inicial_cpu_interrupt);
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_IO", manejar_conexion_inicial_io);
 
-    char * ruta_archivo = argv[1];
-    uint32_t tamanio_proceso = argv[2];
+    char * ruta_archivo_proceso_inicial = argv[1];
+    uint32_t tamanio_proceso_inicial = argv[2];
 
     esperar_enter_para_continuar();
-    pcb_t * proceso_inicial = crear_proceso_nuevo(ruta_archivo, tamanio_proceso);
-    planificador_largo_plazo.manejar_proceso_nuevo(proceso_inicial);
+    pcb_t * proceso_inicial = crear_proceso_nuevo(ruta_archivo_proceso_inicial, tamanio_proceso_inicial);
 
     while (1) {
         // TODO: Utilizar un semaforo de procesos pendientes para saber cuando finalizar la ejecución

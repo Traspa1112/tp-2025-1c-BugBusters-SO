@@ -77,5 +77,6 @@ extern atomic_int pid;
 void init_planificadores();
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo);
 void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo);
+pcb_t * crear_proceso_nuevo(char * ruta_al_codigo_fuente, uint32_t tamanio_proceso);
 
 #endif
