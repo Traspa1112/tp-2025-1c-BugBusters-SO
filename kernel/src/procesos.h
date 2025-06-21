@@ -22,6 +22,7 @@ enum estado_proceso {
 typedef struct pcb {
     uint32_t pid;
     pthread_mutex_t lock_estado;
+    char * ruta_al_codigo_fuente;
     enum estado_proceso estado;
     uint32_t espacio_memoria;
     double tiempo_real_ejecutado_anterior; // TODO: Inicializar en -1 para el correcto cálculo de estimaciones

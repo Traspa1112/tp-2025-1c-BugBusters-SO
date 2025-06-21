@@ -94,25 +94,140 @@ void ejecutar_procesos_si_es_posible() {
     }
 }
 
-int nivel_multiprogramacion_actual() {
-    // Un proceso está en memoria si está en READY, EXEC o BLOQUEADO
-    bool _esta_en_memoria(void * _pcb) {
-        pcb_t * pcb = (pcb_t *)_pcb;
-        return pcb->estado == READY || pcb->estado == EXEC || pcb->estado == BLOCKED;
+bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
+    int socket_memoria = inicializar_conexion_memoria();
+
+    t_buffer * buffer = buffer_create(sizeof(proceso->pid) + sizeof(proceso->espacio_memoria) + buffer_calculate_string_size_on_buffer(proceso->ruta_al_codigo_fuente));
+    buffer_add_uint32(buffer, proceso->pid);
+    buffer_add_uint32(buffer, proceso->espacio_memoria);
+    buffer_add_string(buffer, proceso->ruta_al_codigo_fuente);
+
+    t_paquete * paquete = crear_paquete(SOLICITUD_CREACION_PROCESO_EN_MEMORIA, buffer);
+
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        // TODO Ver si hay que abortar
+        log_error(logger, "[KERNEL-MEMORIA] Error al solicitar la creacion del proceso [%d] en memoria", proceso->pid);
     }
-    // El nivel de multiprogramación está dado por la cantidad de procesos en memoria
-    pthread_mutex_lock(&lock_lista_procesos);
-    int nivel_multiprogramacion = list_count_satisfying(procesos, _esta_en_memoria);
-    pthread_mutex_unlock(&lock_lista_procesos);
-    return nivel_multiprogramacion;
+
+    t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+
+    if (paquete_recibido->codigo_operacion != RESPUESTA_CREACION_PROCESO_EN_MEMORIA) {
+        log_error(
+            logger,
+            "[KERNEL-MEMORIA] Se ha recibido un código de operación inválido [%d] en la respuesta de la solicitud para el pasaje del proceso [%d] a memoria principal",
+            (int)paquete_recibido->codigo_operacion,
+            proceso->pid);
+        destruir_paquete(paquete_recibido);
+        return false;
+    }
+
+    uint32_t pid = buffer_read_uint32(paquete_recibido->buffer);
+    if (proceso->pid != pid) {
+        log_error(
+            logger,
+            "[KERNEL-MEMORIA] El PID del proceso [%d] no coincide con el recibido de la memoria [%d]",
+            proceso->pid,
+            pid);
+        // TODO: Revisar si deberiamos abortar ya que parece ser un error grave
+        return false;
+    }
+
+    bool reserva_exisosa = buffer_read_uint8(paquete_recibido->buffer);
+
+    destruir_paquete(paquete_recibido);
+    return reserva_exisosa;
 }
 
-int grado_multiprogramacion() {
-    char * config_grado_multiprogramacion = "GRADO_MULTIPROGRAMACION";
-    if (!config_has_property(config, config_grado_multiprogramacion)) {
-        log_error_and_abort(logger, "La configuracion %s es requerida", config_grado_multiprogramacion);
+bool _comunicacion_con_memoria_para_rehidratar_proceso(pcb_t * proceso) {
+    int socket_memoria = inicializar_conexion_memoria();
+
+    t_buffer * buffer = buffer_create(sizeof(proceso->pid));
+    buffer_add_uint32(buffer, proceso->pid);
+
+    t_paquete * paquete = crear_paquete(SOLICITUD_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL, buffer);
+
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        log_error(logger, "[KERNEL-MEMORIA] Error al solicitar el pasaje del proceso [%d] a memoria principal", proceso->pid);
+        return false;
     }
-    return config_get_int_value(config, config_grado_multiprogramacion);
+
+    t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+
+    if (paquete_recibido->codigo_operacion != RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL) {
+        log_error(
+            logger,
+            "[KERNEL-MEMORIA] Se ha recibido un código de operación inválido [%d] en la respuesta de la solicitud para el pasaje del proceso [%d] a memoria principal",
+            (int)paquete_recibido->codigo_operacion,
+            proceso->pid);
+        destruir_paquete(paquete_recibido);
+        return false;
+    }
+
+    uint32_t pid = buffer_read_uint32(paquete_recibido->buffer);
+    if (proceso->pid != pid) {
+        log_error(
+            logger,
+            "[KERNEL-MEMORIA] El PID del proceso [%d] no coincide con el recibido de la memoria [%d]",
+            proceso->pid,
+            pid);
+        // TODO: Revisar si deberiamos abortar ya que parece ser un error grave
+        return false;
+    }
+
+    bool reserva_exisosa = buffer_read_uint8(paquete_recibido->buffer);
+
+    destruir_paquete(paquete_recibido);
+    return reserva_exisosa;
+}
+
+void _ingresar_primer_proceso_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
+    pthread_mutex_lock(&lock);
+    pcb_t * proceso_aceptado = NULL;
+    if (!queue_is_empty(cola)) {
+        proceso_aceptado = queue_peek(cola);
+    }
+
+    if (proceso_aceptado != NULL && solicitud_a_memoria(proceso_aceptado)) {
+        queue_pop(cola);
+        pthread_mutex_unlock(&lock);
+
+        pthread_mutex_lock(&(proceso_aceptado->lock_estado));
+        proceso_aceptado->estado = READY;
+        pthread_mutex_unlock(&(proceso_aceptado->lock_estado));
+        planificador_corto_plazo.manejar_proceso_listo(proceso_aceptado);
+
+        _ingresar_primer_proceso_si_es_posible_fifo(cola, lock, solicitud_a_memoria);
+    } else {
+        pthread_mutex_unlock(&lock);
+    }
+}
+
+void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
+    pthread_mutex_lock(&lock);
+    pcb_t * proceso_aceptado = NULL;
+    if (!list_is_empty(lista)) {
+        proceso_aceptado = list_get(lista, 0);
+    }
+
+    if (proceso_aceptado != NULL && solicitud_a_memoria(proceso_aceptado)) {
+        list_remove(lista, 0);
+        pthread_mutex_unlock(&lock);
+
+        pthread_mutex_lock(&(proceso_aceptado->lock_estado));
+        proceso_aceptado->estado = READY;
+        pthread_mutex_unlock(&(proceso_aceptado->lock_estado));
+        planificador_corto_plazo.manejar_proceso_listo(proceso_aceptado);
+
+        _ingresar_procesos_si_es_posible_pmcp(lista, lock, solicitud_a_memoria);
+    } else {
+        pthread_mutex_unlock(&lock);
+    }
 }
 
 /*
@@ -150,30 +265,8 @@ void _plan_lp_ie_fifo() {
     _crear_lista_global_de_procesos();
 }
 
-void _ingresar_primer_proceso_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * lock) {
-    // TODO: Probablemente reemplazar con la consulta a memoria
-    if (nivel_multiprogramacion_actual() < grado_multiprogramacion()) {
-        pthread_mutex_lock(&lock);
-        pcb_t * proceso_aceptado = NULL;
-        if (!queue_is_empty(cola)) {
-            proceso_aceptado = queue_pop(cola);
-        }
-        pthread_mutex_unlock(&lock);
-
-        if (proceso_aceptado != NULL) {
-            pthread_mutex_lock(&(proceso_aceptado->lock_estado));
-            proceso_aceptado->estado = READY;
-            pthread_mutex_unlock(&(proceso_aceptado->lock_estado));
-
-            // TODO: Comunicarse con la memoria para pedir que el proceso sea creado/reestablecido
-
-            _ingresar_primer_proceso_si_es_posible_fifo(cola, lock);
-        }
-    }
-}
-
 void _plan_lp_ingresar_otro_proceso_si_es_posible_fifo() {
-    _ingresar_primer_proceso_si_es_posible_fifo(procesos_nuevos, &lock_procesos_nuevos);
+    _ingresar_primer_proceso_si_es_posible_fifo(procesos_nuevos, &lock_procesos_nuevos, _comunicacion_con_memoria_para_creacion_proceso);
 }
 
 // Planificador Largo Plazo: Manejar Proceso Nuevo - FIFO
@@ -227,70 +320,8 @@ int inicializar_conexion_memoria() {
     return crear_conexion(ip_memoria, puerto_memoria);
 }
 
-bool _reservar_memoria_para_proceso(pcb_t * pcb) {
-    int socket_memoria = inicializar_conexion_memoria();
-
-    t_buffer * buffer = buffer_create(sizeof(pcb->pid) + sizeof(pcb->espacio_memoria));
-    buffer_add_uint32(buffer, pcb->pid);
-    buffer_add_uint32(buffer, pcb->espacio_memoria);
-
-    t_paquete * paquete = crear_paquete(SOLICITUD_RESERVACION_MEMORIA, buffer);
-
-    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
-    destruir_paquete(paquete);
-
-    if (bytes_enviados <= 0) {
-        // TODO Ver si hay que abortar
-        log_error(logger, "Error al enviar el handshake al kernel");
-    }
-
-    t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
-
-    if (paquete_recibido->codigo_operacion != RESPUESTA_RESERVACION_MEMORIA) {
-        destruir_paquete(paquete_recibido);
-        // TODO Probablemente haya que matar solo al hilo. Revisar
-        log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para recibir la respuesta de la memoria");
-    }
-
-    uint32_t pid = buffer_read_uint32(paquete_recibido->buffer);
-    if (pcb->pid != pid) {
-        // TODO: Revisar qué hacer en caso de que no coincidan
-        log_error_and_abort(logger, "El PID del proceso no coincide con el recibido de la memoria");
-    }
-
-    bool reserva_exisosa = buffer_read_uint8(paquete_recibido->buffer);
-
-    destruir_paquete(paquete_recibido);
-    return reserva_exisosa;
-}
-
-void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock) {
-    pthread_mutex_lock(&lock);
-    pcb_t * proceso_aceptado = NULL;
-    if (!list_is_empty(lista)) {
-        proceso_aceptado = list_get(lista, 0);
-    }
-
-    if (proceso_aceptado != NULL) {
-        if (_reservar_memoria_para_proceso(proceso_aceptado)) {
-            pthread_mutex_lock(&(proceso_aceptado->lock_estado));
-            proceso_aceptado->estado = READY;
-            pthread_mutex_unlock(&(proceso_aceptado->lock_estado));
-
-            list_remove(lista, 0);
-            pthread_mutex_unlock(&lock);
-
-            _ingresar_procesos_si_es_posible_pmcp(lista, lock);
-        } else {
-            pthread_mutex_unlock(&lock);
-        }
-    } else {
-        pthread_mutex_unlock(&lock);
-    }
-}
-
 void _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp() {
-    _ingresar_procesos_si_es_posible_pmcp(procesos_nuevos, &lock_procesos_nuevos);
+    _ingresar_procesos_si_es_posible_pmcp(procesos_nuevos, &lock_procesos_nuevos, _comunicacion_con_memoria_para_creacion_proceso);
 }
 
 bool _proceso_es_mas_chico(void * proceso1, void * proceso2) {
@@ -383,7 +414,7 @@ void _plan_mp_ie_fifo() {
 }
 
 void _plan_mp_reanudar_procesos_si_es_posible_fifo() {
-    _ingresar_primer_proceso_si_es_posible_fifo(procesos_susp_listos, &lock_procesos_susp_listos);
+    _ingresar_primer_proceso_si_es_posible_fifo(procesos_susp_listos, &lock_procesos_susp_listos, _comunicacion_con_memoria_para_rehidratar_proceso);
 }
 
 // Planificador Mediano Plazo: Manejar Proceso Suspendido Bloqueado - FIFO
@@ -425,7 +456,7 @@ void _plan_mp_ie_pmcp() {
 }
 
 void _plan_mp_reanudar_procesos_si_es_posible_pmcp() {
-    _ingresar_procesos_si_es_posible_pmcp(procesos_susp_listos, &lock_procesos_susp_listos);
+    _ingresar_procesos_si_es_posible_pmcp(procesos_susp_listos, &lock_procesos_susp_listos, _comunicacion_con_memoria_para_rehidratar_proceso);
 }
 
 // Planificador Mediano Plazo: Manejar Proceso Suspendido Bloqueado - PMCP
