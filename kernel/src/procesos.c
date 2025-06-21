@@ -16,6 +16,17 @@ planificador_largo_plazo_t planificador_largo_plazo;
 planificador_mediano_plazo_t planificador_mediano_plazo;
 planificador_corto_plazo_t planificador_corto_plazo;
 
+void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
+    log_info(logger, "## (<PID>) Pasa del estado %s al estado %s", proceso->estado, estado_nuevo);
+    proceso->estado = estado_nuevo;
+}
+
+void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) {
+    pthread_mutex_lock(&(proceso->lock_estado));
+    cambiar_estado(proceso, estado_nuevo);
+    pthread_mutex_unlock(&(proceso->lock_estado));
+}
+
 void init_planificadores() {
     char * config_algoritmo_corto_plazo = "ALGORITMO_CORTO_PLAZO";
 
@@ -83,9 +94,7 @@ void ejecutar_procesos_si_es_posible() {
         pthread_mutex_unlock(&lock_procesos_listos);
         pthread_mutex_unlock(&lock_cpus);
 
-        pthread_mutex_lock(&(proceso->lock_estado));
-        proceso->estado = EXEC;
-        pthread_mutex_unlock(&(proceso->lock_estado));
+        cambiar_estado_con_lock(proceso, EXEC);
 
         ejecutar_proceso_en_cpu(proceso, cpu_a_utilizar);
     } else {
@@ -186,8 +195,8 @@ bool _comunicacion_con_memoria_para_rehidratar_proceso(pcb_t * proceso) {
     return reserva_exisosa;
 }
 
-void _ingresar_primer_proceso_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
-    pthread_mutex_lock(&lock);
+void _ingresar_procesos_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
+    pthread_mutex_lock(lock);
     pcb_t * proceso_aceptado = NULL;
     if (!queue_is_empty(cola)) {
         proceso_aceptado = queue_peek(cola);
@@ -195,21 +204,19 @@ void _ingresar_primer_proceso_si_es_posible_fifo(t_queue * cola, pthread_mutex_t
 
     if (proceso_aceptado != NULL && solicitud_a_memoria(proceso_aceptado)) {
         queue_pop(cola);
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(lock);
 
-        pthread_mutex_lock(&(proceso_aceptado->lock_estado));
-        proceso_aceptado->estado = READY;
-        pthread_mutex_unlock(&(proceso_aceptado->lock_estado));
+        cambiar_estado_con_lock(proceso_aceptado, READY);
         planificador_corto_plazo.manejar_proceso_listo(proceso_aceptado);
 
-        _ingresar_primer_proceso_si_es_posible_fifo(cola, lock, solicitud_a_memoria);
+        _ingresar_procesos_si_es_posible_fifo(cola, lock, solicitud_a_memoria);
     } else {
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(lock);
     }
 }
 
 void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
-    pthread_mutex_lock(&lock);
+    pthread_mutex_lock(lock);
     pcb_t * proceso_aceptado = NULL;
     if (!list_is_empty(lista)) {
         proceso_aceptado = list_get(lista, 0);
@@ -217,16 +224,14 @@ void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * loc
 
     if (proceso_aceptado != NULL && solicitud_a_memoria(proceso_aceptado)) {
         list_remove(lista, 0);
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(lock);
 
-        pthread_mutex_lock(&(proceso_aceptado->lock_estado));
-        proceso_aceptado->estado = READY;
-        pthread_mutex_unlock(&(proceso_aceptado->lock_estado));
+        cambiar_estado_con_lock(proceso_aceptado, READY);
         planificador_corto_plazo.manejar_proceso_listo(proceso_aceptado);
 
         _ingresar_procesos_si_es_posible_pmcp(lista, lock, solicitud_a_memoria);
     } else {
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(lock);
     }
 }
 
@@ -266,7 +271,7 @@ void _plan_lp_ie_fifo() {
 }
 
 void _plan_lp_ingresar_otro_proceso_si_es_posible_fifo() {
-    _ingresar_primer_proceso_si_es_posible_fifo(procesos_nuevos, &lock_procesos_nuevos, _comunicacion_con_memoria_para_creacion_proceso);
+    _ingresar_procesos_si_es_posible_fifo(procesos_nuevos, &lock_procesos_nuevos, _comunicacion_con_memoria_para_creacion_proceso);
 }
 
 // Planificador Largo Plazo: Manejar Proceso Nuevo - FIFO
@@ -376,7 +381,7 @@ void _suspender_despues_de_un_tiempo(void * _pcb) {
 
     pthread_mutex_lock(&(pcb->lock_estado));
     if (pcb->estado == BLOCKED) {
-        pcb->estado = SUSP_BLOCKED;
+        cambiar_estado(pcb, SUSP_BLOCKED);
         pthread_mutex_unlock(&(pcb->lock_estado));
         // TODO: Avisarle a memoria que tiene que pasar el proceso a SWAP
         (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
@@ -414,7 +419,7 @@ void _plan_mp_ie_fifo() {
 }
 
 void _plan_mp_reanudar_procesos_si_es_posible_fifo() {
-    _ingresar_primer_proceso_si_es_posible_fifo(procesos_susp_listos, &lock_procesos_susp_listos, _comunicacion_con_memoria_para_rehidratar_proceso);
+    _ingresar_procesos_si_es_posible_fifo(procesos_susp_listos, &lock_procesos_susp_listos, _comunicacion_con_memoria_para_rehidratar_proceso);
 }
 
 // Planificador Mediano Plazo: Manejar Proceso Suspendido Bloqueado - FIFO

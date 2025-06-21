@@ -73,5 +73,7 @@ extern planificador_corto_plazo_t planificador_corto_plazo_sjf;
 extern planificador_corto_plazo_t planificador_corto_plazo_srt;
 
 void init_planificadores();
+void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo);
+void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo);
 
 #endif

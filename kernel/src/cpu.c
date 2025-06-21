@@ -145,9 +145,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
         datos->proceso->estado = CPU_LIBRE;
         pthread_mutex_unlock(&(datos->cpu->lock_estado));
 
-        pthread_mutex_lock(&(datos->proceso->lock_estado));
-        datos->proceso->estado = READY;
-        pthread_mutex_unlock(&(datos->proceso->lock_estado));
+        cambiar_estado_con_lock(datos->proceso, READY);
         datos->proceso->pc = pc;
         planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
     }

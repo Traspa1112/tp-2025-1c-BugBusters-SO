@@ -16,9 +16,7 @@ void _liberar_instancia(instancia_io_t * instancia) {
 }
 
 void _enviar_proceso_a_exit(pcb_t * proceso) {
-    pthread_mutex_lock(&(proceso->lock_estado));
-    proceso->estado = EXIT;
-    pthread_mutex_unlock(&(proceso->lock_estado));
+    cambiar_estado_con_lock(proceso, EXIT);
     planificador_largo_plazo.manejar_proceso_finalizado(proceso);
 }
 
@@ -92,12 +90,12 @@ void * ejecutar_io(void * _instancia) {
 
     pthread_mutex_lock(&(proceso->lock_estado));
     if (proceso->estado == BLOCKED) {
-        proceso->estado = READY;
+        cambiar_estado(proceso, READY);
         pthread_mutex_unlock(&(proceso->lock_estado));
         planificador_corto_plazo.manejar_proceso_listo(proceso);
     } else {
         // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
-        proceso->estado = SUSP_READY;
+        cambiar_estado(proceso, SUSP_READY);
         pthread_mutex_unlock(&(proceso->lock_estado));
         (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(proceso);
     }
@@ -195,15 +193,12 @@ void * manejar_conexion_inicial_io(void * _socket) {
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     io_t * modulo = dictionary_get(modulos_io, nombre_io);
     if (modulo == NULL) {
-        pthread_mutex_lock(&(pcb->lock_estado));
-        pcb->estado = EXIT;
-        pthread_mutex_unlock(&(pcb->lock_estado));
+        cambiar_estado_con_lock(pcb, EXIT);
         planificador_largo_plazo.manejar_proceso_finalizado(pcb);
         return;
     }
-    pthread_mutex_lock(&(pcb->lock_estado));
-    pcb->estado = BLOCKED;
-    pthread_mutex_unlock(&(pcb->lock_estado));
+
+    cambiar_estado_con_lock(pcb, BLOCKED);
     planificador_mediano_plazo.manejar_proceso_bloqueado(pcb);
 
     proceso_en_espera_t * proceso_en_espera = malloc(sizeof(proceso_en_espera_t));
@@ -250,9 +245,7 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
                 while (proceso_pendiente = queue_pop(modulo->procesos_en_espera) != NULL) {
                     log_trace(logger, "[KERNEL-IO] Se envio el proceso [%d] a EXIT debido a desconexion de IO [%s]", proceso_pendiente->proceso->pid, modulo->nombre);
                     // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
-                    pthread_mutex_lock(&(proceso_pendiente->proceso->lock_estado));
-                    proceso_pendiente->proceso->estado = EXIT;
-                    pthread_mutex_unlock(&(proceso_pendiente->proceso->lock_estado));
+                    cambiar_estado_con_lock(proceso_pendiente->proceso, EXIT);
                     planificador_largo_plazo.manejar_proceso_finalizado(proceso_pendiente->proceso);
 
                     free(proceso_pendiente);
