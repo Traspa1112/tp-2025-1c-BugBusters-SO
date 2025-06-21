@@ -18,14 +18,19 @@ void * manejar_kernel(void * client_socket_fd_ptr) {
             break;
         }
         case SUSPENSION_PROCESO: {
-            // TODO Ver las comunicaciones de swap y los codigos
+            suspender_proceso(paquete, client_socket_fd);
+            break;
+        }
+        case DESSUSPENSION_PROCESO: {
+            dessuspender_proceso(paquete, client_socket_fd);
+            break;
         }
         case MEMORY_DUMP: {
             memory_dump_proceso(paquete, client_socket_fd);
             break;
         }
         default: {
-            log_warning(logger, "Codigo de operacion desconocido %d", paquete->codigo_operacion);
+            log_error_and_abort(logger, "Codigo de operacion desconocido %d", paquete->codigo_operacion);
         }
         }
 

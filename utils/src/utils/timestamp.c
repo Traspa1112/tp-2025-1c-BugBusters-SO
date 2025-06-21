@@ -1,5 +1,6 @@
-#include <timestamp.h>
+#include <utils/timestamp.h>
 
+// Devuelve el tienpo en formato "YYYY-MM-DDTHH:MM:SS"
 char * obtener_timestamp() {
     time_t t = time(NULL);               // Obtener el tiempo actual
     struct tm * tm_info = localtime(&t); // Convertir a hora local

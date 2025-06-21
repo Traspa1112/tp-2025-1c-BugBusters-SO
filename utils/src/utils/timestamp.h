@@ -3,4 +3,6 @@
 #include <stdlib.h>
 #include <time.h>
 
+char * obtener_timestamp();
+
 #endif

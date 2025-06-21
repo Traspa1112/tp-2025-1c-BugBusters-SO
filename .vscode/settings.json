@@ -2,7 +2,11 @@
     "files.associations": {
         "queue.h": "c",
         "pcb.h": "c",
-        "conversor.h": "c"
+        "conversor.h": "c",
+        "timestamp.h": "c",
+        "conexiones.h": "c",
+        "int.h": "c",
+        "bitarray.h": "c"
     },
     "C_Cpp.vcFormat.newLine.closeBraceSameLine.emptyType": true,
     "C_Cpp.vcFormat.newLine.beforeOpenBrace.type": "sameLine",

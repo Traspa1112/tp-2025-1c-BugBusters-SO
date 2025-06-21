@@ -2,12 +2,13 @@
 
 #define MEMORIA_MAIN_H_
 
+#include <commons/bitarray.h>
 #include <commons/collections/dictionary.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <utils/archivos.h>
-#include <utils/conversor.h>
 #include <utils/init.h>
+#include <utils/int.h>
 #include <utils/timestamp.h>
 
 typedef struct {
@@ -60,11 +61,11 @@ int asignar_frame();
 void liberar_frame(int i);
 void inicializar_metricas(t_metricas * metricas);
 char ** leer_instrucciones(char * path, int * cantidad_instrucciones);
-int crear_proceso(int pid, char * codigo, int tamanio);
+uint8_t crear_proceso(int pid, char * codigo, int tamanio);
 void liberar_proceso(int pid);
 char * int_a_cadena(int numero);
 char * obtener_timestamp();
-int recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual, int cantidad_paginas, int nivel_tabla);
+void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual, int nivel_tabla);
 void hacer_memory_dump_proceso(int pid_original);
 
 #endif

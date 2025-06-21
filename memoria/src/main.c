@@ -1,15 +1,16 @@
 #include <conexiones.h>
-#include <utils/comunicaciones.h>
 #include <memoria.h>
+#include <utils/comunicaciones.h>
 
-int main(int argc, char* argv[]) {
+int main(int argc, char * argv[]) {
     inicializar();
     inicializar_configuracion();
     inicializar_memoria();
 
     int server_socket_fd = iniciar_servidor();
 
-    while(true){}
+    while (true) {
+    }
 
     finalizar_servidor(server_socket_fd);
 
