@@ -23,6 +23,7 @@ uint32_t buffer_read_uint32(t_buffer * buffer);
 void buffer_add_uint8(t_buffer * buffer, uint8_t data);
 uint8_t buffer_read_uint8(t_buffer * buffer);
 
+int buffer_calculate_string_size_on_buffer(char * string);
 void buffer_add_string(t_buffer * buffer, char * string);
 char * buffer_read_string(t_buffer * buffer, uint32_t * length);
 

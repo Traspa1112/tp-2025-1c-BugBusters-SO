@@ -1,5 +1,7 @@
 #include <cpu.h>
 
+#define LINEA_MAXIMA 256
+
 void* manejar_cpu(void* client_socket_fd_ptr){
     int client_socket_fd = (int)(intptr_t)client_socket_fd_ptr;
     free(client_socket_fd_ptr);
@@ -30,6 +32,8 @@ void* manejar_cpu(void* client_socket_fd_ptr){
 
 void obtener_instruccion(t_paquete* paquete, int client_socket_fd){
     uint32_t pid = buffer_read_uint32(paquete->buffer);
+    uint32_t pc = buffer_read_uint32(paquete->buffer);
+
     destruir_paquete(paquete);
 
     char path[256];
@@ -46,13 +50,18 @@ void obtener_instruccion(t_paquete* paquete, int client_socket_fd){
 
     t_buffer* buffer = buffer_create((uint32_t)buffer_size);
 
-    char linea[256];
+    char linea[LINEA_MAXIMA];
+    int linea_actual = 0;
 
     while(fgets(linea, sizeof(linea), archivo)){
+        linea_actual++;
         linea[strcspn(linea, "\n")] = '\0';
 
-        log_info(logger, "## PID: %d - Obtener instrucción: <PC> - Instrucción: %s", pid, linea);
-        buffer_add_string(buffer, linea);
+        if(linea_actual == pc){
+            buffer_add_string(buffer, linea);
+            log_info(logger, "## PID: %d - Obtener instrucción: %d - Instrucción: %s", pid, pc, linea);
+            break;
+        }
     }
 
     txt_close_file(archivo);
@@ -69,8 +78,10 @@ void obtener_instruccion(t_paquete* paquete, int client_socket_fd){
 
 void escritura_lectura_usuario(t_paquete* paquete, int client_socket_fd){
     uint32_t pid = buffer_read_uint32(paquete->buffer);
+    enum codigo_operacion codigo_operacion = paquete->codigo_operacion;
+    destruir_paquete(paquete);
 
-    enviar_paquete_confirmacion(client_socket_fd);
+    enviar_paquete_confirmacion(client_socket_fd, codigo_operacion);
 
     // TODO: Lectura escritura de espacio del usuario
 

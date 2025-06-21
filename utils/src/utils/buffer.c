@@ -53,6 +53,12 @@ uint8_t buffer_read_uint8(t_buffer * buffer) {
     return data;
 }
 
+int buffer_calculate_string_size_on_buffer(char * string) {
+    uint32_t length = strlen(string) + 1;
+    length += sizeof(uint32_t);
+    return length;
+}
+
 void buffer_add_string(t_buffer * buffer, char * string) {
     uint32_t length = strlen(string) + 1;
     buffer_add_uint32(buffer, length);

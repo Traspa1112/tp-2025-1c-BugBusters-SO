@@ -13,7 +13,7 @@
 
 void * memoria_principal;
 
-pthread_mutex_t mtx_tabla_frames;
+pthread_mutex_t mtx_bitmap_frames;
 t_bitarray * bitmap_frames; // Tiene el estado de los frames: 0 esta libre, 1 esta en uso
 
 int frames_totales;
@@ -103,7 +103,7 @@ void inicializar_memoria() {
     bitmap_frames = bitarray_create_with_mode(bitarray, tamanio_bitarray, LSB_FIRST);
 
     pthread_mutex_init(&mtx_asignacion_frames, NULL);
-    pthread_mutex_init(&mtx_tabla_frames, NULL);
+    pthread_mutex_init(&mtx_bitmap_frames, NULL);
     pthread_mutex_init(&mtx_diccionario_procesos, NULL);
 }
 
@@ -210,7 +210,7 @@ uint8_t crear_proceso(int pid_original, char * codigo, int tamanio) {
     // Guardo la cantidad de paginas
     proceso->cantidad_paginas = cantidad_paginas;
 
-    // Creo la estructura para guardar las metricas y las inicializo todas en 0
+    // Creo la estructura para guardar las metricas y las inicializo todas
     proceso->metricas = (t_metricas *)malloc(sizeof(t_metricas));
     if (proceso->metricas == NULL) {
         log_error_and_abort(logger, "No hay memoria suficiente para crear la estructura de metricas del proceso %d", pid_original);
@@ -267,6 +267,7 @@ char ** leer_instrucciones(char * path, int * cantidad_instrucciones) {
     // Creo las estructuras para guardar las instrucciones
     char ** instrucciones = (char **)calloc(lineas, sizeof(char *));
     if (instrucciones == NULL) {
+        fclose(file);
         log_error_and_abort(logger, "No hay memoria suficiente para las instrucciones del proceso");
         return NULL;
     }
@@ -294,7 +295,7 @@ void inicializar_metricas(t_metricas * metricas) {
     metricas->accesos_tablas = 0;
     metricas->instrucciones_solicitadas = 0;
     metricas->bajadas_swap = 0;
-    metricas->subidas_memoria = 0;
+    metricas->subidas_memoria = 1; // Como cuando se crea un prroceso se sube a memoria, se inicializa en 1 la metrica
     metricas->lecturas_memoria = 0;
     metricas->escrituras_memoria = 0;
 }
@@ -421,7 +422,7 @@ int calcular_frame_con_puntero(void * puntero) {
 
 int asignar_frame() {
     int i = 0;
-    pthread_mutex_lock(&mtx_tabla_frames);
+    pthread_mutex_lock(&mtx_bitmap_frames);
 
     // Busco un frame libre
     while (bitarray_test_bit(bitmap_frames, i) && i < frames_totales) {
@@ -430,19 +431,19 @@ int asignar_frame() {
 
     // Si no lo encuentro, aborto
     if (i == frames_totales) {
-        pthread_mutex_unlock(&mtx_tabla_frames);
+        pthread_mutex_unlock(&mtx_bitmap_frames);
         log_error_and_abort(logger, "No se pudo asignar la pagina a un frame");
         return -1;
     }
 
     // Si lo encuentro cambio el bit en el bitmap
     bitarray_set_bit(bitmap_frames, i);
-    pthread_mutex_unlock(&mtx_tabla_frames);
+    pthread_mutex_unlock(&mtx_bitmap_frames);
     return i;
 }
 
 void liberar_frame(int i) {
-    pthread_mutex_lock(&mtx_tabla_frames);
+    pthread_mutex_lock(&mtx_bitmap_frames);
     bitarray_clean_bit(bitmap_frames, i);
-    pthread_mutex_unlock(&mtx_tabla_frames);
+    pthread_mutex_unlock(&mtx_bitmap_frames);
 }
