@@ -42,6 +42,16 @@ void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void
     pthread_join(&hilo, NULL);
 }
 
+void esperar_enter_para_continuar() {
+    printf("Presioná Enter para iniciar el planificador de largo plazo: ");
+    fflush(stdout);
+
+    int c;
+    do
+        c = getchar();
+    while ((c != EOF) && (c != '\n'));
+}
+
 int main(int argc, char * argv[]) {
     inicializar();
     init_planificadores();
@@ -51,6 +61,13 @@ int main(int argc, char * argv[]) {
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_DISPATCH", manejar_conexion_inicial_cpu_dispatch);
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_INTERRUPT", manejar_conexion_inicial_cpu_interrupt);
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_IO", manejar_conexion_inicial_io);
+
+    char * ruta_archivo = argv[1];
+    uint32_t tamanio_proceso = argv[2];
+
+    esperar_enter_para_continuar();
+    pcb_t * proceso_inicial = crear_proceso_nuevo(ruta_archivo, tamanio_proceso);
+    planificador_largo_plazo.manejar_proceso_nuevo(proceso_inicial);
 
     while (1) {
         // TODO: Utilizar un semaforo de procesos pendientes para saber cuando finalizar la ejecución

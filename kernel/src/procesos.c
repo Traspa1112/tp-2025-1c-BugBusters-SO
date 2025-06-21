@@ -16,8 +16,10 @@ planificador_largo_plazo_t planificador_largo_plazo;
 planificador_mediano_plazo_t planificador_mediano_plazo;
 planificador_corto_plazo_t planificador_corto_plazo;
 
+atomic_int pid = 0;
+
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
-    log_info(logger, "## (<PID>) Pasa del estado %s al estado %s", proceso->estado, estado_nuevo);
+    log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, proceso->estado, estado_nuevo);
     proceso->estado = estado_nuevo;
 }
 
@@ -25,6 +27,35 @@ void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) 
     pthread_mutex_lock(&(proceso->lock_estado));
     cambiar_estado(proceso, estado_nuevo);
     pthread_mutex_unlock(&(proceso->lock_estado));
+}
+
+pcb_t * crear_proceso_nuevo(char * ruta_al_codigo_fuente, uint32_t tamanio_proceso) {
+    pcb_t * proceso_nuevo = malloc(sizeof(pcb_t));
+
+    if (proceso_nuevo == NULL) {
+        log_error_and_abort(logger, "[KERNEL] No se pudo crear el proceso nuevo por falta de memoria");
+    }
+
+    proceso_nuevo->pid = ++pid;
+    if (pthread_mutex_init(&(proceso_nuevo->lock_estado), NULL) == -1) {
+        // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
+        log_error_and_abort(logger, "[KERNEL] Se producido un error al inicializar el mutex_lock para el proceso nuevo. Error: %s", strerror(errno));
+    }
+
+    proceso_nuevo->ruta_al_codigo_fuente = string_duplicate(ruta_al_codigo_fuente);
+    proceso_nuevo->estado = NEW;
+    proceso_nuevo->espacio_memoria = tamanio_proceso;
+    proceso_nuevo->tiempo_real_ejecutado_anterior = -1;
+    clock_gettime(CLOCK_REALTIME, &(proceso_nuevo->timestamp_inicio_rafaga_actual));
+    proceso_nuevo->estimacion_actual = -1;
+    // TODO: Revisar si el PC empieza en 0 o 1
+    proceso_nuevo->pc = 1;
+    proceso_nuevo->me = {0, 0, 0, 0, 0, 0, 0};
+    proceso_nuevo->mt = {0, 0, 0, 0, 0, 0, 0};
+
+    // TODO: Solicitar a memoria que reserve espacio
+
+    return proceso_nuevo;
 }
 
 void init_planificadores() {
