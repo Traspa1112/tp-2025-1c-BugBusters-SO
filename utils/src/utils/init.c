@@ -1,4 +1,5 @@
 #include <utils/init.h>
+#include <utils/config.h>
 
 #define NOMBRE_ARCHIVO_CONFIG "config.cfg"
 

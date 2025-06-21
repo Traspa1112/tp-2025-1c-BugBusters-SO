@@ -1,8 +1,11 @@
 #include <utils/comunicaciones.h>
+#include <errno.h>
 
 int crear_conexion(char * ip, char * puerto) {
     struct addrinfo hints;
     struct addrinfo * server_info;
+
+    log_trace(logger, "Conectando a Ip=%s Puerto=%s", ip, puerto);
 
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
