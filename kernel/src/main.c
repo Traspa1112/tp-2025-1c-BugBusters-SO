@@ -32,11 +32,11 @@ int main(int argc, char * argv[]) {
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_INTERRUPT", manejar_conexion_inicial_cpu_interrupt);
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_IO", manejar_conexion_inicial_io);
 
-    char * ruta_archivo_proceso_inicial = argv[1];
+    char * nombre_archivo_proceso_inicial = argv[1];
     uint32_t tamanio_proceso_inicial = atoi(argv[2]);
 
     esperar_enter_para_continuar();
-    pcb_t * proceso_inicial = crear_proceso_nuevo(ruta_archivo_proceso_inicial, tamanio_proceso_inicial);
+    pcb_t * proceso_inicial = crear_proceso_nuevo(nombre_archivo_proceso_inicial, tamanio_proceso_inicial);
 
     // Utilizamos un semáforo para finalizar la ejecución del sistema cuando ya no existan procesos pendientes de ejecución
     sem_wait(&procesos_pendientes);

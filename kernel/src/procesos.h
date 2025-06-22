@@ -24,7 +24,7 @@ enum estado_proceso {
 typedef struct pcb {
     uint32_t pid;
     pthread_mutex_t lock_estado;
-    char * ruta_al_codigo_fuente;
+    char * nombre_archivo_codigo_fuente;
     enum estado_proceso estado;
     uint32_t espacio_memoria;
     double tiempo_real_ejecutado_anterior; // TODO: Inicializar en -1 para el correcto cálculo de estimaciones
@@ -80,6 +80,6 @@ extern sem_t procesos_pendientes;
 void init_planificadores();
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo);
 void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo);
-pcb_t * crear_proceso_nuevo(char * ruta_al_codigo_fuente, uint32_t tamanio_proceso);
+pcb_t * crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso);
 
 #endif
