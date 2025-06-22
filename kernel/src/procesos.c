@@ -30,7 +30,7 @@ void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) 
     pthread_mutex_unlock(&(proceso->lock_estado));
 }
 
-pcb_t * crear_proceso_nuevo(char * ruta_al_codigo_fuente, uint32_t tamanio_proceso) {
+pcb_t * crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso) {
     pcb_t * proceso_nuevo = malloc(sizeof(pcb_t));
 
     if (proceso_nuevo == NULL) {
@@ -43,7 +43,7 @@ pcb_t * crear_proceso_nuevo(char * ruta_al_codigo_fuente, uint32_t tamanio_proce
         log_error_and_abort(logger, "[KERNEL] Se producido un error al inicializar el mutex_lock para el proceso nuevo. Error: %s", strerror(errno));
     }
 
-    proceso_nuevo->ruta_al_codigo_fuente = string_duplicate(ruta_al_codigo_fuente);
+    proceso_nuevo->nombre_archivo_codigo_fuente = string_duplicate(nombre_archivo_codigo_fuente);
     proceso_nuevo->estado = NEW;
     proceso_nuevo->espacio_memoria = tamanio_proceso;
     proceso_nuevo->tiempo_real_ejecutado_anterior = -1;
@@ -154,10 +154,10 @@ void ejecutar_procesos_si_es_posible() {
 bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
     int socket_memoria = inicializar_conexion_memoria();
 
-    t_buffer * buffer = buffer_create(sizeof(proceso->pid) + sizeof(proceso->espacio_memoria) + buffer_calculate_string_size_on_buffer(proceso->ruta_al_codigo_fuente));
+    t_buffer * buffer = buffer_create(sizeof(proceso->pid) + sizeof(proceso->espacio_memoria) + buffer_calculate_string_size_on_buffer(proceso->nombre_archivo_codigo_fuente));
     buffer_add_uint32(buffer, proceso->pid);
     buffer_add_uint32(buffer, proceso->espacio_memoria);
-    buffer_add_string(buffer, proceso->ruta_al_codigo_fuente);
+    buffer_add_string(buffer, proceso->nombre_archivo_codigo_fuente);
 
     t_paquete * paquete = crear_paquete(SOLICITUD_CREACION_PROCESO_EN_MEMORIA, buffer);
 
@@ -308,7 +308,7 @@ void _destruir_estructuras_proceso(pcb_t * proceso) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se producido un error al intentar eliminar el lock del estado del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
     }
-    free(proceso->ruta_al_codigo_fuente);
+    free(proceso->nombre_archivo_codigo_fuente);
     free(proceso);
 }
 
