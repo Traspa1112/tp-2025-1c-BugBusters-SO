@@ -6,41 +6,10 @@
 #include <stdlib.h>
 #include <utils/init.h>
 
-typedef struct {
-    int socket_escucha;
-    void * (*manejador_conexion_inicial)(void *);
-} argumentos_escuchar_nuevas_conexiones;
-
 void validar_argumentos(int argc, char * argv[]) {
     if (argc < 3) {
         log_error_and_abort(logger, "Kernel inicializado con cantiad inválida de argumentos. Se esperaban al menos el archivo del proceso inicial y el espacio ocupado en memoria");
     }
-}
-
-void * escuchar_nuevas_conexiones(void * _argumentos) {
-    argumentos_escuchar_nuevas_conexiones * argumentos = (argumentos_escuchar_nuevas_conexiones *)_argumentos;
-    while (true) {
-        int socket_cliente = accept(argumentos->socket_escucha, NULL, NULL);
-        if (socket_cliente != -1) {
-            log_debug(logger, "Nueva conexion aceptada");
-            pthread_t hilo_conexion_inicial;
-            pthread_create(&hilo_conexion_inicial, NULL, argumentos->manejador_conexion_inicial, &socket_cliente);
-            log_trace(logger, "Joineando al segundo hilo");
-            pthread_join(hilo_conexion_inicial, NULL);
-        } else {
-            // TODO: Implementar funcion para reabrir el puerto de escucha en caso de que se haya cerrado. De esta forma obtendríamos más resiliencia ya que no sería necesario matar todo el proceso en caso de que se produzca un error en el socket
-            log_error_and_abort(logger, "Se cerró el socket escucha");
-        }
-    }
-}
-
-void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void * (*manejador_conexion_inicial)(void *)) {
-    int socket_escucha = crear_servidor_escucha_con_config(config_asociada_al_puerto, true);
-    argumentos_escuchar_nuevas_conexiones argumentos = {.socket_escucha = socket_escucha, .manejador_conexion_inicial = manejador_conexion_inicial};
-    pthread_t hilo;
-    pthread_create(&hilo, NULL, escuchar_nuevas_conexiones, &argumentos);
-    log_trace(logger, "Joineando al primer hilo");
-    pthread_detach(hilo);
 }
 
 void esperar_enter_para_continuar() {
