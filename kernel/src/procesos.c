@@ -17,6 +17,7 @@ planificador_mediano_plazo_t planificador_mediano_plazo;
 planificador_corto_plazo_t planificador_corto_plazo;
 
 atomic_int pid = 0;
+sem_t procesos_pendientes;
 
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, proceso->estado, estado_nuevo);
@@ -29,20 +30,20 @@ void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) 
     pthread_mutex_unlock(&(proceso->lock_estado));
 }
 
-pcb_t * crear_proceso_nuevo(char * ruta_al_codigo_fuente, uint32_t tamanio_proceso) {
+pcb_t * crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso) {
     pcb_t * proceso_nuevo = malloc(sizeof(pcb_t));
 
     if (proceso_nuevo == NULL) {
         log_error_and_abort(logger, "[KERNEL] No se pudo crear el proceso nuevo por falta de memoria");
     }
 
-    proceso_nuevo->pid = ++pid;
+    proceso_nuevo->pid = pid++;
     if (pthread_mutex_init(&(proceso_nuevo->lock_estado), NULL) == -1) {
         // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
         log_error_and_abort(logger, "[KERNEL] Se producido un error al inicializar el mutex_lock para el proceso nuevo. Error: %s", strerror(errno));
     }
 
-    proceso_nuevo->ruta_al_codigo_fuente = string_duplicate(ruta_al_codigo_fuente);
+    proceso_nuevo->nombre_archivo_codigo_fuente = string_duplicate(nombre_archivo_codigo_fuente);
     proceso_nuevo->estado = NEW;
     proceso_nuevo->espacio_memoria = tamanio_proceso;
     proceso_nuevo->tiempo_real_ejecutado_anterior = -1;
@@ -57,6 +58,14 @@ pcb_t * crear_proceso_nuevo(char * ruta_al_codigo_fuente, uint32_t tamanio_proce
     planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
 
     return proceso_nuevo;
+}
+
+void _crear_lista_global_de_procesos() {
+    procesos = list_create();
+    if (pthread_mutex_init(&lock_lista_procesos, NULL) == -1) {
+        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos. Error: %s", strerror(errno));
+    }
+    log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
 }
 
 void init_planificadores() {
@@ -94,9 +103,16 @@ void init_planificadores() {
 
     free(algoritmo_corto_plazo);
     free(algoritmo_largo_mediano_plazo);
+
+    _crear_lista_global_de_procesos();
     planificador_largo_plazo.inicializar_estructuras();
     planificador_mediano_plazo.inicializar_estructuras();
     planificador_corto_plazo.inicializar_estructuras();
+
+    if (sem_init(&(procesos_pendientes), 0, 1) == -1) {
+        // El no poder inicializar un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
+        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se producido un error al inicializar el semaforo de procesos_pendientes que gestiona la finalizacion del sistema. Error: %s", strerror(errno));
+    }
 }
 
 void ingresar_procesos_si_es_posible() {
@@ -138,10 +154,10 @@ void ejecutar_procesos_si_es_posible() {
 bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
     int socket_memoria = inicializar_conexion_memoria();
 
-    t_buffer * buffer = buffer_create(sizeof(proceso->pid) + sizeof(proceso->espacio_memoria) + buffer_calculate_string_size_on_buffer(proceso->ruta_al_codigo_fuente));
+    t_buffer * buffer = buffer_create(sizeof(proceso->pid) + sizeof(proceso->espacio_memoria) + buffer_calculate_string_size_on_buffer(proceso->nombre_archivo_codigo_fuente));
     buffer_add_uint32(buffer, proceso->pid);
     buffer_add_uint32(buffer, proceso->espacio_memoria);
-    buffer_add_string(buffer, proceso->ruta_al_codigo_fuente);
+    buffer_add_string(buffer, proceso->nombre_archivo_codigo_fuente);
 
     t_paquete * paquete = crear_paquete(SOLICITUD_CREACION_PROCESO_EN_MEMORIA, buffer);
 
@@ -276,14 +292,40 @@ void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * loc
 ╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝  ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
 */
 
-void _crear_lista_global_de_procesos() {
-    procesos = list_create();
-    if (pthread_mutex_init(&lock_lista_procesos, NULL) == -1) {
-        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos. Error: %s", strerror(errno));
+void _registrar_proceso_globalmente(pcb_t * proceso) {
+    pthread_mutex_lock(&lock_lista_procesos);
+    list_add(procesos, proceso);
+    pthread_mutex_unlock(&lock_lista_procesos);
+
+    if (sem_post(&procesos_pendientes) == -1) {
+        // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
+        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se producido un error al registrar el nuevo proceso [%d] como pendiente en el semaforo.  Error: %s", proceso->pid, strerror(errno));
     }
-    log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
 }
 
+void _destruir_estructuras_proceso(pcb_t * proceso) {
+    if (pthread_mutex_destroy(&(proceso->lock_estado)) < 0) {
+        // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
+        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se producido un error al intentar eliminar el lock del estado del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
+    }
+    free(proceso->nombre_archivo_codigo_fuente);
+    free(proceso);
+}
+
+void _manejar_finalizacion_proceso(pcb_t * proceso) {
+    // TODO: Implementar comunicacion con memoria para destruir las estructuras
+    // TODO: Implementar logueo de métricas
+
+    if (sem_post(&procesos_pendientes) == -1) {
+        // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
+        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se producido un error al registrar la finalizacion del proceso [%d] en el semaforo global de procesos pendientes. Error: %s", proceso->pid, strerror(errno));
+    }
+    if (list_remove_element(procesos, proceso)) {
+        _destruir_estructuras_proceso(proceso);
+    } else {
+        log_warning(logger, "[KERNEL-PROCESOS] No se ha encontrado el proceso [PID: %d] que debia ser eliminado en la lista global de procesos", proceso->pid);
+    }
+}
 /*
  _____ ___ _____ ___
 |  ___|_ _|  ___/ _ \
@@ -298,8 +340,6 @@ void _plan_lp_ie_fifo() {
         log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la cola de procesos nuevos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una cola");
-
-    _crear_lista_global_de_procesos();
 }
 
 void _plan_lp_ingresar_otro_proceso_si_es_posible_fifo() {
@@ -312,17 +352,15 @@ void _plan_lp_mpn_fifo(pcb_t * proceso) {
     queue_push(procesos_nuevos, proceso);
     pthread_mutex_unlock(&lock_procesos_nuevos);
 
-    pthread_mutex_lock(&lock_lista_procesos);
-    list_add(procesos, proceso);
-    pthread_mutex_unlock(&lock_lista_procesos);
+    _registrar_proceso_globalmente(proceso);
 
     _plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
 }
 
 // Planificador Largo Plazo: Manejar Proceso Finalizado - FIFO
 void _plan_lp_mpf_fifo(pcb_t * proceso) {
+    _manejar_finalizacion_proceso(proceso);
     _plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
-    // TODO: Ver que hacer con el PCB una vez finalizado
 }
 
 planificador_largo_plazo_t planificador_largo_plazo_fifo = {
@@ -346,8 +384,6 @@ void _plan_lp_ie_pmcp() {
         log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de procesos nuevos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una lista");
-
-    _crear_lista_global_de_procesos();
 }
 
 int inicializar_conexion_memoria() {
@@ -382,17 +418,15 @@ void _plan_lp_mpn_pmcp(pcb_t * proceso) {
     list_add_sorted(procesos_nuevos, proceso, _proceso_es_mas_chico);
     pthread_mutex_unlock(&lock_procesos_nuevos);
 
-    pthread_mutex_lock(&lock_lista_procesos);
-    list_add(procesos, proceso);
-    pthread_mutex_unlock(&lock_lista_procesos);
+    _registrar_proceso_globalmente(proceso);
 
     _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp();
 }
 
 // Planificador Largo Plazo: Manejar Proceso Finalizado - PMCP
 void _plan_lp_mpf_pmcp(pcb_t * proceso) {
+    _manejar_finalizacion_proceso(proceso);
     _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp();
-    // TODO: Ver que hacer con el PCB una vez finalizado
 }
 
 planificador_largo_plazo_t planificador_largo_plazo_pmcp = {
