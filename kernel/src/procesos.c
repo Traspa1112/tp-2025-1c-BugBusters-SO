@@ -30,7 +30,7 @@ void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) 
     pthread_mutex_unlock(&(proceso->lock_estado));
 }
 
-pcb_t * crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso) {
+void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso) {
     pcb_t * proceso_nuevo = malloc(sizeof(pcb_t));
 
     if (proceso_nuevo == NULL) {
@@ -58,8 +58,6 @@ pcb_t * crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamani
     log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
 
     planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
-
-    return proceso_nuevo;
 }
 
 void _crear_lista_global_de_procesos() {

@@ -37,7 +37,7 @@ int main(int argc, char * argv[]) {
 
     esperar_enter_para_continuar();
     log_trace(logger, "[MAIN] Se recibió el archivo inicial [%s] con tamaño [%d] para ejecutar", nombre_archivo_proceso_inicial, tamanio_proceso_inicial);
-    pcb_t * proceso_inicial = crear_proceso_nuevo(nombre_archivo_proceso_inicial, tamanio_proceso_inicial);
+    crear_proceso_nuevo(nombre_archivo_proceso_inicial, tamanio_proceso_inicial);
 
     // Utilizamos un semáforo para finalizar la ejecución del sistema cuando ya no existan procesos pendientes de ejecución
     sem_wait(&procesos_pendientes);
