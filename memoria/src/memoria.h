@@ -61,14 +61,16 @@ int asignar_frame();
 void liberar_frame(int i);
 void inicializar_metricas(t_metricas * metricas);
 char ** leer_instrucciones(char * path, int * cantidad_instrucciones);
-uint8_t crear_proceso(int pid, char * codigo, int tamanio);
+uint8_t crear_proceso(uint32_t pid, char * codigo, int tamanio);
 void liberar_proceso(uint32_t pid);
 char * int_a_cadena(int numero);
 char * obtener_timestamp();
 void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual, int nivel_tabla);
-void hacer_memory_dump_proceso(int pid_original);
+void hacer_memory_dump_proceso(uint32_t pid_original);
 char * recuperar_instruccion(uint32_t pid_original, uint32_t pc);
 uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]);
 void escritura_memoria_usuario(uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
+char * lectura_memoria_usuario(uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
+void espero_retardo();
 
 #endif
