@@ -5,7 +5,6 @@ int iniciar_servidor() {
 
     pthread_t hilo;
 
-    // TODO Chequear que esto conecte con ambos el kernel y el cpu
     if (pthread_create(&hilo, NULL, aceptar_nuevas_conexiones, &server_socket_fd) != 0) {
         log_error_and_abort(logger, "Error al inicializacion de escucha de nuevas conexiones");
         return 1;
@@ -35,14 +34,14 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
         int client_socket_fd = accept(server_socket_fd, (struct sockaddr *)&client_addr, &client_addr_len);
 
         if (client_socket_fd == -1) {
-            log_error_and_abort(logger, "Error al inicializar el socket de cliente");
+            log_error(logger, "Error al inicializar el socket de cliente");
             continue;
         }
 
         t_paquete * paquete = recibir_paquete(client_socket_fd);
 
         switch (paquete->codigo_operacion) {
-        case CONEXION_KERNEL: {
+        case CONEXION_KERNEL_MEMORIA: {
             log_info(logger, "## Kernel Conectado - FD del socket: %d", client_socket_fd);
 
             pthread_t thread_id;
