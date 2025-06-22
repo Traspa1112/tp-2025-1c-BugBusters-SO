@@ -151,6 +151,24 @@ void ejecutar_procesos_si_es_posible() {
     }
 }
 
+int inicializar_conexion_memoria() {
+    char * ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
+    char * puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
+
+    int socket = crear_conexion(ip_memoria, puerto_memoria);
+    t_buffer * buffer = buffer_create(0);
+
+    t_paquete * paquete = crear_paquete(CONEXION_KERNEL_MEMORIA, buffer);
+    ssize_t bytes_enviados = enviar_paquete(socket, paquete, 0);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        // TODO Ver si hay que abortar
+        log_error(logger, "Error al enviar el handshake a la memoria");
+    }
+    return socket;
+}
+
 bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
     int socket_memoria = inicializar_conexion_memoria();
 
@@ -318,7 +336,8 @@ void _manejar_finalizacion_proceso(pcb_t * proceso) {
     log_info(logger, "## (%u) - Finaliza el proceso", proceso->pid);
     log_info(
         logger,
-        "## (%u) - Métricas de estado: NEW (%d) (%.5f), READY (%d) (%.5f), SUSP_READY (%d) (%.5f), BLOCKED (%d) (%.5f), SUSP_BLOCKED (%d) (%.5f), EXEC (%d) (%.5f), EXIT (%d) (%.5f)",
+        "## (%u) - Métricas de estado: NEW (%u) (%.5f), READY (%u) (%.5f), SUSP_READY (%u) (%.5f), BLOCKED (%u) (%.5f), SUSP_BLOCKED (%u) (%.5f), EXEC (%u) (%.5f), EXIT (%u) (%.5f)",
+        proceso->pid,
         proceso->me[0],
         proceso->mt[0],
         proceso->me[1],
@@ -404,24 +423,6 @@ void _plan_lp_ie_pmcp() {
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una lista");
 }
 
-int inicializar_conexion_memoria() {
-    char * ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
-    char * puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
-
-    int socket = crear_conexion(ip_memoria, puerto_memoria);
-    t_buffer * buffer = buffer_create(0);
-
-    t_paquete * paquete = crear_paquete(CONEXION_KERNEL_MEMORIA, buffer);
-    ssize_t bytes_enviados = enviar_paquete(socket, paquete, 0);
-    destruir_paquete(paquete);
-
-    if (bytes_enviados <= 0) {
-        // TODO Ver si hay que abortar
-        log_error(logger, "Error al enviar el handshake a la memoria");
-    }
-    return socket;
-}
-
 void _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp() {
     _ingresar_procesos_si_es_posible_pmcp(procesos_nuevos, &lock_procesos_nuevos, _comunicacion_con_memoria_para_creacion_proceso);
 }
@@ -462,7 +463,7 @@ planificador_largo_plazo_t planificador_largo_plazo_pmcp = {
 ╚═╝     ╚═╝╚══════╝╚═════╝ ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝ ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
 */
 
-void _suspender_despues_de_un_tiempo(void * _pcb) {
+void * _suspender_despues_de_un_tiempo(void * _pcb) {
     pcb_t * pcb = (pcb_t *)_pcb;
 
     char * config_tiempo_suspension = "TIEMPO_SUSPENSION";
@@ -483,6 +484,7 @@ void _suspender_despues_de_un_tiempo(void * _pcb) {
     } else {
         pthread_mutex_unlock(&(pcb->lock_estado));
     }
+    return NULL;
 }
 
 // Planificador Mediano Plazo: Manejar Proceso Bloqueado
@@ -709,10 +711,10 @@ double _obtener_estimacion_restante(pcb_t * proceso, struct timeval * tiempo_act
     return _obtener_tiempo_ejecucion(tiempo_actual, &proceso->timestamp_inicio_rafaga_actual) - proceso->estimacion_actual;
 }
 
-uint32_t obtener_menor_rafaga_restante() {
+pcb_t * obtener_menor_rafaga_restante() {
     struct timeval tiempo_actual;
     clock_gettime(CLOCK_REALTIME, &tiempo_actual);
-    void * _le_queda_menos_tiempo(void * _proceso1, void * _proceso2) {
+    bool _le_queda_menos_tiempo(void * _proceso1, void * _proceso2) {
         return _obtener_estimacion_restante((pcb_t *)_proceso1, &tiempo_actual) < _obtener_estimacion_restante((pcb_t *)_proceso2, &tiempo_actual);
     }
     pthread_mutex_lock(&lock_lista_procesos);

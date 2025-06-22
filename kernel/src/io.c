@@ -41,7 +41,7 @@ void * ejecutar_io(void * _instancia) {
         sem_post(&(instancia->modulo->sem_procesos_esperando)); // Devuelvo el semaforo a como estaba ya que el proceso seguirá esperando.
         pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
         eliminar_instancia_io(instancia);
-        return;
+        return NULL;
     } else {
         free(queue_pop(instancia->modulo->procesos_en_espera));
         pthread_mutex_unlock(&(instancia->modulo->lock_queue_procesos));
@@ -60,7 +60,7 @@ void * ejecutar_io(void * _instancia) {
         _enviar_proceso_a_exit(proceso);
 
         eliminar_instancia_io(instancia);
-        return;
+        return NULL;
     }
 
     if (paquete_respuesta_io->codigo_operacion != RESPUESTA_IO) {
@@ -73,12 +73,12 @@ void * ejecutar_io(void * _instancia) {
         destruir_paquete(paquete_respuesta_io);
         _enviar_proceso_a_exit(proceso);
         eliminar_instancia_io(instancia);
-        return;
+        return NULL;
     }
 
     uint32_t * pid = buffer_read_uint32(paquete_respuesta_io->buffer);
     destruir_paquete(paquete_respuesta_io);
-    if (proceso->pid != pid) {
+    if (proceso->pid != *pid) {
         log_error_and_abort(
             logger,
             "[KERNEL-IO]: El PID del proceso [%d] no coincide con el recibido en la respuesta del modulo de IO [%d]. Asumimos error en la conexion. Se eliminara la instancia de IO [%s] y se enviara el proceso [%d] a EXIT",
@@ -103,6 +103,7 @@ void * ejecutar_io(void * _instancia) {
     }
 
     _liberar_instancia(instancia);
+    return NULL;
 }
 
 instancia_io_t * obtener_primer_instancia_io_disponible(io_t * modulo) {
@@ -126,7 +127,7 @@ void ejecutar_io_si_es_posible(void * _modulo) {
         instancia->estado = OCUPADO;
         pthread_mutex_unlock(&(modulo->lock_lista_instancias));
 
-        pthread_t * hilo;
+        pthread_t hilo;
         pthread_create(&hilo, NULL, ejecutar_io, instancia);
     }
 }
@@ -135,10 +136,10 @@ void * manejar_conexion_inicial_io(void * _socket) {
     int socket = *((int *)_socket);
     t_paquete * paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != CONEXION_IO) {
-        log_error(logger, "[KERNEL-IO]: Se ha recibido un código de operación inválido [%d] en el socket para inicializar un módulo de IO");
+        log_error(logger, "[KERNEL-IO]: Se ha recibido un código de operación inválido [%d] en el socket para inicializar un módulo de IO", (int)paquete->codigo_operacion);
         destruir_paquete(paquete);
         // Esto se ejecuta dentro de un hilo y es lo único que hace. Al retornar, finalizamos el hilo sin afectar al resto del programa.
-        return;
+        return NULL;
     }
 
     char * nombre_modulo = buffer_read_string(paquete->buffer, NULL);
@@ -190,6 +191,7 @@ void * manejar_conexion_inicial_io(void * _socket) {
 
     log_info(logger, "Dispositivo IO conectado: %s", nombre_modulo);
     free(nombre_modulo);
+    return NULL;
 }
 
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {

@@ -20,14 +20,6 @@ void init_cpu() {
     }
 }
 
-void * manejar_conexion_inicial_cpu_dispatch(void * _socket) {
-    manejar_conexion_inicial_cpu(*((int *)_socket), true);
-}
-
-void * manejar_conexion_inicial_cpu_interrupt(void * _socket) {
-    manejar_conexion_inicial_cpu(*((int *)_socket), false);
-}
-
 void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     t_paquete * paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != (esDispatch ? CONEXION_CPU_DISPATCH : CONEXION_CPU_INTERRUPT)) {
@@ -89,7 +81,18 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     free(identificador_cpu);
 }
 
-bool _esta_libre(cpu_t * cpu) {
+void * manejar_conexion_inicial_cpu_dispatch(void * _socket) {
+    manejar_conexion_inicial_cpu(*((int *)_socket), true);
+    return NULL;
+}
+
+void * manejar_conexion_inicial_cpu_interrupt(void * _socket) {
+    manejar_conexion_inicial_cpu(*((int *)_socket), false);
+    return NULL;
+}
+
+bool _esta_libre(void * _cpu) {
+    cpu_t * cpu = (cpu_t *)_cpu;
     return cpu->estado == CPU_LIBRE;
 }
 
@@ -126,7 +129,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
         log_error(logger, "[KERNEL-CPU] Se ha producido un error al solicitar la ejecucion del proceso [%d] en la CPU [%s]", datos->proceso->pid, datos->cpu->identificador);
         // TODO: Ver qué hacer en caso de que el mensaje se haya enviado mal
         free(datos);
-        return;
+        return NULL;
     }
     log_trace(logger, "[KERNEL-CPU] Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
 
@@ -156,6 +159,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
     }
     }
     free(datos);
+    return NULL;
 }
 
 void ejecutar_proceso_en_cpu(pcb_t * proceso, cpu_t * cpu) {
@@ -163,6 +167,6 @@ void ejecutar_proceso_en_cpu(pcb_t * proceso, cpu_t * cpu) {
     datos->proceso = proceso;
     datos->cpu = cpu;
 
-    pthread_t * hilo;
+    pthread_t hilo;
     pthread_create(&hilo, NULL, _ejecutar_en_cpu_y_procesar_respuesta, datos);
 }
