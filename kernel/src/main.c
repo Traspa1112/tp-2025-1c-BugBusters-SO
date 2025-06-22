@@ -29,6 +29,7 @@ void * escuchar_nuevas_conexiones(void * _argumentos) {
             pthread_join(hilo_conexion_inicial, NULL);
         } else {
             // TODO: Implementar funcion para reabrir el puerto de escucha en caso de que se haya cerrado. De esta forma obtendríamos más resiliencia ya que no sería necesario matar todo el proceso en caso de que se produzca un error en el socket
+            free(argumentos);
             log_error_and_abort(logger, "Se cerró el socket escucha");
         }
     }
@@ -36,9 +37,12 @@ void * escuchar_nuevas_conexiones(void * _argumentos) {
 
 void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void * (*manejador_conexion_inicial)(void *)) {
     int socket_escucha = crear_servidor_escucha_con_config(config_asociada_al_puerto, true);
-    argumentos_escuchar_nuevas_conexiones argumentos = {.socket_escucha = socket_escucha, .manejador_conexion_inicial = manejador_conexion_inicial};
+    argumentos_escuchar_nuevas_conexiones* argumentos = malloc(sizeof(argumentos_escuchar_nuevas_conexiones));
+    argumentos->socket_escucha = socket_escucha;
+    argumentos->manejador_conexion_inicial = manejador_conexion_inicialS;
+
     pthread_t hilo;
-    pthread_create(&hilo, NULL, escuchar_nuevas_conexiones, &argumentos);
+    pthread_create(&hilo, NULL, escuchar_nuevas_conexiones, argumentos);
     log_trace(logger, "Joineando al primer hilo");
     pthread_detach(hilo);
 }
