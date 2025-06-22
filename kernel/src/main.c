@@ -39,7 +39,7 @@ void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void
     int socket_escucha = crear_servidor_escucha_con_config(config_asociada_al_puerto, true);
     argumentos_escuchar_nuevas_conexiones* argumentos = malloc(sizeof(argumentos_escuchar_nuevas_conexiones));
     argumentos->socket_escucha = socket_escucha;
-    argumentos->manejador_conexion_inicial = manejador_conexion_inicialS;
+    argumentos->manejador_conexion_inicial = manejador_conexion_inicial;
 
     pthread_t hilo;
     pthread_create(&hilo, NULL, escuchar_nuevas_conexiones, argumentos);
