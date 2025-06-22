@@ -367,6 +367,7 @@ int crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, int cantidad_p
         int i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
             int * pagina = paginas[i];
+            pagina = malloc(sizeof(int));
             int frame = asignar_frame();
             if (frame == -1) {
                 log_error_and_abort(logger, "No se pudo asignar frames para las paginas");
