@@ -314,7 +314,25 @@ void _destruir_estructuras_proceso(pcb_t * proceso) {
 
 void _manejar_finalizacion_proceso(pcb_t * proceso) {
     // TODO: Implementar comunicacion con memoria para destruir las estructuras
-    // TODO: Implementar logueo de métricas
+
+    log_info(logger, "## (%u) - Finaliza el proceso", proceso->pid);
+    log_info(
+        logger,
+        "## (%u) - Métricas de estado: NEW (%d) (%.5f), READY (%d) (%.5f), SUSP_READY (%d) (%.5f), BLOCKED (%d) (%.5f), SUSP_BLOCKED (%d) (%.5f), EXEC (%d) (%.5f), EXIT (%d) (%.5f)",
+        proceso->me[0],
+        proceso->mt[0],
+        proceso->me[1],
+        proceso->mt[1],
+        proceso->me[2],
+        proceso->mt[2],
+        proceso->me[3],
+        proceso->mt[3],
+        proceso->me[4],
+        proceso->mt[4],
+        proceso->me[5],
+        proceso->mt[5],
+        proceso->me[6],
+        proceso->mt[6]);
 
     if (sem_post(&procesos_pendientes) == -1) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
