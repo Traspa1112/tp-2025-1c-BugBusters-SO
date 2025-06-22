@@ -2,73 +2,53 @@
 
 #define LINEA_MAXIMA 256
 
-void* manejar_cpu(void* client_socket_fd_ptr){
-    int client_socket_fd = (int)(intptr_t)client_socket_fd_ptr;
-    free(client_socket_fd_ptr);
+int client_socket_fd_cpu;
 
-    while(true){
-        t_paquete* paquete = recibir_paquete(client_socket_fd);
+void * manejar_cpu(void * client_socket_fd_ptr) {
+    client_socket_fd_cpu = *((int *)client_socket_fd_ptr);
 
-        switch (paquete->codigo_operacion) {
-            case OBTENER_INSTRUCCION: {
-                obtener_instruccion(paquete, client_socket_fd);
-                break;
-            }
-            case ESCRITURA_LECTURA_USUARIO: {
-                escritura_lectura_usuario(paquete, client_socket_fd);
-                break;
-            }
-            default: {
-                log_warning(logger, "Codigo de operacion desconocido %d", paquete->codigo_operacion);
-            }
-        }
-
-        destruir_paquete(paquete);
+    t_paquete * paquete = recibir_paquete(client_socket_fd_cpu);
+    // Cada operacion tiene que destruir el paquete luego de utilizarlo
+    switch (paquete->codigo_operacion) {
+    case SOLICITUD_NUEVA_INSTRUCCION: {
+        obtener_instruccion(paquete);
+        break;
+    }
+    case SOLICITUD_ACCESO_TABLA_PAGINAS: {
+        acceso_tabla_paginas(paquete);
+        break;
+    }
+    case ESCRITURA_LECTURA_USUARIO: {
+        escritura_lectura_usuario(paquete);
+        break;
+    }
+    default: {
+        log_error_and_abort(logger, "Codigo de operacion desconocido %d", paquete->codigo_operacion);
+        return NULL;
+    }
     }
 
-    close(client_socket_fd);
+    close(client_socket_fd_cpu);
     return NULL;
 }
 
-void obtener_instruccion(t_paquete* paquete, int client_socket_fd){
+void obtener_instruccion(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     uint32_t pc = buffer_read_uint32(paquete->buffer);
 
     destruir_paquete(paquete);
 
-    char path[256];
-    snprintf(path, sizeof(path), "%s/%d.txt", memconfig.direccion_carpeta_instrucciones, pid);
+    char * instruccion = recuperar_instruccion(pid, pc); // NO LIBERAR MEMORIA, se hace despues en la destruccion del proceso
 
-    if(!existe_archivo(path)){
-        return;
-    }
+    t_buffer * buffer = buffer_create(buffer_calculate_string_size_on_buffer(instruccion));
 
-    FILE* archivo = fopen(path, "r");
-    fseek(archivo, 0, SEEK_END);
-    long buffer_size = ftell(archivo);
-    rewind(archivo);
+    buffer_add_string(buffer, instruccion);
 
-    t_buffer* buffer = buffer_create((uint32_t)buffer_size);
+    log_info(logger, "## PID: %d - Obtener instrucción: %d - Instrucción: %s", pid, pc, instruccion);
 
-    char linea[LINEA_MAXIMA];
-    int linea_actual = 0;
+    t_paquete * paquete_respuesta = crear_paquete(RESPUESTA_NUEVA_INSTRUCCION, buffer);
+    ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
-    while(fgets(linea, sizeof(linea), archivo)){
-        linea_actual++;
-        linea[strcspn(linea, "\n")] = '\0';
-
-        if(linea_actual == pc){
-            buffer_add_string(buffer, linea);
-            log_info(logger, "## PID: %d - Obtener instrucción: %d - Instrucción: %s", pid, pc, linea);
-            break;
-        }
-    }
-
-    txt_close_file(archivo);
-
-    t_paquete* paquete_respuesta = crear_paquete(OBTENER_INSTRUCCION, buffer);
-    ssize_t bytes_enviados = enviar_paquete(client_socket_fd, paquete_respuesta, 0);
-    
     if (bytes_enviados <= 0) {
         log_error(logger, "Error al enviar respuesta al modulo solicitante");
     }
@@ -76,12 +56,42 @@ void obtener_instruccion(t_paquete* paquete, int client_socket_fd){
     destruir_paquete(paquete_respuesta);
 }
 
-void escritura_lectura_usuario(t_paquete* paquete, int client_socket_fd){
+void acceso_tabla_paginas(t_paquete * paquete) {
+    uint32_t pid = buffer_read_uint32(paquete->buffer);
+    int entradas_tablas[memconfig.cantidad_niveles];
+    for (int i = 0; i < memconfig.cantidad_niveles; i++) {
+        entradas_tablas[i] = buffer_read_uint32(paquete->buffer);
+        if (entradas_tablas[i] > memconfig.entradas_por_tabla) {
+            log_error_and_abort(logger, "Se intento acceder a una entrada de tabla que no existe %d", entradas_tablas[i]);
+            return;
+        }
+    }
+    destruir_paquete(paquete);
+
+    uint32_t frame = recuperar_frame(pid, entradas_tablas);
+
+    t_buffer * buffer = buffer_create(sizeof(frame));
+
+    buffer_add_uint32(buffer, frame);
+
+    log_info(logger, "## PID: %d - Lectura de tabla de paginas", pid);
+
+    t_paquete * paquete_respuesta = crear_paquete(RESPUESTA_ACCESO_TABLA_PAGINAS, buffer);
+    ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
+
+    if (bytes_enviados <= 0) {
+        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+    }
+
+    destruir_paquete(paquete_respuesta);
+}
+
+void escritura_lectura_usuario(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     enum codigo_operacion codigo_operacion = paquete->codigo_operacion;
     destruir_paquete(paquete);
 
-    enviar_paquete_confirmacion(client_socket_fd, codigo_operacion);
+    enviar_paquete_confirmacion(client_socket_fd_cpu, codigo_operacion);
 
     // TODO: Lectura escritura de espacio del usuario
 

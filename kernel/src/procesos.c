@@ -393,7 +393,7 @@ int inicializar_conexion_memoria() {
     int socket = crear_conexion(ip_memoria, puerto_memoria);
     t_buffer * buffer = buffer_create(0);
 
-    t_paquete * paquete = crear_paquete(CONEXION_KERNEL, buffer);
+    t_paquete * paquete = crear_paquete(CONEXION_KERNEL_MEMORIA, buffer);
     ssize_t bytes_enviados = enviar_paquete(socket, paquete, 0);
     destruir_paquete(paquete);
 
