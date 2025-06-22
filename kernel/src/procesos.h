@@ -20,6 +20,15 @@ enum estado_proceso {
     EXEC = 5,
     EXIT = 6
 };
+static const char * estado_proceso[] = {
+    "NEW",
+    "READY",
+    "SUSP_READY",
+    "BLOCKED",
+    "SUSP_BLOCKED",
+    "EXEC",
+    "EXIT",
+};
 
 typedef struct pcb {
     uint32_t pid;

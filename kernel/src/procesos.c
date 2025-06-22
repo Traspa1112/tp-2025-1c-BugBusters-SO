@@ -20,7 +20,7 @@ atomic_int pid = 0;
 sem_t procesos_pendientes;
 
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
-    log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, proceso->estado, estado_nuevo);
+    log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
     proceso->estado = estado_nuevo;
 }
 
@@ -54,6 +54,8 @@ pcb_t * crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamani
 
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
+
+    log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
 
     planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
 
