@@ -2,29 +2,73 @@
 
 #define MEMORIA_MAIN_H_
 
+#include <commons/bitarray.h>
+#include <commons/collections/dictionary.h>
+#include <pthread.h>
 #include <stdint.h>
-#include <utils/init.h>
 #include <utils/archivos.h>
+#include <utils/init.h>
+#include <utils/int.h>
+#include <utils/timestamp.h>
 
-typedef struct  {
+typedef struct {
     int puerto_memoria;                     // Puerto al cual otros módulos se deberán conectar con la memoria
     int tamanio_memoria;                    // Tamaño expresado en bytes del espacio de usuario de la memoria.
     int tamanio_pagina;                     // Tamaño de las páginas en bytes.
     int entradas_por_tabla;                 // Cantidad de entradas de cada tabla de páginas.
     int cantidad_niveles;                   // Cantidad de niveles de tablas de páginas
     int retardo_memoria;                    // Tiempo en milisegundos que deberá esperarse antes de responder una petición de memoria
-    char *direccion_archivo_swap;           // Path donde se encuentra el archivo de swapfile.bin
+    char * direccion_archivo_swap;          // Path donde se encuentra el archivo de swapfile.bin
     int retardo_swap;                       // Tiempo en milisegundos que deberá esperarse antes de responder una petición de SWAP
-    char *log_level;                        // Nivel de detalle máximo a mostrar. Compatible con log_level_from_string()
-    char *direccion_carpeta_dump;           // Path donde se almacenarán los archivos de DUMP
-    char *direccion_carpeta_instrucciones;  // Path donde se encuentran los scripts de instrucciones
+    char * log_level;                       // Nivel de detalle máximo a mostrar. Compatible con log_level_from_string()
+    char * direccion_carpeta_dump;          // Path donde se almacenarán los archivos de DUMP
+    char * direccion_carpeta_instrucciones; // Path donde se encuentran los scripts de instrucciones
 } t_memconfig;
 
 extern t_memconfig memconfig;
 
-bool verificar_configuracion(char* key);
+typedef struct {
+    void ** elementos;
+} t_tabla_paginas;
+
+typedef struct {
+    int accesos_tablas;
+    int instrucciones_solicitadas;
+    int bajadas_swap;
+    int subidas_memoria;
+    int lecturas_memoria;
+    int escrituras_memoria;
+} t_metricas;
+
+typedef struct {
+    t_tabla_paginas * tabla_inicial; // Puntero al inicio de la primera tabla de paginas
+    bool esta_en_memoria;            //'Booleano' que indica si el proceso esta cargado en memoria o en swap
+    t_metricas * metricas;
+    char ** instrucciones;
+    int cantidad_instrucciones;
+    int cantidad_paginas;
+} t_proceso;
+
+bool verificar_configuracion(char * key);
 bool es_puerto_valido(int port);
 void inicializar_configuracion();
 void inicializar_memoria();
+int crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, int cantidad_paginas, int nivel_tabla);
+void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, int nivel_tabla);
+void * calcular_puntero_con_frame(int frame);
+int calcular_frame_con_puntero(void * puntero);
+int asignar_frame();
+void liberar_frame(int i);
+void inicializar_metricas(t_metricas * metricas);
+char ** leer_instrucciones(char * path, int * cantidad_instrucciones);
+uint8_t crear_proceso(int pid, char * codigo, int tamanio);
+void liberar_proceso(uint32_t pid);
+char * int_a_cadena(int numero);
+char * obtener_timestamp();
+void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual, int nivel_tabla);
+void hacer_memory_dump_proceso(int pid_original);
+char * recuperar_instruccion(uint32_t pid_original, uint32_t pc);
+uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]);
+void escritura_memoria_usuario(uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
 
 #endif

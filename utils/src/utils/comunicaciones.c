@@ -22,7 +22,7 @@ int crear_conexion(char * ip, char * puerto) {
                             server_info->ai_protocol);
 
     if (connect(socket_cliente, server_info->ai_addr, server_info->ai_addrlen) < 0) {
-        log_error_and_abort(logger, "Error estableciendo la conexion: %s", strerror(errno));
+        log_error_and_abort(logger, "[COMUNICACIONES] Error estableciendo la conexion: %s", strerror(errno));
     }
 
     freeaddrinfo(server_info);
@@ -49,25 +49,25 @@ int crear_servidor_escucha(char * puerto, bool bloqueante) {
         server_info->ai_protocol);
 
     if (fd_escucha < 0) {
-        log_error_and_abort(logger, "Error obteniendo un socket de escucha para el puerto %s", puerto);
+        log_error_and_abort(logger, "[COMUNICACIONES] Error obteniendo un socket de escucha para el puerto %s", puerto);
     }
 
     // Aprovecho el "lazy evaluation" del if para que sólo ejecute la syscall fcntl en caso de que el socket sea no bloqueante
     if (!bloqueante && fcntl(fd_escucha, F_SETFL, O_NONBLOCK) < 0) {
         // Si devuelve negativo, se produjo un error. Lo logueo y finalizo el programa
-        log_error_and_abort(logger, "Error haciendo el socket de escucha no bloqueante: %s", strerror(errno));
+        log_error_and_abort(logger, "[COMUNICACIONES] Error haciendo el socket de escucha no bloqueante: %s", strerror(errno));
     }
 
     if (setsockopt(fd_escucha, SOL_SOCKET, SO_REUSEPORT, &(int){1}, sizeof(int)) < 0) {
-        log_error_and_abort(logger, "Error configurando el socket de escucha: %s.", strerror(errno));
+        log_error_and_abort(logger, "[COMUNICACIONES] Error configurando el socket de escucha: %s.", strerror(errno));
     }
 
     if (bind(fd_escucha, server_info->ai_addr, server_info->ai_addrlen) < 0) {
-        log_error_and_abort(logger, "Error bindeando el socket de escucha: %s.", strerror(errno));
+        log_error_and_abort(logger, "[COMUNICACIONES] Error bindeando el socket de escucha: %s.", strerror(errno));
     }
 
     if (listen(fd_escucha, SOMAXCONN) < 0) {
-        log_error_and_abort(logger, "Error ejecutando listen en el socket de escucha: %s.", strerror(errno));
+        log_error_and_abort(logger, "[COMUNICACIONES] Error ejecutando listen en el socket de escucha: %s.", strerror(errno));
     }
 
     freeaddrinfo(server_info);
@@ -77,11 +77,45 @@ int crear_servidor_escucha(char * puerto, bool bloqueante) {
 
 int crear_servidor_escucha_con_config(char * config_asociada_al_puerto, bool bloqueante) {
     if (config_has_property(config, config_asociada_al_puerto)) {
-        return crear_servidor_escucha(config_get_string_value(config, config_asociada_al_puerto), bloqueante);
+        char * puerto = config_get_string_value(config, config_asociada_al_puerto);
+        int fd_socket_escucha = crear_servidor_escucha(puerto, bloqueante);
+        log_trace(logger, "[COMUNICACIONES] Se creo el servidor de escucha [%s] en el puerto [%s]", config_asociada_al_puerto, puerto);
+        free(puerto);
+        return fd_socket_escucha;
     }
 
-    log_error_and_abort(logger, "La configuracion [%s] es requerida", config_asociada_al_puerto);
+    log_error_and_abort(logger, "[COMUNICACIONES] La configuracion [%s] es requerida", config_asociada_al_puerto);
     return 0; // Es para que retorne algo <3
+}
+
+void * escuchar_nuevas_conexiones(void * _argumentos) {
+    argumentos_escuchar_nuevas_conexiones * argumentos = (argumentos_escuchar_nuevas_conexiones *)_argumentos;
+    while (true) {
+        int socket_cliente = accept(argumentos->socket_escucha, NULL, NULL);
+        if (socket_cliente != -1) {
+            log_debug(logger, "[COMUNICACIONES] Nueva conexion aceptada [FD server: %d]", argumentos->socket_escucha);
+            pthread_t hilo_conexion_inicial;
+            pthread_create(&hilo_conexion_inicial, NULL, argumentos->manejador_conexion_inicial, &socket_cliente);
+            pthread_detach(hilo_conexion_inicial);
+            log_trace(logger, "[COMUNICACIONES] Se creo un hilo para manejar la nueva conexion aceptada en [FD server: %d]", argumentos->socket_escucha);
+        } else {
+            // TODO: Implementar funcion para reabrir el puerto de escucha en caso de que se haya cerrado. De esta forma obtendríamos más resiliencia ya que no sería necesario matar todo el proceso en caso de que se produzca un error en el socket
+            log_error_and_abort(logger, "[COMUNICACIONES] Se cerró el socket escucha [FD: %d]. Error: %s", argumentos->socket_escucha, strerror(errno));
+        }
+    }
+    free(argumentos);
+}
+
+void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void * (*manejador_conexion_inicial)(void *)) {
+    int socket_escucha = crear_servidor_escucha_con_config(config_asociada_al_puerto, true);
+    argumentos_escuchar_nuevas_conexiones * argumentos = malloc(sizeof(argumentos_escuchar_nuevas_conexiones));
+    argumentos->socket_escucha = socket_escucha;
+    argumentos->manejador_conexion_inicial = manejador_conexion_inicial;
+
+    pthread_t hilo;
+    pthread_create(&hilo, NULL, escuchar_nuevas_conexiones, argumentos);
+    log_trace(logger, "[KERNEL-GENERAL] Se creo un hilo para gestionar las conexiones recibidas por %s", config_asociada_al_puerto);
+    pthread_detach(hilo);
 }
 
 /*
@@ -98,7 +132,7 @@ enum codigo_operacion recibir_codigo_operacion(int socket) {
         // TODO: Mejorar el logueo agregando información más detallada del error
         // log_error_and_abort(logger, "Error o conexion cerrada");
         // TODO: Lo paso a log_error sin abort porque al momento de recibir el paquete aborta en vez de retornar el -1 en los bytes_recibidos
-        log_error(logger, "Error o conexion cerrada");
+        log_error(logger, "[COMUNICACIONES] Error o conexion cerrada");
         return 0;
     }
     return operacion;
@@ -110,12 +144,12 @@ char * recibir_string(int socket) {
     // TODO Ver si usamos un sizeof del uint o de la variable por si cambiamos el tipo de dato
     size_t bytes = recv(socket, &largo_string, sizeof(uint32_t), MSG_WAITALL);
     if (bytes <= 0) {
-        log_error_and_abort(logger, "Error recibiendo el largo del string");
+        log_error_and_abort(logger, "[COMUNICACIONES] Error recibiendo el largo del string");
     }
     char * string = malloc(largo_string);
     bytes = recv(socket, &string, largo_string, MSG_WAITALL);
     if (bytes <= 0) {
-        log_error_and_abort(logger, "Error recibiendo el string");
+        log_error_and_abort(logger, "[COMUNICACIONES] Error recibiendo el string");
     }
     return string;
 }
@@ -123,7 +157,7 @@ char * recibir_string(int socket) {
 t_paquete * crear_paquete(enum codigo_operacion codigo_operacion, t_buffer * buffer) {
     t_paquete * paquete = malloc(sizeof(t_paquete));
     if (paquete == NULL) {
-        log_error_and_abort(logger, "No hay memoria suficiente para crear el paquete");
+        log_error_and_abort(logger, "[COMUNICACIONES] No hay memoria suficiente para crear el paquete");
     }
     paquete->codigo_operacion = codigo_operacion;
     paquete->buffer = buffer;
@@ -140,7 +174,7 @@ ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags) {
     uint32_t tamanio_a_enviar = sizeof(uint16_t) + sizeof(uint32_t) + paquete->buffer->size;
     void * a_enviar = malloc(tamanio_a_enviar);
     if (a_enviar == NULL) {
-        log_error_and_abort(logger, "No hay memoria suficiente para crear el stream a enviar");
+        log_error_and_abort(logger, "[COMUNICACIONES] No hay memoria suficiente para crear el stream a enviar");
     }
     uint32_t offset = 0;
 
@@ -160,7 +194,7 @@ ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags) {
 t_paquete * recibir_paquete(int socket) {
     t_paquete * paquete = (t_paquete *)malloc(sizeof(t_paquete));
     if (paquete == NULL) {
-        log_error_and_abort(logger, "No hay memoria suficiente para crear el paquete");
+        log_error_and_abort(logger, "[COMUNICACIONES] No hay memoria suficiente para crear el paquete");
     }
 
     paquete->codigo_operacion = recibir_codigo_operacion(socket);
@@ -174,7 +208,7 @@ t_paquete * recibir_paquete(int socket) {
 
     paquete->buffer = buffer_create(tamanio_buffer);
     bytes_recibidos = recv(socket, paquete->buffer->stream, tamanio_buffer, MSG_WAITALL);
-    if (bytes_recibidos <= 0) {
+    if (bytes_recibidos != tamanio_buffer) {
         destruir_paquete(paquete);
         return NULL;
     }

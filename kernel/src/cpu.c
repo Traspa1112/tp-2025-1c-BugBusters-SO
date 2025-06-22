@@ -12,11 +12,11 @@ void init_cpu() {
     cpus_pendientes = dictionary_create();
     cpus = list_create();
     if (pthread_mutex_init(&lock_cpus_pendientes, NULL) == -1) {
-        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para el diccionario de cpus_pendientes. Error: %s", strerror(errno));
+        log_error_and_abort(logger, "[KERNEL-CPU] Se producido un error al inicializar el mutex_lock para el diccionario de cpus_pendientes. Error: %s", strerror(errno));
     }
 
     if (pthread_mutex_init(&lock_cpus, NULL) == -1) {
-        log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la lista de cpus. Error: %s", strerror(errno));
+        log_error_and_abort(logger, "[KERNEL-CPU] Se producido un error al inicializar el mutex_lock para la lista de cpus. Error: %s", strerror(errno));
     }
 }
 
@@ -31,9 +31,14 @@ void * manejar_conexion_inicial_cpu_interrupt(void * _socket) {
 void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     t_paquete * paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != (esDispatch ? CONEXION_CPU_DISPATCH : CONEXION_CPU_INTERRUPT)) {
+        // No abortamos porque se encuentra dentro de un hilo que sólo hace esto. Al retornar el hilo finaliza.
+        log_error(
+            logger,
+            "[KERNEL-CPU] Se ha recibido un código de operación inválido [%d] en el socket para entablar la conexión desde CPU %s",
+            (int)paquete->codigo_operacion,
+            esDispatch ? "DISPATCH" : "INTERRUPT");
         destruir_paquete(paquete);
-        // TODO Probablemente haya que matar solo al hilo. Revisar
-        log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para entablar la conexión desde CPU %s", esDispatch ? "DISPATCH" : "INTERRUPT");
+        return;
     }
 
     char * identificador_cpu = buffer_read_string(paquete->buffer, NULL);
@@ -49,8 +54,8 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu->identificador = identificador_cpu;
         cpu->estado = CPU_LIBRE;
         if (pthread_mutex_init(&(cpu->lock_estado), NULL) == -1) {
-            log_error_and_abort(logger, "Se producido un error al inicializar el mutex_lock para la CPU nueva. Error: %s", strerror(errno));
-            // TODO: revisar si corresponde matar todo o sólo al hilo
+            // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
+            log_error_and_abort(logger, "[KERNEL-CPU] Se producido un error al inicializar el mutex_lock para la CPU nueva. Error: %s", strerror(errno));
         }
         dictionary_put(cpus_pendientes, identificador_cpu, cpu);
     }
@@ -67,7 +72,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
 
     if (*socket_destino != -1) {
         close(*socket_destino);
-        log_warning(logger, "El puerto %s de la CPU [%s] ha sido reemplazo debido a una nueva conexión", esDispatch ? "DISPATCH" : "INTERRUPT", identificador_cpu);
+        log_warning(logger, "[KERNEL-CPU] El puerto %s de la CPU [%s] ha sido reemplazo debido a una nueva conexión", esDispatch ? "DISPATCH" : "INTERRUPT", identificador_cpu);
     }
 
     *socket_destino = socket;
@@ -76,11 +81,11 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         pthread_mutex_lock(&lock_cpus); // FIXME: Evaluar error devuelto
         list_add(cpus, cpu);
         pthread_mutex_unlock(&lock_cpus); // FIXME: Evaluar error devuelto
-        log_trace(logger, "Se completó la conexión con la CPU [%s]", identificador_cpu);
+        log_trace(logger, "[KERNEL-CPU] Se completó la conexión con la CPU [%s]", identificador_cpu);
     }
 
     // FIXME: Revisar qué log va acá
-    log_trace(logger, "Se recibió conexión de %s para la CPU [%s]", esDispatch ? "DISPATCH" : "INTERRUPT", identificador_cpu);
+    log_trace(logger, "[KERNEL-CPU] Se recibió conexión de %s para la CPU [%s]", esDispatch ? "DISPATCH" : "INTERRUPT", identificador_cpu);
     free(identificador_cpu);
 }
 
@@ -118,16 +123,38 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Se ha producido un error al solicitar la ejecucion del proceso [%d] en la CPU [%s]", datos->proceso->pid, datos->cpu->identificador);
+        log_error(logger, "[KERNEL-CPU] Se ha producido un error al solicitar la ejecucion del proceso [%d] en la CPU [%s]", datos->proceso->pid, datos->cpu->identificador);
         // TODO: Ver qué hacer en caso de que el mensaje se haya enviado mal
         free(datos);
         return;
     }
-    log_trace(logger, "Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
+    log_trace(logger, "[KERNEL-CPU] Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
 
     t_paquete * paquete_respuesta_cpu = recibir_paquete(datos->cpu->socket_dispatch);
+    // FIXME: Implementar las otras variantes
+    switch (paquete_respuesta_cpu->codigo_operacion) {
+    case CPU_INTERRUPCION: {
+        uint32_t pid = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+        if (datos->proceso->pid != pid) {
+            log_error_and_abort(logger, "[KERNEL-CPU] El PID del proceso no coincide con el enviado");
+        }
 
-    // FIXME: Procesar respuesta del CPU
+        uint32_t pc = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+        // Liberamos a la CPU
+        pthread_mutex_lock(&(datos->cpu->lock_estado));
+        datos->proceso->estado = CPU_LIBRE;
+        pthread_mutex_unlock(&(datos->cpu->lock_estado));
+
+        cambiar_estado_con_lock(datos->proceso, READY);
+        datos->proceso->pc = pc;
+        planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
+    }
+    default: {
+        destruir_paquete(paquete_respuesta_cpu);
+        log_error_and_abort(logger, "[KERNEL-CPU] Se ha recibido un código de operación inválido en el socket para recibir la respuesta del CPU");
+        break;
+    }
+    }
     free(datos);
 }
 
