@@ -177,7 +177,7 @@ t_paquete * recibir_paquete(int socket) {
 
     paquete->buffer = buffer_create(tamanio_buffer);
     bytes_recibidos = recv(socket, paquete->buffer->stream, tamanio_buffer, MSG_WAITALL);
-    if (bytes_recibidos <= 0) {
+    if (bytes_recibidos != tamanio_buffer) {
         destruir_paquete(paquete);
         return NULL;
     }

@@ -2,8 +2,7 @@
 
 // TODO: modificar codigos de operacion
 void * manejar_kernel(void * client_socket_fd_ptr) {
-    int client_socket_fd = (int)(intptr_t)client_socket_fd_ptr;
-    free(client_socket_fd_ptr);
+    int client_socket_fd = *((int *)client_socket_fd_ptr);
 
     while (true) {
         t_paquete * paquete = recibir_paquete(client_socket_fd);
@@ -50,7 +49,7 @@ void nuevo_proceso(t_paquete * paquete, int client_socket_fd) {
 
     enviar_paquete_confirmacion_kernel(pid, exito, RESPUESTA_CREACION_PROCESO_EN_MEMORIA, client_socket_fd);
 
-    log_info(logger, "## PID: %d - Proceso Creado - Tamaño: %d", pid, tamanio);
+    log_info(logger, "## PID: %d - Proceso Creado - Tamaño: %u", pid, tamanio);
     free(archivo_codigo);
 }
 
