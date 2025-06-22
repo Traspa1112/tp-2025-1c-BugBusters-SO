@@ -2,8 +2,7 @@
 
 // TODO: modificar codigos de operacion
 void * manejar_kernel(void * client_socket_fd_ptr) {
-    int client_socket_fd = (int)(intptr_t)client_socket_fd_ptr;
-    free(client_socket_fd_ptr);
+    int client_socket_fd = *((int *)client_socket_fd_ptr);
 
     while (true) {
         t_paquete * paquete = recibir_paquete(client_socket_fd);

@@ -354,7 +354,18 @@ int inicializar_conexion_memoria() {
     char * ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
     char * puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
 
-    return crear_conexion(ip_memoria, puerto_memoria);
+    int socket = crear_conexion(ip_memoria, puerto_memoria);
+    t_buffer * buffer = buffer_create(0);
+
+    t_paquete * paquete = crear_paquete(CONEXION_KERNEL, buffer);
+    ssize_t bytes_enviados = enviar_paquete(socket, paquete, 0);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        // TODO Ver si hay que abortar
+        log_error(logger, "Error al enviar el handshake a la memoria");
+    }
+    return socket;
 }
 
 void _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp() {
