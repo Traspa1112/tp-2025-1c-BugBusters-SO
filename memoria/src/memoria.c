@@ -11,6 +11,8 @@
 #define KEY_PATH_INSTRUCCIONES "PATH_INSTRUCCIONES"
 #define KEY_DUMP_PATH "DUMP_PATH"
 
+#define LINEA_MAXIMA 1024
+
 void * memoria_principal;
 
 pthread_mutex_t mtx_bitmap_frames;
@@ -107,7 +109,42 @@ void inicializar_memoria() {
     pthread_mutex_init(&mtx_diccionario_procesos, NULL);
 }
 
-void liberar_proceso(int pid_original) {
+uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]) {
+    // Lo convierto a char* para poder usarlo en el diccionario comodamente
+    char * pid = int_a_cadena(pid_original);
+    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    free(pid);
+
+    // Voy accediendo a las tablas de paginas (todas menos la ultima que tiene los frames)
+    t_tabla_paginas * tabla_actual = proceso->tabla_inicial;
+    int i = 0;
+    while (i < memconfig.cantidad_niveles - 1) {
+        proceso->metricas->accesos_tablas++;
+        sleep(memconfig.retardo_memoria);
+        if (tabla_actual->elementos == NULL) {
+            log_error_and_abort(logger, "Se intento acceder a una tabla de paginas sin entradas");
+            return -1;
+        }
+        tabla_actual = *(((t_tabla_paginas **)(tabla_actual->elementos)) + entradas_tablas[i]);
+        i++;
+    }
+    return **(((int **)(tabla_actual->elementos)) + entradas_tablas[i]);
+}
+
+// No se libera el char * que devuelve, es liberado cuando se destruye el proceso
+char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
+    // Lo convierto a char* para poder usarlo en el diccionario comodamente
+    char * pid = int_a_cadena(pid_original);
+    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+
+    if (proceso->cantidad_instrucciones >= pc) {
+        log_error_and_abort(logger, "El PC es mayor a las instrucciones disponibles del proceso %d, PC: %d", pid_original, pc);
+        return NULL;
+    }
+    return proceso->instrucciones[pc];
+}
+
+void liberar_proceso(uint32_t pid_original) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
@@ -273,9 +310,9 @@ char ** leer_instrucciones(char * path, int * cantidad_instrucciones) {
     }
 
     // Leo linea por linea el archivo
-    char buffer[1024];
+    char buffer[LINEA_MAXIMA];
     int i = 0;
-    while (fgets(buffer, 1024, file)) {
+    while (fgets(buffer, LINEA_MAXIMA, file)) {
         int longitud = strcspn(buffer, "\n");
 
         // Se asigna solo el espacio que se necesita, se le agrega 1 para agregar \0
@@ -307,7 +344,7 @@ void inicializar_metricas(t_metricas * metricas) {
 int crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, int cantidad_paginas, int nivel_tabla) {
     if (nivel_tabla == memconfig.cantidad_niveles) {
         // Reservo memoria para los puunteros a los frames
-        tabla_actual->elementos = (void **)calloc(memconfig.entradas_por_tabla, sizeof(void *));
+        tabla_actual->elementos = calloc(memconfig.entradas_por_tabla, sizeof(int *));
         if (tabla_actual->elementos == NULL) {
             log_error_and_abort(logger, "No se pudo asignar memoria para los punteros de las paginas");
             return 1;
@@ -321,7 +358,7 @@ int crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, int cantidad_p
                 log_error_and_abort(logger, "No se pudo asignar frames para las paginas");
                 return 1;
             }
-            tabla_actual->elementos[i] = calcular_puntero_con_frame(frame);
+            *((int *)tabla_actual->elementos[i]) = frame;
             cantidad_paginas--;
             i++;
         }
@@ -337,7 +374,7 @@ int crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, int cantidad_p
         // Creo recursivamente las tablas hijas tantas como entradas pueda tener la tabla o hasta que no haya mas paginas para asignar
         int i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
-            t_tabla_paginas * tabla_hija = (t_tabla_paginas *)*(tabla_actual->elementos + (i * sizeof(t_tabla_paginas *))); // TODO Ver si esto funciona, aritmetica de punteros con void* es rara
+            t_tabla_paginas * tabla_hija = (t_tabla_paginas *)*(((t_tabla_paginas **)(tabla_actual->elementos)) + i); // TODO Ver si esto funciona, aritmetica de punteros con void* es rara
             tabla_hija = malloc(sizeof(t_tabla_paginas));
             if (tabla_hija == NULL) {
                 log_error_and_abort(logger, "No se pudo asignar memoria para las tablas de paginas");
@@ -363,7 +400,7 @@ void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, int nivel_
         // Primero libero los frames de la memoria principal
         int i = 0;
         while (i < memconfig.entradas_por_tabla && tabla_actual->elementos[i] != NULL) {
-            liberar_frame(calcular_frame_con_puntero(tabla_actual->elementos[i]));
+            liberar_frame(*((int *)tabla_actual->elementos[i]));
             i++;
         }
 
@@ -393,7 +430,7 @@ void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual
         // Se hace el dump escribiendo todo lo que hay en la pagina en el archivo
         int i = 0;
         while (i < memconfig.entradas_por_tabla) {
-            fprintf(archivo, "%s", (char *)tabla_actual->elementos[i]); // TODO Chequear si esto imprime todo lo que tenga en memoria el void*
+            fprintf(archivo, "%s", (char *)calcular_puntero_con_frame(*((int *)tabla_actual->elementos[i]))); // TODO Chequear si esto imprime todo lo que tenga en memoria el void*
             i++;
         }
     } else {
