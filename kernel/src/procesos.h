@@ -4,6 +4,7 @@
 #include <commons/collections/queue.h>
 #include <cpu.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <sys/time.h>
@@ -73,6 +74,8 @@ extern planificador_corto_plazo_t planificador_corto_plazo_fifo;
 extern planificador_corto_plazo_t planificador_corto_plazo_sjf;
 extern planificador_corto_plazo_t planificador_corto_plazo_srt;
 extern atomic_int pid;
+
+extern sem_t procesos_pendientes;
 
 void init_planificadores();
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo);
