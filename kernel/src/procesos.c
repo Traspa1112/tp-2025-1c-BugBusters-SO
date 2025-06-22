@@ -299,7 +299,7 @@ void _registrar_proceso_globalmente(pcb_t * proceso) {
     list_add(procesos, proceso);
     pthread_mutex_unlock(&lock_lista_procesos);
 
-    if (sem_post(&procesos_pendientes) == -1) {
+    if (sem_wait(&procesos_pendientes) == -1) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se producido un error al registrar el nuevo proceso [%d] como pendiente en el semaforo.  Error: %s", proceso->pid, strerror(errno));
     }
