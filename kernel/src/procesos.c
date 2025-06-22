@@ -55,9 +55,15 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
 
+<<<<<<< HEAD
     log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
 
     planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
+=======
+    planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
+log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
+    return proceso_nuevo;
+>>>>>>> origin/amorales-memoria
 }
 
 void _crear_lista_global_de_procesos() {
