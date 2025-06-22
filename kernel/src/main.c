@@ -69,7 +69,6 @@ int main(int argc, char * argv[]) {
     esperar_enter_para_continuar();
     pcb_t * proceso_inicial = crear_proceso_nuevo(ruta_archivo_proceso_inicial, tamanio_proceso_inicial);
 
-    while (1) {
-        // TODO: Utilizar un semaforo de procesos pendientes para saber cuando finalizar la ejecución
-    }
+    // Utilizamos un semáforo para finalizar la ejecución del sistema cuando ya no existan procesos pendientes de ejecución
+    sem_wait(&procesos_pendientes);
 }
