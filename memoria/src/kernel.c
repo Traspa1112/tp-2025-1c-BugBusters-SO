@@ -1,13 +1,11 @@
 #include <kernel.h>
 
-int client_socket_fd;
+int client_socket_fd_kernel;
 
 void * manejar_kernel(void * client_socket_fd_ptr) {
-    client_socket_fd = (int)(intptr_t)client_socket_fd_ptr;
-    free(client_socket_fd_ptr);
-    client_socket_fd_ptr = NULL;
+    client_socket_fd_kernel = *((int *)client_socket_fd_ptr);
 
-    t_paquete * paquete = recibir_paquete(client_socket_fd);
+    t_paquete * paquete = recibir_paquete(client_socket_fd_kernel);
     // Cada operacion tiene que destruir el paquete luego de utilizarlo
 
     switch (paquete->codigo_operacion) {
@@ -32,11 +30,11 @@ void * manejar_kernel(void * client_socket_fd_ptr) {
         break;
     }
     default: {
-        log_error_and_abort(logger, "Codigo de operacion desconocido %d", paquete->codigo_operacion);
+        log_error_and_abort(logger, "Codigo de operacion desconocido %u", paquete->codigo_operacion);
     }
     }
 
-    close(client_socket_fd);
+    close(client_socket_fd_kernel);
     return NULL;
 }
 
@@ -52,7 +50,12 @@ void nuevo_proceso(t_paquete * paquete) {
 
     enviar_paquete_confirmacion_kernel(pid, exito, RESPUESTA_CREACION_PROCESO_EN_MEMORIA);
 
-    log_info(logger, "## PID: %d - Proceso Creado - Tamaño: %d", pid, tamanio);
+    if(exito){
+        log_info(logger, "## PID: %u - Proceso Creado - Tamaño: %u", pid, tamanio);
+    }
+    else{
+        log_info(logger, "## PID: %u - No se pudo crear proceso - Tamaño: %u", pid, tamanio);
+    }
 }
 
 void destruir_proceso(t_paquete * paquete) {
@@ -61,7 +64,7 @@ void destruir_proceso(t_paquete * paquete) {
 
     liberar_proceso(pid);
 
-    // TODO Es necesario enviar una confirmacion? No lo especifica en el tp
+    enviar_paquete_confirmacion_kernel(pid, 1, RESPUESTA_DESTRUCCION_PROCESO);
 
     // Se loguea en la misma funcion que destruye ya que tambien se destruye la estructura que guarda las metricas
 }
@@ -70,7 +73,7 @@ void suspender_proceso(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
 
-    // TODO Es necesario enviar una confirmacion? No lo especifica en el tp
+    enviar_paquete_confirmacion_kernel(pid, 1, RESPUESTA_ENVIO_PROCESO_A_SWAP);
 
     // TODO: suspender proceso
 }
@@ -92,9 +95,9 @@ void memory_dump_proceso(t_paquete * paquete) {
 
     hacer_memory_dump_proceso(pid);
 
-    // TODO Es necesario enviar una confirmacion? No lo especifica en el tp
+    enviar_paquete_confirmacion_kernel(pid, 1, RESPUESTA_MEMORY_DUMP);
 
-    log_info(logger, "## PID: %d - Memory Dump solicitado", pid);
+    log_info(logger, "## PID: %u - Memory Dump solicitado", pid);
 }
 
 void enviar_paquete_confirmacion_kernel(uint32_t pid, uint8_t exito, enum codigo_operacion codigo) {
@@ -103,7 +106,7 @@ void enviar_paquete_confirmacion_kernel(uint32_t pid, uint8_t exito, enum codigo
     buffer_add_uint8(buffer, exito);
 
     t_paquete * paquete = crear_paquete(codigo, buffer);
-    ssize_t bytes_enviados = enviar_paquete(client_socket_fd, paquete, 0);
+    ssize_t bytes_enviados = enviar_paquete(client_socket_fd_kernel, paquete, 0);
 
     if (bytes_enviados <= 0) {
         log_error_and_abort(logger, "Error al enviar respuesta al modulo solicitante");

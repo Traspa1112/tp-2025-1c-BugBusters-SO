@@ -2,14 +2,12 @@
 
 #define LINEA_MAXIMA 256
 
-int client_socket_fd;
+int client_socket_fd_cpu;
 
 void * manejar_cpu(void * client_socket_fd_ptr) {
-    client_socket_fd = (int)(intptr_t)client_socket_fd_ptr;
-    free(client_socket_fd_ptr);
-    client_socket_fd_ptr = NULL;
+    client_socket_fd_cpu = *((int *)client_socket_fd_ptr);
 
-    t_paquete * paquete = recibir_paquete(client_socket_fd);
+    t_paquete * paquete = recibir_paquete(client_socket_fd_cpu);
     // Cada operacion tiene que destruir el paquete luego de utilizarlo
     switch (paquete->codigo_operacion) {
     case SOLICITUD_NUEVA_INSTRUCCION: {
@@ -30,7 +28,7 @@ void * manejar_cpu(void * client_socket_fd_ptr) {
     }
     }
 
-    close(client_socket_fd);
+    close(client_socket_fd_cpu);
     return NULL;
 }
 
@@ -49,7 +47,7 @@ void obtener_instruccion(t_paquete * paquete) {
     log_info(logger, "## PID: %d - Obtener instrucción: %d - Instrucción: %s", pid, pc, instruccion);
 
     t_paquete * paquete_respuesta = crear_paquete(RESPUESTA_NUEVA_INSTRUCCION, buffer);
-    ssize_t bytes_enviados = enviar_paquete(client_socket_fd, paquete_respuesta, 0);
+    ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
         log_error(logger, "Error al enviar respuesta al modulo solicitante");
@@ -79,7 +77,7 @@ void acceso_tabla_paginas(t_paquete * paquete) {
     log_info(logger, "## PID: %d - Lectura de tabla de paginas", pid);
 
     t_paquete * paquete_respuesta = crear_paquete(RESPUESTA_ACCESO_TABLA_PAGINAS, buffer);
-    ssize_t bytes_enviados = enviar_paquete(client_socket_fd, paquete_respuesta, 0);
+    ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
         log_error(logger, "Error al enviar respuesta al modulo solicitante");
@@ -93,7 +91,7 @@ void escritura_lectura_usuario(t_paquete * paquete) {
     enum codigo_operacion codigo_operacion = paquete->codigo_operacion;
     destruir_paquete(paquete);
 
-    enviar_paquete_confirmacion(client_socket_fd, codigo_operacion);
+    enviar_paquete_confirmacion(client_socket_fd_cpu, codigo_operacion);
 
     // TODO: Lectura escritura de espacio del usuario
 
