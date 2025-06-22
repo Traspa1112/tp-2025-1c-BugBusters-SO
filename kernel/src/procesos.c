@@ -36,7 +36,7 @@ pcb_t * crear_proceso_nuevo(char * ruta_al_codigo_fuente, uint32_t tamanio_proce
         log_error_and_abort(logger, "[KERNEL] No se pudo crear el proceso nuevo por falta de memoria");
     }
 
-    proceso_nuevo->pid = ++pid;
+    proceso_nuevo->pid = pid++;
     if (pthread_mutex_init(&(proceso_nuevo->lock_estado), NULL) == -1) {
         // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
         log_error_and_abort(logger, "[KERNEL] Se producido un error al inicializar el mutex_lock para el proceso nuevo. Error: %s", strerror(errno));

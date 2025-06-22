@@ -64,7 +64,7 @@ int main(int argc, char * argv[]) {
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_IO", manejar_conexion_inicial_io);
 
     char * ruta_archivo_proceso_inicial = argv[1];
-    uint32_t tamanio_proceso_inicial = argv[2];
+    uint32_t tamanio_proceso_inicial = atoi(argv[2]);
 
     esperar_enter_para_continuar();
     pcb_t * proceso_inicial = crear_proceso_nuevo(ruta_archivo_proceso_inicial, tamanio_proceso_inicial);
