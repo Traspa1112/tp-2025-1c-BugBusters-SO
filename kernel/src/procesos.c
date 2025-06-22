@@ -20,7 +20,7 @@ atomic_int pid = 0;
 sem_t procesos_pendientes;
 
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
-    log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, proceso->estado, estado_nuevo);
+    log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
     proceso->estado = estado_nuevo;
 }
 
@@ -30,7 +30,7 @@ void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) 
     pthread_mutex_unlock(&(proceso->lock_estado));
 }
 
-pcb_t * crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso) {
+void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso) {
     pcb_t * proceso_nuevo = malloc(sizeof(pcb_t));
 
     if (proceso_nuevo == NULL) {
@@ -55,9 +55,15 @@ pcb_t * crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamani
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
 
-    planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
+<<<<<<< HEAD
+    log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
 
+    planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
+=======
+    planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
+log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
     return proceso_nuevo;
+>>>>>>> origin/amorales-memoria
 }
 
 void _crear_lista_global_de_procesos() {
@@ -297,7 +303,7 @@ void _registrar_proceso_globalmente(pcb_t * proceso) {
     list_add(procesos, proceso);
     pthread_mutex_unlock(&lock_lista_procesos);
 
-    if (sem_post(&procesos_pendientes) == -1) {
+    if (sem_wait(&procesos_pendientes) == -1) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se producido un error al registrar el nuevo proceso [%d] como pendiente en el semaforo.  Error: %s", proceso->pid, strerror(errno));
     }
@@ -314,7 +320,25 @@ void _destruir_estructuras_proceso(pcb_t * proceso) {
 
 void _manejar_finalizacion_proceso(pcb_t * proceso) {
     // TODO: Implementar comunicacion con memoria para destruir las estructuras
-    // TODO: Implementar logueo de métricas
+
+    log_info(logger, "## (%u) - Finaliza el proceso", proceso->pid);
+    log_info(
+        logger,
+        "## (%u) - Métricas de estado: NEW (%d) (%.5f), READY (%d) (%.5f), SUSP_READY (%d) (%.5f), BLOCKED (%d) (%.5f), SUSP_BLOCKED (%d) (%.5f), EXEC (%d) (%.5f), EXIT (%d) (%.5f)",
+        proceso->me[0],
+        proceso->mt[0],
+        proceso->me[1],
+        proceso->mt[1],
+        proceso->me[2],
+        proceso->mt[2],
+        proceso->me[3],
+        proceso->mt[3],
+        proceso->me[4],
+        proceso->mt[4],
+        proceso->me[5],
+        proceso->mt[5],
+        proceso->me[6],
+        proceso->mt[6]);
 
     if (sem_post(&procesos_pendientes) == -1) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.

@@ -1,6 +1,8 @@
 #ifndef UTILS_COMUNICACIONES_H
 #define UTILS_COMUNICACIONES_H
+#include <pthread.h>
 #include <utils/init.h>
+#include <utils/logs.h>
 
 enum codigo_operacion {
     CONEXION_IO,
@@ -13,7 +15,12 @@ enum codigo_operacion {
     RESPUESTA_NUEVA_INSTRUCCION,
     SOLICITUD_ACCESO_TABLA_PAGINAS,
     RESPUESTA_ACCESO_TABLA_PAGINAS,
-    ESCRITURA_LECTURA_USUARIO,
+    SOLICITUD_ESCRITURA_USUARIO,
+    RESPUESTA_ESCRITURA_USUARIO,
+    SOLICITUD_LECTURA_USUARIO,
+    RESPUESTA_LECTURA_USUARIO,
+    SOLICITUD_LECTURA_PAGINA_COMPLETA,
+    RESPUESTA_LECTURA_PAGINA_COMPLETA,
     CONEXION_KERNEL_MEMORIA,
     SOLICITUD_IO,
     RESPUESTA_IO,
@@ -38,9 +45,16 @@ typedef struct {
     t_buffer * buffer;
 } t_paquete;
 
+typedef struct {
+    int socket_escucha;
+    void * (*manejador_conexion_inicial)(void *);
+} argumentos_escuchar_nuevas_conexiones;
+
 int crear_conexion(char * ip, char * puerto);
 int crear_servidor_escucha(char * puerto, bool bloqueante);
 int crear_servidor_escucha_con_config(char * config_asociada_al_puerto, bool bloqueante);
+void * escuchar_nuevas_conexiones(void * _argumentos);
+void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void * (*manejador_conexion_inicial)(void *));
 t_paquete * crear_paquete(enum codigo_operacion codigo_operacion, t_buffer * buffer);
 void destruir_paquete(t_paquete * paquete);
 ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags);

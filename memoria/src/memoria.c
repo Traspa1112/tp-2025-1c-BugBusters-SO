@@ -109,6 +109,25 @@ void inicializar_memoria() {
     pthread_mutex_init(&mtx_diccionario_procesos, NULL);
 }
 
+char * lectura_memoria_usuario(uint32_t frame, uint32_t offset, uint32_t longitud_contenido) {
+    char * memoria_a_leer = ((char *)calcular_puntero_con_frame(frame)) + offset;
+    char * aux = malloc(longitud_contenido + 1);
+    *aux = '\0';
+    strncat(aux, memoria_a_leer, longitud_contenido);
+
+    espero_retardo();
+
+    return aux;
+}
+
+void escritura_memoria_usuario(uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido) {
+    char * memoria_a_escribir = ((char *)calcular_puntero_con_frame(frame)) + offset;
+
+    strncpy(memoria_a_escribir, contenido, longitud_contenido);
+
+    espero_retardo();
+}
+
 uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
@@ -119,8 +138,8 @@ uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]) {
     t_tabla_paginas * tabla_actual = proceso->tabla_inicial;
     int i = 0;
     while (i < memconfig.cantidad_niveles - 1) {
+        espero_retardo();
         proceso->metricas->accesos_tablas++;
-        sleep(memconfig.retardo_memoria);
         if (tabla_actual->elementos == NULL) {
             log_error_and_abort(logger, "Se intento acceder a una tabla de paginas sin entradas");
             return -1;
@@ -128,7 +147,8 @@ uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]) {
         tabla_actual = *(((t_tabla_paginas **)(tabla_actual->elementos)) + entradas_tablas[i]);
         i++;
     }
-    return **(((int **)(tabla_actual->elementos)) + entradas_tablas[i]);
+    int ** paginas = (int **)(tabla_actual->elementos);
+    return *paginas[entradas_tablas[i]];
 }
 
 // No se libera el char * que devuelve, es liberado cuando se destruye el proceso
@@ -141,6 +161,7 @@ char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
         log_error_and_abort(logger, "El PC es mayor a las instrucciones disponibles del proceso %d, PC: %d", pid_original, pc);
         return NULL;
     }
+    espero_retardo();
     return proceso->instrucciones[pc];
 }
 
@@ -180,9 +201,11 @@ void liberar_proceso(uint32_t pid_original) {
     // Libero el proceso en si
     free(proceso);
     free(pid);
+
+    espero_retardo();
 }
 
-void hacer_memory_dump_proceso(int pid_original) {
+void hacer_memory_dump_proceso(uint32_t pid_original) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
@@ -218,10 +241,12 @@ void hacer_memory_dump_proceso(int pid_original) {
     free(timestamp);
     free(nombre_archivo);
     free(ruta_archivo);
+
+    espero_retardo();
 }
 
 // Devuelve 1 si se pudo crear el proceso, 0 si no
-uint8_t crear_proceso(int pid_original, char * codigo, int tamanio) {
+uint8_t crear_proceso(uint32_t pid_original, char * codigo, int tamanio) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
 
@@ -240,7 +265,7 @@ uint8_t crear_proceso(int pid_original, char * codigo, int tamanio) {
     // Crea la estructura principal del proceso
     t_proceso * proceso = (t_proceso *)malloc(sizeof(t_proceso));
     if (proceso == NULL) {
-        log_error_and_abort(logger, "No hay memoria suficiente para crear la estructura principal del proceso %d", pid_original);
+        log_error_and_abort(logger, "No hay memoria suficiente para crear la estructura principal del proceso %u", pid_original);
         return 0;
     }
 
@@ -250,22 +275,27 @@ uint8_t crear_proceso(int pid_original, char * codigo, int tamanio) {
     // Creo la estructura para guardar las metricas y las inicializo todas
     proceso->metricas = (t_metricas *)malloc(sizeof(t_metricas));
     if (proceso->metricas == NULL) {
-        log_error_and_abort(logger, "No hay memoria suficiente para crear la estructura de metricas del proceso %d", pid_original);
+        log_error_and_abort(logger, "No hay memoria suficiente para crear la estructura de metricas del proceso %u", pid_original);
         return 0;
     }
     inicializar_metricas(proceso->metricas);
 
     // Leo y guardo las instrucciones
-    proceso->instrucciones = leer_instrucciones(codigo, &(proceso->cantidad_instrucciones));
+    char * path = malloc(strlen(codigo) + strlen(memconfig.direccion_carpeta_instrucciones) + 1);
+    *path = '\0';
+    strncat(path, memconfig.direccion_carpeta_instrucciones, strlen(memconfig.direccion_carpeta_instrucciones) + 1);
+    strncat(path, codigo, strlen(codigo) + 1);
+    proceso->instrucciones = leer_instrucciones(path, &(proceso->cantidad_instrucciones));
+    free(path);
 
     // Creo las tablas de paginas y asigno los frames de la memoria principar
     proceso->tabla_inicial = (t_tabla_paginas *)malloc(sizeof(t_tabla_paginas));
     if (proceso->tabla_inicial == NULL) {
-        log_error_and_abort(logger, "No hay memoria suficiente para crear la tabla inicial del proceso %d", pid_original);
+        log_error_and_abort(logger, "No hay memoria suficiente para crear la tabla inicial del proceso %u", pid_original);
         return 0;
     }
     if (crear_tablas_y_asignar_frames(proceso->tabla_inicial, cantidad_paginas, 1)) {
-        log_error_and_abort(logger, "Hubo un problema al asignar frames al proceso %d", pid_original);
+        log_error_and_abort(logger, "Hubo un problema al asignar frames al proceso %u", pid_original);
         return 0;
     }
 
@@ -276,6 +306,8 @@ uint8_t crear_proceso(int pid_original, char * codigo, int tamanio) {
     pthread_mutex_lock(&mtx_diccionario_procesos);
     dictionary_put(procesos, pid, proceso);
     pthread_mutex_unlock(&mtx_diccionario_procesos);
+
+    espero_retardo();
 
     free(pid);
     return 1;
@@ -344,43 +376,47 @@ void inicializar_metricas(t_metricas * metricas) {
 int crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, int cantidad_paginas, int nivel_tabla) {
     if (nivel_tabla == memconfig.cantidad_niveles) {
         // Reservo memoria para los puunteros a los frames
-        tabla_actual->elementos = calloc(memconfig.entradas_por_tabla, sizeof(int *));
+        tabla_actual->elementos = (void **)calloc(memconfig.entradas_por_tabla, sizeof(int *));
         if (tabla_actual->elementos == NULL) {
             log_error_and_abort(logger, "No se pudo asignar memoria para los punteros de las paginas");
             return 1;
         }
+        int ** paginas = (int **)tabla_actual->elementos;
 
         // Asigno cada pagina a un frame tantas veces como entradas pueda tener la tabla o hasta que se asignen todas las paginas
         int i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
+            int * pagina = paginas[i];
+            pagina = malloc(sizeof(int));
             int frame = asignar_frame();
             if (frame == -1) {
                 log_error_and_abort(logger, "No se pudo asignar frames para las paginas");
                 return 1;
             }
-            *((int *)tabla_actual->elementos[i]) = frame;
+            *pagina = frame;
             cantidad_paginas--;
             i++;
         }
         return cantidad_paginas;
     } else {
         // Reservo memoria para los punteros del siguiente nivel
-        tabla_actual->elementos = calloc(memconfig.entradas_por_tabla, sizeof(t_tabla_paginas *));
+        tabla_actual->elementos = (void **)calloc(memconfig.entradas_por_tabla, sizeof(t_tabla_paginas *));
         if (tabla_actual->elementos == NULL) {
             log_error_and_abort(logger, "No se pudo asignar memoria para los punteros de las tablas de paginas");
             return 1;
         }
+        t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
 
         // Creo recursivamente las tablas hijas tantas como entradas pueda tener la tabla o hasta que no haya mas paginas para asignar
         int i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
-            t_tabla_paginas * tabla_hija = (t_tabla_paginas *)*(((t_tabla_paginas **)(tabla_actual->elementos)) + i); // TODO Ver si esto funciona, aritmetica de punteros con void* es rara
+            t_tabla_paginas * tabla_hija = tablas_hijas[i];
             tabla_hija = malloc(sizeof(t_tabla_paginas));
             if (tabla_hija == NULL) {
                 log_error_and_abort(logger, "No se pudo asignar memoria para las tablas de paginas");
                 return 1;
             }
-            cantidad_paginas = crear_tablas_y_asignar_frames((t_tabla_paginas *)tabla_actual->elementos[i], cantidad_paginas, nivel_tabla + 1);
+            cantidad_paginas = crear_tablas_y_asignar_frames(tabla_hija, cantidad_paginas, nivel_tabla + 1);
             i++;
         }
         return cantidad_paginas;
@@ -399,8 +435,10 @@ void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, int nivel_
     if (nivel_tabla == memconfig.cantidad_niveles) {
         // Primero libero los frames de la memoria principal
         int i = 0;
-        while (i < memconfig.entradas_por_tabla && tabla_actual->elementos[i] != NULL) {
-            liberar_frame(*((int *)tabla_actual->elementos[i]));
+        int ** paginas = (int **)tabla_actual->elementos;
+        while (i < memconfig.entradas_por_tabla && paginas[i] != NULL) {
+            liberar_frame(*paginas[i]);
+            free(paginas[i]);
             i++;
         }
 
@@ -409,9 +447,10 @@ void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, int nivel_
     } else {
         // Llamo para que las tablas hijas liberen a sus hijas y luego libero las mismas
         int i = 0;
+        t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
         while (i < memconfig.entradas_por_tabla) {
-            destruir_tablas_y_liberar_frames((t_tabla_paginas *)tabla_actual->elementos[i], nivel_tabla + 1);
-            free(tabla_actual->elementos[i]);
+            destruir_tablas_y_liberar_frames(tablas_hijas[i], nivel_tabla + 1);
+            free(tablas_hijas[i]);
             i++;
         }
 
@@ -429,15 +468,17 @@ void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual
     if (nivel_tabla == memconfig.cantidad_niveles) {
         // Se hace el dump escribiendo todo lo que hay en la pagina en el archivo
         int i = 0;
+        int ** paginas = (int **)tabla_actual->elementos;
         while (i < memconfig.entradas_por_tabla) {
-            fprintf(archivo, "%s", (char *)calcular_puntero_con_frame(*((int *)tabla_actual->elementos[i]))); // TODO Chequear si esto imprime todo lo que tenga en memoria el void*
+            fprintf(archivo, "%s", (char *)calcular_puntero_con_frame(*paginas[i])); // TODO Chequear si esto imprime todo lo que tenga en memoria el void*
             i++;
         }
     } else {
         // Se recorren recursivamente las tablas hijas
         int i = 0;
+        t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
         while (i < memconfig.entradas_por_tabla) {
-            recorrer_tablas_y_hacer_dump(archivo, (t_tabla_paginas *)tabla_actual->elementos[i], nivel_tabla + 1);
+            recorrer_tablas_y_hacer_dump(archivo, tablas_hijas[i], nivel_tabla + 1);
             i++;
         }
     }
@@ -483,4 +524,8 @@ void liberar_frame(int i) {
     pthread_mutex_lock(&mtx_bitmap_frames);
     bitarray_clean_bit(bitmap_frames, i);
     pthread_mutex_unlock(&mtx_bitmap_frames);
+}
+
+void espero_retardo() {
+    usleep(memconfig.retardo_memoria * 1000);
 }
