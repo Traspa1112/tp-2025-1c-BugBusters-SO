@@ -12,5 +12,6 @@ void * manejar_cpu(void * client_socket_fd_ptr);
 void obtener_instruccion(t_paquete * paquete);
 void escritura_lectura_usuario(t_paquete * paquete);
 void acceso_tabla_paginas(t_paquete * paquete);
+void escritura_usuario(t_paquete * paquete);
 
 #endif

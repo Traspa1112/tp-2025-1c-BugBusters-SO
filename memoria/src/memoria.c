@@ -109,6 +109,13 @@ void inicializar_memoria() {
     pthread_mutex_init(&mtx_diccionario_procesos, NULL);
 }
 
+void escritura_memoria_usuario(uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido){
+    sleep(memconfig.retardo_memoria);
+    char * memoria_a_escribir = ((char *)calcular_puntero_con_frame(frame)) + offset;
+    
+    strncpy(memoria_a_escribir, contenido, longitud_contenido);
+}
+
 uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);

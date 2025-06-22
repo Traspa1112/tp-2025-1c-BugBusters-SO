@@ -69,5 +69,6 @@ void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual
 void hacer_memory_dump_proceso(int pid_original);
 char * recuperar_instruccion(uint32_t pid_original, uint32_t pc);
 uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]);
+void escritura_memoria_usuario(uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
 
 #endif
