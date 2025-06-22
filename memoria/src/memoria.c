@@ -263,7 +263,12 @@ uint8_t crear_proceso(int pid_original, char * codigo, int tamanio) {
     inicializar_metricas(proceso->metricas);
 
     // Leo y guardo las instrucciones
-    proceso->instrucciones = leer_instrucciones(codigo, &(proceso->cantidad_instrucciones));
+    char * path = malloc(strlen(codigo) + strlen(memconfig.direccion_carpeta_instrucciones) + 1);
+    *path = '\0';
+    strncat(path, memconfig.direccion_carpeta_instrucciones, strlen(memconfig.direccion_carpeta_instrucciones) + 1);
+    strncat(path, codigo, strlen(codigo) + 1);
+    proceso->instrucciones = leer_instrucciones(path, &(proceso->cantidad_instrucciones));
+    free(path);
 
     // Creo las tablas de paginas y asigno los frames de la memoria principar
     proceso->tabla_inicial = (t_tabla_paginas *)malloc(sizeof(t_tabla_paginas));
@@ -351,43 +356,46 @@ void inicializar_metricas(t_metricas * metricas) {
 int crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, int cantidad_paginas, int nivel_tabla) {
     if (nivel_tabla == memconfig.cantidad_niveles) {
         // Reservo memoria para los puunteros a los frames
-        tabla_actual->elementos = calloc(memconfig.entradas_por_tabla, sizeof(int *));
+        tabla_actual->elementos = (void**)calloc(memconfig.entradas_por_tabla, sizeof(int *));
         if (tabla_actual->elementos == NULL) {
             log_error_and_abort(logger, "No se pudo asignar memoria para los punteros de las paginas");
             return 1;
         }
+        int ** paginas = (int**) tabla_actual->elementos;
 
         // Asigno cada pagina a un frame tantas veces como entradas pueda tener la tabla o hasta que se asignen todas las paginas
         int i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
+            int * pagina = paginas[i];
             int frame = asignar_frame();
             if (frame == -1) {
                 log_error_and_abort(logger, "No se pudo asignar frames para las paginas");
                 return 1;
             }
-            *((int *)tabla_actual->elementos[i]) = frame;
+            *pagina = frame;
             cantidad_paginas--;
             i++;
         }
         return cantidad_paginas;
     } else {
         // Reservo memoria para los punteros del siguiente nivel
-        tabla_actual->elementos = calloc(memconfig.entradas_por_tabla, sizeof(t_tabla_paginas *));
+        tabla_actual->elementos = (void**)calloc(memconfig.entradas_por_tabla, sizeof(t_tabla_paginas *));
         if (tabla_actual->elementos == NULL) {
             log_error_and_abort(logger, "No se pudo asignar memoria para los punteros de las tablas de paginas");
             return 1;
         }
+        t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
 
         // Creo recursivamente las tablas hijas tantas como entradas pueda tener la tabla o hasta que no haya mas paginas para asignar
         int i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
-            t_tabla_paginas * tabla_hija = (t_tabla_paginas *)*(((t_tabla_paginas **)(tabla_actual->elementos)) + i); // TODO Ver si esto funciona, aritmetica de punteros con void* es rara
+            t_tabla_paginas * tabla_hija = tablas_hijas[i]; // TODO Ver si esto funciona, aritmetica de punteros con void* es rara
             tabla_hija = malloc(sizeof(t_tabla_paginas));
             if (tabla_hija == NULL) {
                 log_error_and_abort(logger, "No se pudo asignar memoria para las tablas de paginas");
                 return 1;
             }
-            cantidad_paginas = crear_tablas_y_asignar_frames((t_tabla_paginas *)tabla_actual->elementos[i], cantidad_paginas, nivel_tabla + 1);
+            cantidad_paginas = crear_tablas_y_asignar_frames(tabla_hija, cantidad_paginas, nivel_tabla + 1);
             i++;
         }
         return cantidad_paginas;
