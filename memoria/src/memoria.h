@@ -1,6 +1,6 @@
-#ifndef MEMORIA_MAIN_H_
+#ifndef MEMORIA_MEMORIA_H_
 
-#define MEMORIA_MAIN_H_
+#define MEMORIA_MEMORIA_H_
 
 #include <commons/bitarray.h>
 #include <commons/collections/dictionary.h>
@@ -49,10 +49,18 @@ typedef struct {
     int cantidad_paginas;
 } t_proceso;
 
+enum archivo_operacion {
+    ESCRITURA_SWAP,
+    LECTURA_SWAP,
+    MEMORY_DUMP
+};
+
 bool verificar_configuracion(char * key);
 bool es_puerto_valido(int port);
 void inicializar_configuracion();
 void inicializar_memoria();
+void inicializar_swap();
+void finalizar_memoria();
 int crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, int cantidad_paginas, int nivel_tabla);
 void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, int nivel_tabla);
 void * calcular_puntero_con_frame(int frame);
@@ -65,12 +73,16 @@ uint8_t crear_proceso(uint32_t pid, char * codigo, int tamanio);
 void liberar_proceso(uint32_t pid);
 char * int_a_cadena(int numero);
 char * obtener_timestamp();
-void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual, int nivel_tabla);
 void hacer_memory_dump_proceso(uint32_t pid_original);
 char * recuperar_instruccion(uint32_t pid_original, uint32_t pc);
 uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]);
 void escritura_memoria_usuario(uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
 char * lectura_memoria_usuario(uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
-void espero_retardo();
-
+void espero_retardo_memoria();
+t_proceso * obtener_proceso(uint32_t pid_original);
+void hacer_suspencion_proceso(uint32_t pid_original);
+void hacer_dessuspencion_proceso(uint32_t pid_original);
+void recorrer_tablas_con_archivo(FILE * archivo, t_tabla_paginas * tabla_actual, int nivel_tabla, enum archivo_operacion codigo);
+int asignar_bloque_swap();
+void liberar_bloque_swap(int i);
 #endif

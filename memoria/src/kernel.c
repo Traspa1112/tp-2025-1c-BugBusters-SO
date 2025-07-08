@@ -30,7 +30,7 @@ void * manejar_kernel(void * client_socket_fd_ptr) {
         break;
     }
     default: {
-        log_error_and_abort(logger, "Codigo de operacion desconocido %u", paquete->codigo_operacion);
+        log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
     }
     }
 
@@ -50,10 +50,9 @@ void nuevo_proceso(t_paquete * paquete) {
 
     enviar_paquete_confirmacion_kernel(pid, exito, RESPUESTA_CREACION_PROCESO_EN_MEMORIA);
 
-    if(exito){
+    if (exito) {
         log_info(logger, "## PID: %u - Proceso Creado - Tamaño: %u", pid, tamanio);
-    }
-    else{
+    } else {
         log_info(logger, "## PID: %u - No se pudo crear proceso - Tamaño: %u", pid, tamanio);
     }
 }
@@ -73,20 +72,18 @@ void suspender_proceso(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
 
-    enviar_paquete_confirmacion_kernel(pid, 1, RESPUESTA_ENVIO_PROCESO_A_SWAP);
+    hacer_suspencion_proceso(pid);
 
-    // TODO: suspender proceso
+    enviar_paquete_confirmacion_kernel(pid, 1, RESPUESTA_ENVIO_PROCESO_A_SWAP);
 }
 
 void dessuspender_proceso(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
 
-    int exito = 1; // TODO enviar valor de exito verdadero
+    hacer_dessuspencion_proceso(pid);
 
-    enviar_paquete_confirmacion_kernel(pid, exito, RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL);
-
-    // TODO: des-suspender proceso
+    enviar_paquete_confirmacion_kernel(pid, 1, RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL);
 }
 
 void memory_dump_proceso(t_paquete * paquete) {
@@ -109,7 +106,7 @@ void enviar_paquete_confirmacion_kernel(uint32_t pid, uint8_t exito, enum codigo
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_kernel, paquete, 0);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta al modulo solicitante");
     }
 
     destruir_paquete(paquete);

@@ -31,7 +31,7 @@ void * manejar_cpu(void * client_socket_fd_ptr) {
         break;
     }
     default: {
-        log_error_and_abort(logger, "Codigo de operacion desconocido %u", paquete->codigo_operacion);
+        log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
         return NULL;
     }
     }
@@ -58,7 +58,7 @@ void obtener_instruccion(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error(logger, "[MEMORIA] - Error al enviar respuesta al modulo solicitante");
     }
 
     destruir_paquete(paquete_respuesta);
@@ -70,7 +70,7 @@ void acceso_tabla_paginas(t_paquete * paquete) {
     for (int i = 0; i < memconfig.cantidad_niveles; i++) {
         entradas_tablas[i] = buffer_read_uint32(paquete->buffer);
         if (entradas_tablas[i] > memconfig.entradas_por_tabla) {
-            log_error_and_abort(logger, "Se intento acceder a una entrada de tabla que no existe %d", entradas_tablas[i]);
+            log_error_and_abort(logger, "[MEMORIA] - Se intento acceder a una entrada de tabla que no existe %d", entradas_tablas[i]);
             return;
         }
     }
@@ -88,7 +88,7 @@ void acceso_tabla_paginas(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error(logger, "[MEMORIA] - Error al enviar respuesta al modulo solicitante");
     }
 
     destruir_paquete(paquete_respuesta);
@@ -111,7 +111,7 @@ void escritura_usuario(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error(logger, "[MEMORIA] - Error al enviar respuesta al modulo solicitante");
     }
 
     log_info(logger, "## PID: %u - Escritura - Dir. Física: %u %u - Tamaño: %u", pid, frame, offset, longitud);
@@ -136,7 +136,7 @@ void lectura_usuario(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error(logger, "[MEMORIA] - Error al enviar respuesta al modulo solicitante");
     }
 
     log_info(logger, "## PID: %u - Lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, offset, longitud);
@@ -159,7 +159,7 @@ void lectura_pagina_completa(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error(logger, "[MEMORIA] - Error al enviar respuesta al modulo solicitante");
     }
 
     log_info(logger, "## PID: %u - Lectura página completa - Frame: %u", pid, frame);
