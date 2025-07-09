@@ -20,13 +20,15 @@ t_bitarray * bitmap_frames; // Tiene el estado de los frames: 0 esta libre, 1 es
 
 int frames_totales;
 
-pthread_mutex_t mtx_asignacion_frames;
+pthread_mutex_t mtx_reserva_frames;
 int frames_disponibles;
 
 t_memconfig memconfig;
 
 pthread_mutex_t mtx_diccionario_procesos;
 t_dictionary * procesos;
+
+pthread_mutex_t mtx_swapfile;
 
 bool verificar_configuracion(char * key) {
     bool tiene_configuracion = config_has_property(config, key);
@@ -104,12 +106,95 @@ void inicializar_memoria() {
     }
     bitmap_frames = bitarray_create_with_mode(bitarray, tamanio_bitarray, LSB_FIRST);
 
-    pthread_mutex_init(&mtx_asignacion_frames, NULL);
-    pthread_mutex_init(&mtx_bitmap_frames, NULL);
-    pthread_mutex_init(&mtx_diccionario_procesos, NULL);
+    if (pthread_mutex_init(&mtx_reserva_frames, NULL)) {
+        log_error_and_abort(logger, "Error al inicializar el mutex de reserva de frames");
+        return;
+    }
+    if (pthread_mutex_init(&mtx_bitmap_frames, NULL)) {
+        log_error_and_abort(logger, "Error al inicializar el mutex de bitmap de frames");
+        return;
+    }
+    if (pthread_mutex_init(&mtx_diccionario_procesos, NULL)) {
+        log_error_and_abort(logger, "Error al inicializar el mutex de diccionario de procesos");
+        return;
+    }
+    if (pthread_mutex_init(&mtx_swapfile, NULL)) {
+        log_error_and_abort(logger, "Error al inicializar el mutex de swapfile");
+        return;
+    }
 }
 
-char * lectura_memoria_usuario(uint32_t frame, uint32_t offset, uint32_t longitud_contenido) {
+uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
+    // Lo convierto a char* para poder usarlo en el diccionario comodamente
+    char * pid = int_a_cadena(pid_original);
+    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    free(pid);
+
+    // Se fija si puede asignar los frames, los reserva si es posible
+    pthread_mutex_lock(&mtx_reserva_frames);
+    if (frames_disponibles < proceso->cantidad_paginas) {
+        pthread_mutex_unlock(&mtx_reserva_frames);
+        return (uint8_t)0;
+    }
+    frames_disponibles -= proceso->cantidad_paginas;
+    pthread_mutex_unlock(&mtx_reserva_frames);
+
+    proceso->metricas->subidas_memoria++;
+
+    FILE * swapfile = fopen(memconfig.direccion_archivo_swap, "rb+");
+    if (swapfile == NULL) {
+        log_error_and_abort(logger, "Error al abrir el archivo de swap");
+        return (uint8_t)0;
+    }
+
+    recorrer_tablas_y_recuperar_de_swap(swapfile, proceso->offsets_swap, proceso->tabla_inicial, 1);
+
+    fclose(swapfile);
+    queue_destroy_and_destroy_elements(proceso->offsets_swap, free);
+    proceso->offsets_swap = NULL;
+
+    espero_retardo_swap();
+
+    return (uint8_t)1;
+}
+
+void enviar_proceso_a_swap(uint32_t pid_original) {
+    // Lo convierto a char* para poder usarlo en el diccionario comodamente
+    char * pid = int_a_cadena(pid_original);
+    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    free(pid);
+
+    proceso->metricas->bajadas_swap++;
+
+    FILE * swapfile = fopen(memconfig.direccion_archivo_swap, "rb+");
+    if (swapfile == NULL) {
+        log_error_and_abort(logger, "Error al abrir el archivo de swap");
+        return;
+    }
+
+    proceso->offsets_swap = queue_create();
+
+    recorrer_tablas_y_llevar_a_swap(swapfile, proceso->offsets_swap, proceso->tabla_inicial, 1);
+
+    fclose(swapfile);
+
+    pthread_mutex_lock(&mtx_reserva_frames);
+    frames_disponibles += proceso->cantidad_paginas;
+    pthread_mutex_unlock(&mtx_reserva_frames);
+
+    proceso->esta_en_memoria = 0;
+
+    espero_retardo_swap();
+}
+
+char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido) {
+    // Lo convierto a char* para poder usarlo en el diccionario comodamente
+    char * pid = int_a_cadena(pid_original);
+    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    free(pid);
+
+    proceso->metricas->lecturas_memoria++;
+
     char * memoria_a_leer = ((char *)calcular_puntero_con_frame(frame)) + offset;
     char * aux = malloc(longitud_contenido + 1);
     *aux = '\0';
@@ -120,7 +205,14 @@ char * lectura_memoria_usuario(uint32_t frame, uint32_t offset, uint32_t longitu
     return aux;
 }
 
-void escritura_memoria_usuario(uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido) {
+void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido) {
+    // Lo convierto a char* para poder usarlo en el diccionario comodamente
+    char * pid = int_a_cadena(pid_original);
+    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    free(pid);
+
+    proceso->metricas->escrituras_memoria++;
+
     char * memoria_a_escribir = ((char *)calcular_puntero_con_frame(frame)) + offset;
 
     strncpy(memoria_a_escribir, contenido, longitud_contenido);
@@ -157,7 +249,7 @@ char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
     char * pid = int_a_cadena(pid_original);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
 
-    if (proceso->cantidad_instrucciones >= pc) {
+    if (pc >= proceso->cantidad_instrucciones) {
         log_error_and_abort(logger, "El PC es mayor a las instrucciones disponibles del proceso %d, PC: %d", pid_original, pc);
         return NULL;
     }
@@ -174,15 +266,15 @@ void liberar_proceso(uint32_t pid_original) {
     destruir_tablas_y_liberar_frames(proceso->tabla_inicial, 1);
 
     // Vuelvo a poner los frames como disponibles
-    pthread_mutex_lock(&mtx_asignacion_frames);
+    pthread_mutex_lock(&mtx_reserva_frames);
     frames_disponibles += proceso->cantidad_paginas;
-    pthread_mutex_unlock(&mtx_asignacion_frames);
+    pthread_mutex_unlock(&mtx_reserva_frames);
 
     // Libero la tabla inicial
     free(proceso->tabla_inicial);
 
     // Logueo las metricas
-    log_info(logger, "## PID: %d - Proceso Destruido - Métricas - Acc.T.Pag: %d; Inst.Sol.: %d; SWAP: %d; Mem.Prin.: %d; Lec.Mem.: %d; Esc.Mem.: %d", pid_original, proceso->metricas->accesos_tablas, proceso->metricas->instrucciones_solicitadas, proceso->metricas->bajadas_swap, proceso->metricas->subidas_memoria, proceso->metricas->lecturas_memoria, proceso->metricas->escrituras_memoria);
+    log_info(logger, "## PID: %u - Proceso Destruido - Métricas - Acc.T.Pag: %d; Inst.Sol.: %d; SWAP: %d; Mem.Prin.: %d; Lec.Mem.: %d; Esc.Mem.: %d", pid_original, proceso->metricas->accesos_tablas, proceso->metricas->instrucciones_solicitadas, proceso->metricas->bajadas_swap, proceso->metricas->subidas_memoria, proceso->metricas->lecturas_memoria, proceso->metricas->escrituras_memoria);
 
     // Libero la memoria de las metricas
     free(proceso->metricas);
@@ -192,6 +284,11 @@ void liberar_proceso(uint32_t pid_original) {
         free(proceso->instrucciones[i]);
     }
     free(proceso->instrucciones);
+
+    // Libero la lista de swap si esta existe
+    if (proceso->offsets_swap != NULL) {
+        queue_destroy_and_destroy_elements(proceso->offsets_swap, free);
+    }
 
     // Remuevo el proceso del diccionario
     pthread_mutex_lock(&mtx_diccionario_procesos);
@@ -231,6 +328,10 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
 
     // Se crea el archivo donde se va a hacer el dump
     FILE * archivo = fopen(ruta_archivo, "w");
+    if (archivo == NULL) {
+        log_error_and_abort(logger, "Error al crear el archivo de dump para el proceso PID: %d", pid_original);
+        return;
+    }
 
     // Se recorren las tablas, haciendo el dump en orden de las paginas
     recorrer_tablas_y_hacer_dump(archivo, proceso->tabla_inicial, 1);
@@ -254,19 +355,19 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, int tamanio) {
     int cantidad_paginas = round_up_division(tamanio, memconfig.tamanio_pagina);
 
     // Se fija si puede asignar los frames, los reserva si es posible
-    pthread_mutex_lock(&mtx_asignacion_frames);
+    pthread_mutex_lock(&mtx_reserva_frames);
     if (frames_disponibles < cantidad_paginas) {
-        pthread_mutex_unlock(&mtx_asignacion_frames);
-        return 0;
+        pthread_mutex_unlock(&mtx_reserva_frames);
+        return (uint8_t)0;
     }
     frames_disponibles -= cantidad_paginas;
-    pthread_mutex_unlock(&mtx_asignacion_frames);
+    pthread_mutex_unlock(&mtx_reserva_frames);
 
     // Crea la estructura principal del proceso
     t_proceso * proceso = (t_proceso *)malloc(sizeof(t_proceso));
     if (proceso == NULL) {
         log_error_and_abort(logger, "No hay memoria suficiente para crear la estructura principal del proceso %u", pid_original);
-        return 0;
+        return (uint8_t)0;
     }
 
     // Guardo la cantidad de paginas
@@ -276,7 +377,7 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, int tamanio) {
     proceso->metricas = (t_metricas *)malloc(sizeof(t_metricas));
     if (proceso->metricas == NULL) {
         log_error_and_abort(logger, "No hay memoria suficiente para crear la estructura de metricas del proceso %u", pid_original);
-        return 0;
+        return (uint8_t)0;
     }
     inicializar_metricas(proceso->metricas);
 
@@ -292,11 +393,11 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, int tamanio) {
     proceso->tabla_inicial = (t_tabla_paginas *)malloc(sizeof(t_tabla_paginas));
     if (proceso->tabla_inicial == NULL) {
         log_error_and_abort(logger, "No hay memoria suficiente para crear la tabla inicial del proceso %u", pid_original);
-        return 0;
+        return (uint8_t)0;
     }
     if (crear_tablas_y_asignar_frames(proceso->tabla_inicial, cantidad_paginas, 1)) {
         log_error_and_abort(logger, "Hubo un problema al asignar frames al proceso %u", pid_original);
-        return 0;
+        return (uint8_t)0;
     }
 
     // Flag de que el proceso tiene asignado frames en la memoria principal
@@ -310,7 +411,7 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, int tamanio) {
     espero_retardo();
 
     free(pid);
-    return 1;
+    return (uint8_t)1;
 }
 
 char ** leer_instrucciones(char * path, int * cantidad_instrucciones) {
@@ -448,7 +549,7 @@ void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, int nivel_
         // Llamo para que las tablas hijas liberen a sus hijas y luego libero las mismas
         int i = 0;
         t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
-        while (i < memconfig.entradas_por_tabla) {
+        while (i < memconfig.entradas_por_tabla && tablas_hijas[i] != NULL) {
             destruir_tablas_y_liberar_frames(tablas_hijas[i], nivel_tabla + 1);
             free(tablas_hijas[i]);
             i++;
@@ -469,16 +570,132 @@ void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual
         // Se hace el dump escribiendo todo lo que hay en la pagina en el archivo
         int i = 0;
         int ** paginas = (int **)tabla_actual->elementos;
-        while (i < memconfig.entradas_por_tabla) {
-            fprintf(archivo, "%s", (char *)calcular_puntero_con_frame(*paginas[i])); // TODO Chequear si esto imprime todo lo que tenga en memoria el void*
+        while (i < memconfig.entradas_por_tabla && paginas[i] != NULL) {
+            char * dump = mem_hexstring(calcular_puntero_con_frame(*paginas[i]), memconfig.tamanio_pagina);
+            fprintf(archivo, "%s\n", dump);
+            free(dump);
             i++;
         }
     } else {
         // Se recorren recursivamente las tablas hijas
         int i = 0;
         t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
-        while (i < memconfig.entradas_por_tabla) {
+        while (i < memconfig.entradas_por_tabla && tablas_hijas[i] != NULL) {
             recorrer_tablas_y_hacer_dump(archivo, tablas_hijas[i], nivel_tabla + 1);
+            i++;
+        }
+    }
+}
+
+// El nivel de la tabla inicial es 1
+void recorrer_tablas_y_llevar_a_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, int nivel_tabla) {
+    // Si la tabla no tiene elementos retorno directamente
+    if (tabla_actual->elementos == NULL) {
+        return;
+    }
+    if (nivel_tabla == memconfig.cantidad_niveles) {
+        // Se guardan todas las paginas en orden en el archivo swap
+        int i = 0;
+        int ** paginas = (int **)tabla_actual->elementos;
+        while (i < memconfig.entradas_por_tabla && paginas[i] != NULL) {
+            void * frame = calcular_puntero_con_frame(*paginas[i]);
+            pthread_mutex_lock(&mtx_swapfile);
+
+            // Hago un malloc al contador para guardarlo en la queue
+            uint32_t * contador = malloc(sizeof(uint32_t));
+            if (contador == NULL) {
+                pthread_mutex_unlock(&mtx_swapfile);
+                log_error_and_abort(logger, "No se pudo asignar memoria para el contador del swap");
+                return;
+            }
+            *contador = (uint32_t)0;
+
+            // Le asigno memoria a la variable necesaria para leer los flags de ocupacion del archivo
+            uint8_t * flag_ocupacion = (uint8_t *)malloc(sizeof(uint8_t));
+            if (flag_ocupacion == NULL) {
+                pthread_mutex_unlock(&mtx_swapfile);
+                log_error_and_abort(logger, "No se pudo asignar memoria para la variable para leer la flag del swap");
+                return;
+            }
+
+            // Se busca un espacio libre o el fin del archivo
+            while (!feof(archivo) && fread(flag_ocupacion, sizeof(uint8_t), 1, archivo)) {
+                fseek(archivo, memconfig.tamanio_pagina, SEEK_CUR);
+                (*contador)++;
+            }
+
+            // Si encontre un espacio libre, retrocedo un byte para setear la flag de ocupacion
+            if (!feof(archivo)) {
+                fseek(archivo, -1, SEEK_CUR);
+            }
+
+            queue_push(offsets_swap, contador); // No liberar contador, se libera cuando se destruye la lista
+
+            *flag_ocupacion = (uint8_t)1;
+            fwrite(flag_ocupacion, sizeof(uint8_t), 1, archivo);
+
+            fwrite(frame, memconfig.tamanio_pagina, 1, archivo);
+
+            fflush(archivo); // Se guarda pero no se cierra el archivo para seguir el puntero desde la posicion donde se guardo la ultima pagina
+            pthread_mutex_unlock(&mtx_swapfile);
+            free(flag_ocupacion);
+            liberar_frame(*paginas[i]);
+            i++;
+        }
+    } else {
+        // Se recorren recursivamente las tablas hijas
+        int i = 0;
+        t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
+        while (i < memconfig.entradas_por_tabla && tablas_hijas[i] != NULL) {
+            recorrer_tablas_y_llevar_a_swap(archivo, offsets_swap, tablas_hijas[i], nivel_tabla + 1);
+            i++;
+        }
+    }
+}
+
+// El nivel de la tabla inicial es 1
+void recorrer_tablas_y_recuperar_de_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, int nivel_tabla) {
+    if (nivel_tabla == memconfig.cantidad_niveles) {
+        // Se guardan todas las paginas en orden en el archivo swap
+        int i = 0;
+        int ** paginas = (int **)tabla_actual->elementos;
+        while (i < memconfig.entradas_por_tabla && !queue_is_empty(offsets_swap)) {
+            *paginas[i] = asignar_frame();
+            void * frame = calcular_puntero_con_frame(*paginas[i]);
+            pthread_mutex_lock(&mtx_swapfile);
+
+            // Recupero donde esta la pagina en swap
+            uint32_t * offset = (uint32_t *)queue_pop(offsets_swap);
+
+            // Le asigno memoria a la variable necesaria para escribir los flags de ocupacion del archivo (que va a ser 0 porque estamos liberando esas partes del swap)
+            uint8_t * flag_ocupacion = (uint8_t *)malloc(sizeof(uint8_t));
+            if (flag_ocupacion == NULL) {
+                pthread_mutex_unlock(&mtx_swapfile);
+                log_error_and_abort(logger, "No se pudo asignar memoria para la variable para leer la flag del swap");
+                return;
+            }
+            *flag_ocupacion = (uint8_t)0;
+
+            long offset_real = (long)memconfig.tamanio_pagina + (long)1;
+            offset_real *= (long)offset;
+
+            fseek(archivo, offset_real, SEEK_CUR);
+
+            fwrite(flag_ocupacion, sizeof(uint8_t), 1, archivo);
+            fread(frame, memconfig.tamanio_pagina, 1, archivo);
+
+            fflush(archivo); // Se guarda pero no se cierra el archivo para seguir el puntero desde la posicion donde se guardo la ultima pagina
+            pthread_mutex_unlock(&mtx_swapfile);
+            free(flag_ocupacion);
+            free(offset);
+            i++;
+        }
+    } else {
+        // Se recorren recursivamente las tablas hijas
+        int i = 0;
+        t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
+        while (i < memconfig.entradas_por_tabla && !queue_is_empty(offsets_swap)) {
+            recorrer_tablas_y_recuperar_de_swap(archivo, offsets_swap, tablas_hijas[i], nivel_tabla + 1);
             i++;
         }
     }
@@ -528,4 +745,8 @@ void liberar_frame(int i) {
 
 void espero_retardo() {
     usleep(memconfig.retardo_memoria * 1000);
+}
+
+void espero_retardo_swap() {
+    usleep(memconfig.retardo_swap * 1000);
 }

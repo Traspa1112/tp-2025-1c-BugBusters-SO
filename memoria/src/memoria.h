@@ -4,6 +4,8 @@
 
 #include <commons/bitarray.h>
 #include <commons/collections/dictionary.h>
+#include <commons/collections/queue.h>
+#include <commons/memory.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <utils/archivos.h>
@@ -47,6 +49,7 @@ typedef struct {
     char ** instrucciones;
     int cantidad_instrucciones;
     int cantidad_paginas;
+    t_queue * offsets_swap; // Guarda las posiciones a moverse desde la ultima pagina de swap para encontrar la siguiente (el primer elemento es la primera pagina)
 } t_proceso;
 
 bool verificar_configuracion(char * key);
@@ -69,8 +72,13 @@ void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual
 void hacer_memory_dump_proceso(uint32_t pid_original);
 char * recuperar_instruccion(uint32_t pid_original, uint32_t pc);
 uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]);
-void escritura_memoria_usuario(uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
-char * lectura_memoria_usuario(uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
+void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
+char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
+void enviar_proceso_a_swap(uint32_t pid_original);
+void recorrer_tablas_y_llevar_a_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, int nivel_tabla);
+uint8_t recuperar_proceso_de_swap(uint32_t pid_original);
+void recorrer_tablas_y_recuperar_de_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, int nivel_tabla);
 void espero_retardo();
+void espero_retardo_swap();
 
 #endif

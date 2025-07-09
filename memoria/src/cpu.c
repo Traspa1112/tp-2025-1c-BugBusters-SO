@@ -30,6 +30,10 @@ void * manejar_cpu(void * client_socket_fd_ptr) {
         lectura_pagina_completa(paquete);
         break;
     }
+    case SOLICITUD_ESCRITURA_PAGINA_COMPLETA: {
+        escritura_pagina_completa(paquete);
+        break;
+    }
     default: {
         log_error_and_abort(logger, "Codigo de operacion desconocido %u", paquete->codigo_operacion);
         return NULL;
@@ -58,7 +62,8 @@ void obtener_instruccion(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para obtener instruccion");
+        return;
     }
 
     destruir_paquete(paquete_respuesta);
@@ -88,7 +93,8 @@ void acceso_tabla_paginas(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para acceder a tabla de paginas");
+        return;
     }
 
     destruir_paquete(paquete_respuesta);
@@ -101,7 +107,7 @@ void escritura_usuario(t_paquete * paquete) {
     uint32_t longitud;
     char * data = buffer_read_string(paquete->buffer, &longitud);
 
-    escritura_memoria_usuario(frame, offset, data, longitud);
+    escritura_memoria_usuario(pid, frame, offset, data, longitud);
 
     t_buffer * buffer = buffer_create(sizeof(uint8_t));
 
@@ -111,7 +117,8 @@ void escritura_usuario(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para escribir en espacio de usuario");
+        return;
     }
 
     log_info(logger, "## PID: %u - Escritura - Dir. Física: %u %u - Tamaño: %u", pid, frame, offset, longitud);
@@ -126,7 +133,7 @@ void lectura_usuario(t_paquete * paquete) {
     uint32_t offset = buffer_read_uint32(paquete->buffer);
     uint32_t longitud = buffer_read_uint32(paquete->buffer);
 
-    char * lectura = lectura_memoria_usuario(frame, offset, longitud);
+    char * lectura = lectura_memoria_usuario(pid, frame, offset, longitud);
 
     t_buffer * buffer = buffer_create(buffer_calculate_string_size_on_buffer(lectura));
 
@@ -136,7 +143,8 @@ void lectura_usuario(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para leer espacio de usuario");
+        return;
     }
 
     log_info(logger, "## PID: %u - Lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, offset, longitud);
@@ -149,7 +157,7 @@ void lectura_pagina_completa(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     uint32_t frame = buffer_read_uint32(paquete->buffer);
 
-    char * lectura = lectura_memoria_usuario(frame, 0, memconfig.tamanio_pagina);
+    char * lectura = lectura_memoria_usuario(pid, frame, 0, memconfig.tamanio_pagina);
 
     t_buffer * buffer = buffer_create(buffer_calculate_string_size_on_buffer(lectura));
 
@@ -159,11 +167,42 @@ void lectura_pagina_completa(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para leer pagina completa");
+        return;
     }
 
     log_info(logger, "## PID: %u - Lectura página completa - Frame: %u", pid, frame);
 
     free(lectura);
+    destruir_paquete(paquete_respuesta);
+}
+
+void escritura_pagina_completa(t_paquete * paquete) {
+    uint32_t pid = buffer_read_uint32(paquete->buffer);
+    uint32_t frame = buffer_read_uint32(paquete->buffer);
+    uint32_t longitud;
+    char * data = buffer_read_string(paquete->buffer, &longitud);
+    if (longitud != memconfig.tamanio_pagina) {
+        log_error_and_abort(logger, "La longitud del contenido a escribir no es igual al tamanio de la pagina");
+        return;
+    }
+
+    escritura_memoria_usuario(pid, frame, 0, data, longitud);
+
+    t_buffer * buffer = buffer_create(sizeof(uint8_t));
+
+    buffer_add_uint8(buffer, (uint8_t)1);
+
+    t_paquete * paquete_respuesta = crear_paquete(RESPUESTA_ESCRITURA_PAGINA_COMPLETA, buffer);
+    ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
+
+    if (bytes_enviados <= 0) {
+        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para escribir pagina completa");
+        return;
+    }
+
+    log_info(logger, "## PID: %u - Escritura página completa - Frame: %u - Tamaño: %u", pid, frame, longitud);
+
+    free(data);
     destruir_paquete(paquete_respuesta);
 }
