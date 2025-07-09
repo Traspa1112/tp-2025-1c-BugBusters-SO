@@ -28,6 +28,10 @@ typedef struct {
 } t_memconfig;
 
 extern t_memconfig memconfig;
+extern t_bitarray * bitmap_frames;
+extern uint32_t frames_totales;
+extern uint32_t frames_disponibles;
+extern t_dictionary * procesos;
 
 typedef struct {
     void ** elementos;

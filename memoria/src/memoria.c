@@ -77,7 +77,9 @@ void inicializar_configuracion() {
 
     es_puerto_valido(memconfig.puerto_memoria);
 
-    crear_archivo_si_no_existe(memconfig.direccion_archivo_swap);
+    // Si existe el archivo de swap, lo sobreescribo
+    FILE * swap = fopen(memconfig.direccion_archivo_swap, "w");
+    fclose(swap);
     crear_directorio_si_no_existe(memconfig.direccion_carpeta_dump);
     crear_directorio_si_no_existe(memconfig.direccion_carpeta_instrucciones);
 }
@@ -137,6 +139,7 @@ void finalizar_memoria() {
     pthread_mutex_destroy(&mtx_diccionario_procesos);
     pthread_mutex_destroy(&mtx_reserva_frames);
     pthread_mutex_destroy(&mtx_swapfile);
+    remove(memconfig.direccion_archivo_swap);
     free(memoria_principal);
 }
 
@@ -429,6 +432,7 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, uint32_t tamanio) {
 
     // Flag de que el proceso tiene asignado frames en la memoria principal
     proceso->esta_en_memoria = 1;
+    proceso->offsets_swap = NULL;
 
     // Agrego el proceso al diccionario de procesos
     pthread_mutex_lock(&mtx_diccionario_procesos);
@@ -478,7 +482,7 @@ char ** leer_instrucciones(char * path, uint32_t * cantidad_instrucciones) {
         // Se asigna solo el espacio que se necesita, se le agrega 1 para agregar \0
         char * instruccion = (char *)malloc((longitud + 1));
         *instruccion = '\0';
-        strncat(instruccion, buffer, longitud + 1);
+        strncat(instruccion, buffer, longitud);
 
         // Se agrega la instruccion a las instrucciones del proceso
         instrucciones[i] = instruccion;
@@ -515,8 +519,8 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
         // Asigno cada pagina a un frame tantas veces como entradas pueda tener la tabla o hasta que se asignen todas las paginas
         uint32_t i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
-            uint32_t * pagina = paginas[i];
-            pagina = malloc(sizeof(uint32_t));
+            uint32_t * pagina = (uint32_t*)malloc(sizeof(uint32_t));
+            paginas[i] = pagina;
             uint32_t frame = asignar_frame();
             if (frame == UINT32_MAX) {
                 log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar frames para las paginas");
@@ -539,8 +543,8 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
         // Creo recursivamente las tablas hijas tantas como entradas pueda tener la tabla o hasta que no haya mas paginas para asignar
         int i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
-            t_tabla_paginas * tabla_hija = tablas_hijas[i];
-            tabla_hija = malloc(sizeof(t_tabla_paginas));
+            t_tabla_paginas * tabla_hija = (t_tabla_paginas *)malloc(sizeof(t_tabla_paginas));
+            tablas_hijas[i] = tabla_hija;
             if (tabla_hija == NULL) {
                 log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar memoria para las tablas de paginas");
                 return UINT32_MAX;
@@ -756,7 +760,7 @@ uint32_t asignar_frame() {
     if (i == frames_totales) {
         pthread_mutex_unlock(&mtx_bitmap_frames);
         log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar la pagina a un frame");
-        return -1;
+        return UINT32_MAX;
     }
 
     // Si lo encuentro cambio el bit en el bitmap

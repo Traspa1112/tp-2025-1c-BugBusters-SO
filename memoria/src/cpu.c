@@ -161,7 +161,7 @@ void lectura_pagina_completa(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     uint32_t frame = buffer_read_uint32(paquete->buffer);
 
-    char * lectura = lectura_memoria_usuario(pid, frame, (uint32_t)0, memconfig.tamanio_pagina);
+    char * lectura = lectura_memoria_usuario(pid, frame, (uint32_t)0U, memconfig.tamanio_pagina);
 
     t_buffer * buffer = buffer_create(buffer_calculate_string_size_on_buffer(lectura));
 
@@ -191,11 +191,11 @@ void escritura_pagina_completa(t_paquete * paquete) {
         return;
     }
 
-    escritura_memoria_usuario(pid, frame, (uint32_t)0, data, longitud);
+    escritura_memoria_usuario(pid, frame, (uint32_t)0U, data, longitud);
 
     t_buffer * buffer = buffer_create(sizeof(uint8_t));
 
-    buffer_add_uint8(buffer, (uint8_t)1);
+    buffer_add_uint8(buffer, (uint8_t)1U);
 
     t_paquete * paquete_respuesta = crear_paquete(RESPUESTA_ESCRITURA_PAGINA_COMPLETA, buffer);
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
