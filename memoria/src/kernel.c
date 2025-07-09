@@ -72,18 +72,26 @@ void suspender_proceso(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
 
-    hacer_suspencion_proceso(pid);
+    enviar_proceso_a_swap(pid);
 
     enviar_paquete_confirmacion_kernel(pid, 1, RESPUESTA_ENVIO_PROCESO_A_SWAP);
+
+    log_info(logger, "## PID: %u - Proceso suspendido", pid);
 }
 
 void dessuspender_proceso(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
 
-    hacer_dessuspencion_proceso(pid);
+    uint8_t exito = recuperar_proceso_de_swap(pid);
 
-    enviar_paquete_confirmacion_kernel(pid, 1, RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL);
+    enviar_paquete_confirmacion_kernel(pid, exito, RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL);
+
+    if (exito) {
+        log_info(logger, "## PID: %u - Proceso des-suspendido", pid);
+    } else {
+        log_info(logger, "## PID: %u - No se pudo des-suspender el proceso", pid);
+    }
 }
 
 void memory_dump_proceso(t_paquete * paquete) {
@@ -106,7 +114,8 @@ void enviar_paquete_confirmacion_kernel(uint32_t pid, uint8_t exito, enum codigo
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_kernel, paquete, 0);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta al modulo solicitante");
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta al kernel");
+        return;
     }
 
     destruir_paquete(paquete);
