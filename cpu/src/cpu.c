@@ -465,6 +465,7 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
 {
     t_buffer *buffer;
     instruccion_cpu_t instruccion;
+    uint32_t frame;
     t_list *argumentos;
 
     while (true)
@@ -499,6 +500,12 @@ static void ejecutar_proceso(int pc, int pid, char* id_cpu)
 
             char* direccion = (char *)list_get(argumentos, 0);
             char* arg_datos = (char *)list_get(argumentos, 1);
+
+            /* Decode instruccion */
+
+            log_info(logger, "## PID: %d - FETCH - Program Counter: %d", pid, pc);
+
+            direccion = obtener_direccion_fisica(pid, direccion);
 
             /* Executar instruccion */
             cpu_ejecutar_write(pid, direccion, arg_datos);

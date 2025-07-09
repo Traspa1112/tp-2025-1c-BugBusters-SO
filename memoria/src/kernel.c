@@ -30,7 +30,7 @@ void * manejar_kernel(void * client_socket_fd_ptr) {
         break;
     }
     default: {
-        log_error_and_abort(logger, "Codigo de operacion desconocido %u", paquete->codigo_operacion);
+        log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
     }
     }
 
@@ -114,7 +114,7 @@ void enviar_paquete_confirmacion_kernel(uint32_t pid, uint8_t exito, enum codigo
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_kernel, paquete, 0);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar respuesta al kernel");
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta al kernel");
         return;
     }
 

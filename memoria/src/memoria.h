@@ -1,6 +1,6 @@
-#ifndef MEMORIA_MAIN_H_
+#ifndef MEMORIA_MEMORIA_H_
 
-#define MEMORIA_MAIN_H_
+#define MEMORIA_MEMORIA_H_
 
 #include <commons/bitarray.h>
 #include <commons/collections/dictionary.h>
@@ -34,12 +34,12 @@ typedef struct {
 } t_tabla_paginas;
 
 typedef struct {
-    int accesos_tablas;
-    int instrucciones_solicitadas;
-    int bajadas_swap;
-    int subidas_memoria;
-    int lecturas_memoria;
-    int escrituras_memoria;
+    uint32_t accesos_tablas;
+    uint32_t instrucciones_solicitadas;
+    uint32_t bajadas_swap;
+    uint32_t subidas_memoria;
+    uint32_t lecturas_memoria;
+    uint32_t escrituras_memoria;
 } t_metricas;
 
 typedef struct {
@@ -47,8 +47,8 @@ typedef struct {
     bool esta_en_memoria;            //'Booleano' que indica si el proceso esta cargado en memoria o en swap
     t_metricas * metricas;
     char ** instrucciones;
-    int cantidad_instrucciones;
-    int cantidad_paginas;
+    uint32_t cantidad_instrucciones;
+    uint32_t cantidad_paginas;
     t_queue * offsets_swap; // Guarda las posiciones a moverse desde la ultima pagina de swap para encontrar la siguiente (el primer elemento es la primera pagina)
 } t_proceso;
 
@@ -56,29 +56,29 @@ bool verificar_configuracion(char * key);
 bool es_puerto_valido(int port);
 void inicializar_configuracion();
 void inicializar_memoria();
-int crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, int cantidad_paginas, int nivel_tabla);
-void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, int nivel_tabla);
-void * calcular_puntero_con_frame(int frame);
-int calcular_frame_con_puntero(void * puntero);
-int asignar_frame();
-void liberar_frame(int i);
+void finalizar_memoria();
+uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t cantidad_paginas, uint32_t nivel_tabla);
+void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla);
+void * calcular_puntero_con_frame(uint32_t frame);
+uint32_t calcular_frame_con_puntero(void * puntero);
+uint32_t asignar_frame();
+void liberar_frame(uint32_t i);
 void inicializar_metricas(t_metricas * metricas);
-char ** leer_instrucciones(char * path, int * cantidad_instrucciones);
-uint8_t crear_proceso(uint32_t pid, char * codigo, int tamanio);
+char ** leer_instrucciones(char * path, uint32_t * cantidad_instrucciones);
+uint8_t crear_proceso(uint32_t pid, char * codigo, uint32_t tamanio);
 void liberar_proceso(uint32_t pid);
-char * int_a_cadena(int numero);
-char * obtener_timestamp();
-void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual, int nivel_tabla);
 void hacer_memory_dump_proceso(uint32_t pid_original);
 char * recuperar_instruccion(uint32_t pid_original, uint32_t pc);
-uint32_t recuperar_frame(uint32_t pid_original, int entradas_tablas[]);
+uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]);
+void liberar_estructura_proceso(void * proceso);
 void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
 char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
 void enviar_proceso_a_swap(uint32_t pid_original);
-void recorrer_tablas_y_llevar_a_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, int nivel_tabla);
+void recorrer_tablas_y_llevar_a_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, uint32_t nivel_tabla);
 uint8_t recuperar_proceso_de_swap(uint32_t pid_original);
-void recorrer_tablas_y_recuperar_de_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, int nivel_tabla);
-void espero_retardo();
+void recorrer_tablas_y_recuperar_de_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, uint32_t nivel_tabla);
+void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual, uint32_t nivel_tabla);
+void espero_retardo_memoria();
 void espero_retardo_swap();
 
 #endif

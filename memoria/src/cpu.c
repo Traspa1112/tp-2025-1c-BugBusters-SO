@@ -35,7 +35,7 @@ void * manejar_cpu(void * client_socket_fd_ptr) {
         break;
     }
     default: {
-        log_error_and_abort(logger, "Codigo de operacion desconocido %u", paquete->codigo_operacion);
+        log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
         return NULL;
     }
     }
@@ -62,7 +62,7 @@ void obtener_instruccion(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para obtener instruccion");
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta a la cpu para obtener instruccion");
         return;
     }
 
@@ -71,17 +71,21 @@ void obtener_instruccion(t_paquete * paquete) {
 
 void acceso_tabla_paginas(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
-    int entradas_tablas[memconfig.cantidad_niveles];
-    for (int i = 0; i < memconfig.cantidad_niveles; i++) {
+    uint32_t entradas_tablas[memconfig.cantidad_niveles];
+    for (uint32_t i = 0; i < memconfig.cantidad_niveles; i++) {
         entradas_tablas[i] = buffer_read_uint32(paquete->buffer);
         if (entradas_tablas[i] > memconfig.entradas_por_tabla) {
-            log_error_and_abort(logger, "Se intento acceder a una entrada de tabla que no existe %d", entradas_tablas[i]);
+            log_error_and_abort(logger, "[MEMORIA] - Se intento acceder a una entrada de tabla que no existe %u", entradas_tablas[i]);
             return;
         }
     }
     destruir_paquete(paquete);
 
     uint32_t frame = recuperar_frame(pid, entradas_tablas);
+    if (frame == UINT32_MAX) {
+        log_error_and_abort(logger, "[MEMORIA] - Ocurrio un error al recuperar el frame");
+        return;
+    }
 
     t_buffer * buffer = buffer_create(sizeof(frame));
 
@@ -93,7 +97,7 @@ void acceso_tabla_paginas(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para acceder a tabla de paginas");
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta a la cpu para acceder a tabla de paginas");
         return;
     }
 
@@ -117,7 +121,7 @@ void escritura_usuario(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para escribir en espacio de usuario");
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta a la cpu para escribir en espacio de usuario");
         return;
     }
 
@@ -143,7 +147,7 @@ void lectura_usuario(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para leer espacio de usuario");
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta a la cpu para leer espacio de usuario");
         return;
     }
 
@@ -157,7 +161,7 @@ void lectura_pagina_completa(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     uint32_t frame = buffer_read_uint32(paquete->buffer);
 
-    char * lectura = lectura_memoria_usuario(pid, frame, 0, memconfig.tamanio_pagina);
+    char * lectura = lectura_memoria_usuario(pid, frame, (uint32_t)0, memconfig.tamanio_pagina);
 
     t_buffer * buffer = buffer_create(buffer_calculate_string_size_on_buffer(lectura));
 
@@ -167,7 +171,7 @@ void lectura_pagina_completa(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para leer pagina completa");
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta a la cpu para leer pagina completa");
         return;
     }
 
@@ -183,11 +187,11 @@ void escritura_pagina_completa(t_paquete * paquete) {
     uint32_t longitud;
     char * data = buffer_read_string(paquete->buffer, &longitud);
     if (longitud != memconfig.tamanio_pagina) {
-        log_error_and_abort(logger, "La longitud del contenido a escribir no es igual al tamanio de la pagina");
+        log_error_and_abort(logger, "[MEMORIA] - La longitud del contenido a escribir no es igual al tamanio de la pagina");
         return;
     }
 
-    escritura_memoria_usuario(pid, frame, 0, data, longitud);
+    escritura_memoria_usuario(pid, frame, (uint32_t)0, data, longitud);
 
     t_buffer * buffer = buffer_create(sizeof(uint8_t));
 
@@ -197,7 +201,7 @@ void escritura_pagina_completa(t_paquete * paquete) {
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar respuesta a la cpu para escribir pagina completa");
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta a la cpu para escribir pagina completa");
         return;
     }
 

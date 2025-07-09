@@ -12,6 +12,7 @@ int main(int argc, char * argv[]) {
     while (true) {
     }
 
+    finalizar_memoria();
     finalizar_servidor(server_socket_fd);
 
     return EXIT_SUCCESS;

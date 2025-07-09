@@ -92,11 +92,13 @@ void * ejecutar_io(void * _instancia) {
     if (proceso->estado == BLOCKED) {
         cambiar_estado(proceso, READY);
         pthread_mutex_unlock(&(proceso->lock_estado));
+        log_info(logger, "## (%u) finalizó IO y pasa a READY", proceso->pid);
         planificador_corto_plazo.manejar_proceso_listo(proceso);
     } else {
         // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
         cambiar_estado(proceso, SUSP_READY);
         pthread_mutex_unlock(&(proceso->lock_estado));
+        log_info(logger, "## (%u) finalizó IO y pasa a SUSP_READY", proceso->pid); // En los logs mínimos decía que debía decir "y pasa a READY", pero entendemos que no sería correcto
         (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(proceso);
     }
 
@@ -199,6 +201,7 @@ void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     }
 
     cambiar_estado_con_lock(pcb, BLOCKED);
+    log_info("## (%u) - Bloqueado por IO: %s", pcb->pid, nombre_io);
     planificador_mediano_plazo.manejar_proceso_bloqueado(pcb);
 
     proceso_en_espera_t * proceso_en_espera = malloc(sizeof(proceso_en_espera_t));
