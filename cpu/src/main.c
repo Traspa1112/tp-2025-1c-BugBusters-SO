@@ -227,7 +227,7 @@ int main(int argc, char* argv[]) {
 
     inicializar_tlb((uint32_t)cantidad_de_entradas, (uint32_t)cantidad_niveles, (uint32_t)tamanio_pagina, algoritmo_reemplazo_tlb_);
 
-    hilo_cpu = crear_hilo_cpu(id_cpu);
+    hilo_cpu = crear_hilo_cpu();
 
     // Espera a que finalice la CPU
     pthread_join(hilo_cpu, NULL);

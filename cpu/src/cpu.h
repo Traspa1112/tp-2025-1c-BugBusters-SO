@@ -85,10 +85,9 @@ void liberar_estado_proceso(estado_proceso_t* estado_proceso);
 /**
  * Crea el hilo que atiende la CPU y su operacion.
  * 
- * @param   id_cpu      ID de la CPU. 
  * @return  Referencia al hilo de la CPU.
  * @throw   SIGABRT
  */
-pthread_t crear_hilo_cpu(char*  id_cpu);
+pthread_t crear_hilo_cpu(void);
 
 #endif
