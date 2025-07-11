@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <semaphore.h>
 #include <instrucciones.h>
+#include <memoria/mmu.h>
 #include <memoria/memoria.h>
 
 struct cpu
@@ -196,6 +197,38 @@ static syscall_t *crear_syscall(tipo_syscall_t tipo, syscall_data_t *data)
     return syscall;
 }
 
+static void inicializar_estado_cpu()
+{
+    if(estado_cpu.syscall != NULL)
+    {
+        liberar_syscall(estado_cpu.syscall);
+    }
+
+    estado_cpu.pid = -1;
+    estado_cpu.interrupciones_pendientes = false;
+    estado_cpu.syscall = NULL;
+}
+
+static void esperar_proceso_disponible()
+{
+    sem_wait(&process_allocated);
+}
+
+static void notificar_proceso_disponible()
+{
+    sem_post(&process_allocated);
+}
+
+static void esperar_cpu_disponible()
+{
+    sem_wait(&cpu_disponible);
+}
+
+static void notificar_cpu_disponible()
+{
+    sem_post(&cpu_disponible);
+}
+
 /**
  * ##########################################
  * # Interfaz con el cliente del dispatcher #
@@ -205,7 +238,7 @@ static syscall_t *crear_syscall(tipo_syscall_t tipo, syscall_data_t *data)
 estado_proceso_t *despachar_proceso(uint32_t id_proceso, uint32_t pc)
 {
     // Esperar a CPU disponible
-    sem_wait(&cpu_disponible);
+    esperar_cpu_disponible();
 
     estado_proceso_t *estado_proceso = malloc(sizeof(estado_proceso_t));
     if (estado_proceso == NULL)
@@ -213,7 +246,7 @@ estado_proceso_t *despachar_proceso(uint32_t id_proceso, uint32_t pc)
         log_error_and_abort(logger, "Error al asignar memoria al estado de proceso");
     }
 
-    inicializar_estado_cpu(&estado_cpu);
+    inicializar_estado_cpu();
 
     // Context switch
     estado_cpu.pid = id_proceso;
@@ -221,11 +254,11 @@ estado_proceso_t *despachar_proceso(uint32_t id_proceso, uint32_t pc)
     estado_cpu.interrupciones_pendientes = false;
 
     // Postear proceso con nuevo contexto de CPU
-    sem_post(&process_allocated);
+    notificar_proceso_disponible();
 
     // Esperar a que la CPU termine nuevamente, sea porque fue notificada de una interrupcion
     // O porque el proceso eligio salir.
-    sem_wait(&cpu_disponible);
+    esperar_cpu_disponible();
 
     estado_proceso->pid = estado_cpu.pid;
     estado_proceso->pc = estado_cpu.pc;
@@ -316,10 +349,36 @@ static inline void cpu_ejecutar_noop(uint32_t pid)
  */
 static void cpu_ejecutar_write(uint32_t pid, uint32_t direccion_fisica, char *datos)
 {
-    memoria_escribir(pid, direccion_fisica, datos);
+    uint32_t direccion_logica = (uint32_t)atoi(direccion_fisica);
+    uint32_t desplazamiento;
+    uint32_t marco = obtener_marco(pid, direccion_logica, &desplazamiento);
 
-    printf("PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", pid, direccion_fisica, datos);
-    log_info(logger, "PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", pid, direccion_fisica, datos);
+    log_info(logger, "PID: %d - Acción: ESCRIBIR - Dirección Física: %d:%d - Valor: %s", pid, marco, desplazamiento, datos);
+
+    size_t tamanio_marco = memoria_tamanio_marco();
+    char* contenido = (char*)malloc(sizeof(char) * tamanio_marco);
+    size_t tamanio_datos = strlen(datos);
+    while (tamanio_datos > 0)
+    {
+        strncpy(contenido, datos, tamanio_datos);
+        size_t escrito;
+        if(tamanio_datos == tamanio_marco && desplazamiento == 0)
+        {
+            escrito = memoria_escribir_marco(pid, marco, contenido);
+        } else {
+            escrito = memoria_escribir(pid, marco, desplazamiento, contenido);
+        }
+        
+        if(escrito <= 0)
+        {
+            log_error_and_abort(logger, "Error al escribir. PID: %d - Dirección Física: %d:%d - Valor: %s", pid, marco, desplazamiento, contenido);
+        }
+
+        tamanio_datos -= escrito;
+        direccion_logica += escrito;
+        marco = obtener_marco(pid, direccion_logica, &desplazamiento);
+    }
+    free(contenido);
 }
 
 /**
@@ -327,18 +386,42 @@ static void cpu_ejecutar_write(uint32_t pid, uint32_t direccion_fisica, char *da
  */
 static void cpu_ejecutar_read(uint32_t pid, char *direccion, char *tamanio)
 {
-    uint32_t direccion_fisica = (uint32_t)atoi(direccion);
-    size_t tamanio_datos = (size_t)atoi(tamanio);
-    char* datos = NULL;
+    uint32_t direccion_logica = (uint32_t)atoi(direccion);
+    uint32_t desplazamiento;
+    uint32_t marco = obtener_marco(pid, direccion_logica, &desplazamiento);
+    uint32_t desplazamiento_original = desplazamiento;
+    uint32_t marco_original = marco;
 
-    bool leido = memoria_leer(pid, direccion_fisica, tamanio_datos, &datos);
-    if(!leido)
+    size_t tamanio_datos = (size_t)atoi(tamanio);
+    char* datos = malloc(tamanio_datos + 1);
+
+    size_t tamanio_marco = memoria_tamanio_marco();
+    char* posicion_actual = datos;
+    while(tamanio_datos > 0)
     {
-        log_error_and_abort(logger, "Fallo al leer!");
+        size_t leido;
+        if(tamanio_datos == tamanio_marco && desplazamiento == 0)
+        {
+            leido = memoria_leer_marco(pid, marco, posicion_actual);
+        } else {
+            leido = memoria_leer(pid, marco, desplazamiento, tamanio_datos, posicion_actual);
+        }
+
+        if(leido <= 0)
+        {
+            log_error_and_abort(logger, "Error al leer. PID: %d - Dirección Física: %d:%d", pid, marco, desplazamiento);
+        }
+
+        tamanio_datos -= leido;
+        direccion_logica += leido;
+        posicion_actual += leido;
+        marco = obtener_marco(pid, direccion_logica, &desplazamiento);
     }
 
-    printf("PID: %d - Acción: LEER - Dirección Física: %d - Valor: %s", pid, direccion_fisica, datos);
-    log_info(logger, "PID: %d - Acción: LEER - Dirección Física: %d - Valor: %s", pid, direccion_fisica, datos);
+    // Cierro el string
+    *posicion_actual = 0;
+
+    log_info(logger, "PID: %d - Acción: LEER - Dirección Física: %d:%d - Valor: %s", pid, marco_original, desplazamiento_original, datos);
 }
 
 /**
@@ -391,37 +474,15 @@ static void cpu_ejecutar_exit(uint32_t pid)
     cpu_configurar_syscall(crear_syscall(SYSCALL_EXIT, NULL));
 }
 
-void inicializar_estado_cpu()
-{
-    estado_cpu.pid = -1;
-    estado_cpu.interrupciones_pendientes = false;
-    estado_cpu.syscall = NULL;
-}
-
-static void esperar_proceso_disponible()
-{
-    sem_wait(&process_allocated);
-}
-
-static void esperar_cpu_disponible()
-{
-    sem_wait(&cpu_disponible);
-}
-
-static void notificar_cpu_disponible()
-{
-    sem_post(&cpu_disponible);
-}
-
-static bool cargar_proxima_instruccion(struct cpu * estado_cpu, instruccion_cpu_t *instruccion, t_list **argumentos)
+static bool cargar_proxima_instruccion(instruccion_cpu_t *instruccion, t_list **argumentos)
 {
     t_buffer *buffer = NULL;
 
     /* Buscar operacion con el PC actual */
     // Log obligatorio
-    log_info(logger, "## PID: %d - FETCH - Program Counter: %d", estado_cpu->pid, estado_cpu->pc);
+    log_info(logger, "## PID: %d - FETCH - Program Counter: %d", estado_cpu.pid, estado_cpu.pc);
 
-    bool fetch_ok = memoria_obtener_instruccion(estado_cpu->pc, &buffer);
+    bool fetch_ok = memoria_obtener_instruccion(estado_cpu.pc, &buffer);
     if (!fetch_ok)
     {
         if (buffer != NULL)
@@ -429,12 +490,12 @@ static bool cargar_proxima_instruccion(struct cpu * estado_cpu, instruccion_cpu_
             buffer_destroy(buffer);
         }
 
-        log_error(logger, "Error al obtener instrucción en el PC: %d", estado_cpu->pc);
+        log_error(logger, "Error al obtener instrucción en el PC: %d", estado_cpu.pc);
         return false;
     }
 
     /* Decodificar operacion */
-    *instruccion = decodificar_instruccion(buffer, argumentos); // Saque & por warning
+    *instruccion = decodificar_instruccion(buffer, argumentos);
     if (buffer != NULL)
     {
         buffer_destroy(buffer);
@@ -443,15 +504,15 @@ static bool cargar_proxima_instruccion(struct cpu * estado_cpu, instruccion_cpu_
     return true;
 }
 
-static bool ejecutar_instruccion(struct cpu * estado_cpu, instruccion_cpu_t instruccion, t_list *argumentos)
+static bool ejecutar_instruccion(instruccion_cpu_t instruccion, t_list *argumentos)
 {
-    log_info(logger, "## PID: %d - Ejecutando: <INSTRUCCION> <PARAMS>", estado_cpu->pid);
+    log_info(logger, "## PID: %d - Ejecutando: <INSTRUCCION> <PARAMS>", estado_cpu.pid);
 
     switch (instruccion)
     {
     case INSTR_NOOP:
     {
-        cpu_ejecutar_noop(estado_cpu->pid);
+        cpu_ejecutar_noop(estado_cpu.pid);
         break;
     }
 
@@ -467,13 +528,11 @@ static bool ejecutar_instruccion(struct cpu * estado_cpu, instruccion_cpu_t inst
 
         /* Decode instruccion */
 
-        log_info(logger, "## PID: %d - FETCH - Program Counter: %d", estado_cpu->pid, estado_cpu->pc);
+        log_info(logger, "## PID: %d - FETCH - Program Counter: %d", estado_cpu.pid, estado_cpu.pc);
         
 
-        uint32_t direccion_fisica = obtener_direccion_fisica(estado_cpu->pid, atoi(direccion));
-
         /* Executar instruccion */
-        cpu_ejecutar_write(estado_cpu->pid, direccion_fisica, arg_datos);
+        cpu_ejecutar_write(estado_cpu.pid, direccion, arg_datos);
 
         list_remove_and_destroy_element(argumentos, 1, free);
         break;
@@ -490,7 +549,7 @@ static bool ejecutar_instruccion(struct cpu * estado_cpu, instruccion_cpu_t inst
         char *arg_tamanio = (char *)list_get(argumentos, 1);
 
         /* Executar instruccion */
-        cpu_ejecutar_read(estado_cpu->pid, direccion, arg_tamanio);
+        cpu_ejecutar_read(estado_cpu.pid, direccion, arg_tamanio);
 
         break;
     }
@@ -505,7 +564,7 @@ static bool ejecutar_instruccion(struct cpu * estado_cpu, instruccion_cpu_t inst
         char *nuevo_pc = (char *)list_get(argumentos, 0);
 
         /* Executar instruccion */
-        cpu_ejecutar_goto(estado_cpu->pid, nuevo_pc);
+        cpu_ejecutar_goto(estado_cpu.pid, nuevo_pc);
 
         break;
     }
@@ -521,7 +580,7 @@ static bool ejecutar_instruccion(struct cpu * estado_cpu, instruccion_cpu_t inst
         char *tiempo = (char *)list_get(argumentos, 1);
 
         /* Executar instruccion */
-        cpu_ejecutar_io(estado_cpu->pid, nombre_dispositivo, tiempo);
+        cpu_ejecutar_io(estado_cpu.pid, nombre_dispositivo, tiempo);
 
         list_remove_and_destroy_element(argumentos, 0, free);
 
@@ -541,7 +600,7 @@ static bool ejecutar_instruccion(struct cpu * estado_cpu, instruccion_cpu_t inst
         char *tamanio_proceso = (char *)list_get(argumentos, 1);
 
         /* Executar instruccion */
-        cpu_ejecutar_init_proc(estado_cpu->pid, nombre_archivo, tamanio_proceso);
+        cpu_ejecutar_init_proc(estado_cpu.pid, nombre_archivo, tamanio_proceso);
 
         list_remove_and_destroy_element(argumentos, 0, free);
         break;
@@ -549,13 +608,13 @@ static bool ejecutar_instruccion(struct cpu * estado_cpu, instruccion_cpu_t inst
 
     case INSTR_DUMP_MEMORY:
     {
-        cpu_ejecutar_dump_memory(estado_cpu->pid);
+        cpu_ejecutar_dump_memory(estado_cpu.pid);
         break;
     }
 
     case INSTR_EXIT:
     {
-        cpu_ejecutar_exit(estado_cpu->pid);
+        cpu_ejecutar_exit(estado_cpu.pid);
         return false;
     }
     }
@@ -580,13 +639,13 @@ static void *cpu(void *args)
         for (;;)
         {
             // Obtener & decodificar instrucción siguiente
-            if (!cargar_proxima_instruccion(&estado_cpu, &instruccion, &argumentos))
+            if (!cargar_proxima_instruccion(&instruccion, &argumentos))
             {
                 log_error_and_abort(logger, "Error al cargar instrucción");
             }
 
             // Ejecutar instruccion siguiente
-            bool continua_proceso = ejecutar_instruccion(&estado_cpu, instruccion, argumentos);
+            bool continua_proceso = ejecutar_instruccion(instruccion, argumentos);
 
             // Validar interrupciones
             if (!continua_proceso || hay_interrupciones_pendientes())
@@ -604,21 +663,12 @@ static void *cpu(void *args)
     return NULL;
 }
 
-pthread_t crear_hilo_cpu(char *id_cpu)
+pthread_t crear_hilo_cpu(void)
 {
-    char *copia_id_cpu = malloc(strlen(id_cpu) + 1);
-    if (copia_id_cpu == NULL)
-    {
-        log_error_and_abort(logger, "No se pudo crear variable para el nombre de la CPU");
-    }
-
-    strcpy(copia_id_cpu, (const char *)id_cpu);
-
     pthread_t hilo;
-    int error_code = pthread_create(&hilo, NULL, cpu, copia_id_cpu);
+    int error_code = pthread_create(&hilo, NULL, cpu, NULL);
     if (error_code != 0)
     {
-        free(copia_id_cpu);
         log_error_and_abort(logger, "Error al crear hilo de la CPU! Error: \"%s\"", strerror(error_code));
     }
 

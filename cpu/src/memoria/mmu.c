@@ -1,5 +1,6 @@
-#include <memoria/mmu.h>
 #include <memoria/memoria.h>
+#include <memoria/mmu.h>
+#include <memoria/cache.h>
 
 static uint32_t obtener_numero_de_pagina(uint32_t direccion_logica)
 {
@@ -23,7 +24,7 @@ static uint32_t obtener_marco_memoria(uint32_t pid, uint32_t pagina, uint32_t di
 {
     uint32_t* entradas = (uint32_t*)calloc(cantidad_niveles, sizeof(uint32_t));
     
-    for(uint32_t nivel = 0; nivel < cantidad_niveles; nivel++)
+    for(size_t nivel = 0; nivel < cantidad_niveles; nivel++)
     {
         entradas[nivel] = entrada_tabla_nivel(nivel, pagina, cantidad_niveles, entradas_por_tabla, tamanio_pagina);
     }
@@ -35,9 +36,13 @@ static uint32_t obtener_marco_memoria(uint32_t pid, uint32_t pagina, uint32_t di
     return marco;
 }
 
-uint32_t obtener_direccion_fisica(uint32_t pid, uint32_t direccion_logica)
+uint32_t obtener_marco(uint32_t pid, uint32_t direccion_logica, uint32_t* desplazamiento)
 {
-    uint32_t desplazamiento = obtener_desplazamiento(direccion_logica);
+    if(desplazamiento != NULL)
+    {
+        *desplazamiento = obtener_desplazamiento(direccion_logica);
+    }
+
     uint32_t pagina = obtener_numero_de_pagina(direccion_logica);
 
     uint32_t marco;
@@ -52,5 +57,5 @@ uint32_t obtener_direccion_fisica(uint32_t pid, uint32_t direccion_logica)
         cache_guardar_marco(pagina, marco);
     }
 
-    return marco + desplazamiento;
+    return marco;
 }

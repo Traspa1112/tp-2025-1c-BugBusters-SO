@@ -3,6 +3,12 @@
 #include <utils/comunicaciones.h>
 
 static int fd_memoria;
+static size_t tamanio_marco;
+
+size_t memoria_tamanio_marco(void) 
+{
+    return tamanio_marco;
+}
 
 uint32_t cantidad_niveles;
 uint32_t tamanio_pagina;
@@ -57,7 +63,7 @@ uint32_t memoria_obtener_marco(uint32_t pid, const uint32_t* const entradas_tabl
     t_buffer* buffer = buffer_create(sizeof(uint32_t)* (1 + cantidad_entradas));
     buffer_add_uint32(buffer, pid);
 
-    for(uint32_t nivel = 0; nivel < cantidad_entradas; nivel++)
+    for(size_t nivel = 0; nivel < cantidad_entradas; nivel++)
     {
         buffer_add_uint32(buffer, entradas_tabla_pagina[nivel]);
     }
@@ -89,86 +95,180 @@ uint32_t memoria_obtener_marco(uint32_t pid, const uint32_t* const entradas_tabl
     return frame;
 }
 
-bool memoria_escribir(uint32_t pid, uint32_t direccion_fisica, const char* const datos) 
+size_t memoria_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, const char* const data) 
 {
-    uint32_t marco = direccion_fisica / tamanio_pagina;
-    uint32_t desplazamiento = direccion_fisica % tamanio_pagina;
+    size_t tamanio_datos = strlen(data) + 1;
 
-    t_buffer* buffer = buffer_create(sizeof(pid) + sizeof(marco) + sizeof(desplazamiento) + buffer_calculate_string_size_on_buffer((char *)datos));
+    if(desplazamiento + tamanio_datos > tamanio_marco)
+    {
+        log_error(logger, "Desplazamiento inválido: PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, desplazamiento, tamanio_datos);
+        return false;
+    }
+
+    size_t tamanio_datos_buffer = buffer_calculate_string_size_on_buffer((char*)data);
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 3 + tamanio_datos_buffer);// PID, Frame, Offset, Datos, Tamaño a escribir
     buffer_add_uint32(buffer, pid);
     buffer_add_uint32(buffer, marco);
     buffer_add_uint32(buffer, desplazamiento);
-    buffer_add_string(buffer, (char *)datos);
+    buffer_add_string(buffer, (char*)data);
 
-    t_paquete * paquete = crear_paquete(SOLICITUD_ESCRITURA_USUARIO, buffer); // TODO: Revisar si es pagina completa o usuario
-    ssize_t bytes_enviados = enviar_paquete(fd_memoria, paquete, 0);
+    t_paquete* paquete = crear_paquete(SOLICITUD_ESCRITURA_USUARIO, buffer);
+    ssize_t enviados = enviar_paquete(fd_memoria, paquete, 0);
     /* destruir_paquete(1) ya destruye el buffer internamente */
     destruir_paquete(paquete);
     paquete = NULL;
     buffer = NULL;
-    if(bytes_enviados <= 0){
-        log_error_and_abort(logger, "Error al enviar solicitud de escritura");
-        return false;
+    if(enviados <= 0)
+    {
+        log_error_and_abort(logger, "Error al enviar solicitud de escritura de datos:  PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, desplazamiento, tamanio_datos);
     }
 
     paquete = recibir_paquete(fd_memoria);
-    if(paquete == NULL){
-        log_error_and_abort(logger, "Error al recibir la respuesta de escritura. PID=%d", pid);
-        return false;
+    if(paquete == NULL) 
+    {
+        log_error_and_abort(logger, "Error al recibir la confirmacion de escritura. PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, desplazamiento, tamanio_datos);
     }
 
-    if (paquete->codigo_operacion != RESPUESTA_ESCRITURA_USUARIO){
-        log_error_and_abort(logger, "Código de operación desconocido. PID=%d", pid);
-        return false;
+    if (paquete->codigo_operacion != RESPUESTA_ESCRITURA_USUARIO)
+    {
+        log_error_and_abort(logger, "Código de operación desconocido. PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, desplazamiento, tamanio_datos);
     }
 
-    return true;
+    uint8_t escrito = buffer_read_uint8(paquete->buffer);
+    destruir_paquete(paquete);
+    return escrito == 1;
 }
 
-bool memoria_leer(uint32_t pid, uint32_t direccion_fisica, size_t length, char** datos)
+size_t memoria_escribir_marco(uint32_t pid, uint32_t marco, const char* const data)
 {
-    uint32_t marco = direccion_fisica / tamanio_pagina;
-    uint32_t desplazamiento = direccion_fisica % tamanio_pagina;
+    size_t tamanio_datos = strlen(data) + 1;
 
-    t_buffer* buffer = buffer_create(sizeof(pid) + sizeof(marco) + sizeof(desplazamiento) + sizeof(length));
+    if(tamanio_datos > tamanio_marco)
+    {
+        log_error(logger, "Desplazamiento inválido: PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, 0, tamanio_datos);
+        return false;
+    }
+
+    size_t tamanio_datos_buffer = buffer_calculate_string_size_on_buffer((char*)data);
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 3 + tamanio_datos_buffer);// PID, Frame, Offset, Datos, Tamaño a escribir
     buffer_add_uint32(buffer, pid);
     buffer_add_uint32(buffer, marco);
-    buffer_add_uint32(buffer, desplazamiento);
-    buffer_add_uint32(buffer, length);
+    buffer_add_string(buffer, (char*)data);
 
-    t_paquete * paquete = crear_paquete(SOLICITUD_LECTURA_USUARIO, buffer); // TODO: Revisar si es pagina completa o usuario
-    ssize_t bytes_enviados = enviar_paquete(fd_memoria, paquete, 0);
+    t_paquete* paquete = crear_paquete(SOLICITUD_ESCRITURA_PAGINA_COMPLETA, buffer);
+    ssize_t enviados = enviar_paquete(fd_memoria, paquete, 0);
     /* destruir_paquete(1) ya destruye el buffer internamente */
     destruir_paquete(paquete);
     paquete = NULL;
     buffer = NULL;
-
-    if(bytes_enviados <= 0){
-        log_error_and_abort(logger, "Error al enviar solicitud de lectura");
-        *datos = NULL;
-        return false;
+    if(enviados <= 0)
+    {
+        log_error_and_abort(logger, "Error al enviar solicitud de escritura de datos:  PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, 0, tamanio_datos);
     }
 
     paquete = recibir_paquete(fd_memoria);
-    if(paquete == NULL){
-        log_error_and_abort(logger, "Error al recibir respuesta de lectura. PID=%d", pid);
-        *datos = NULL;
+    if(paquete == NULL) 
+    {
+        log_error_and_abort(logger, "Error al recibir la confirmacion de escritura. PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, 0, tamanio_datos);
+    }
+
+    if (paquete->codigo_operacion != RESPUESTA_ESCRITURA_PAGINA_COMPLETA)
+    {
+        log_error_and_abort(logger, "Código de operación desconocido. PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, 0, tamanio_datos);
+    }
+
+    uint8_t escrito = buffer_read_uint8(paquete->buffer);
+    destruir_paquete(paquete);
+    return escrito == 1;
+}
+
+size_t memoria_leer(uint32_t pid, uint32_t marco, uint32_t desplazamiento, size_t tamanio, char* const data)
+{
+    if(desplazamiento + tamanio > tamanio_marco)
+    {
+        log_error(logger, "Tamaño mayor a tamaño de página: PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, marco, 0, tamanio);
         return false;
     }
 
-    if (paquete->codigo_operacion != RESPUESTA_LECTURA_USUARIO){
-        log_error_and_abort(logger, "Código de operación desconocido. PID=%d", pid);
-        *datos = NULL;
-        return false;
+    size_t tamanio_datos_buffer = buffer_calculate_string_size_on_buffer(data);
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 3 + tamanio_datos_buffer);// PID, Frame, Offset, Datos, Tamaño a escribir
+    buffer_add_uint32(buffer, pid);
+    buffer_add_uint32(buffer, marco);
+    buffer_add_uint32(buffer, desplazamiento);
+    buffer_add_uint32(buffer, (uint32_t)tamanio);
+
+    t_paquete* paquete = crear_paquete(SOLICITUD_LECTURA_USUARIO, buffer);
+    ssize_t enviados = enviar_paquete(fd_memoria, paquete, 0);
+    /* destruir_paquete(1) ya destruye el buffer internamente */
+    destruir_paquete(paquete);
+    paquete = NULL;
+    buffer = NULL;
+    if(enviados <= 0)
+    {
+        log_error_and_abort(logger, "Error al enviar solicitud de lectura de datos:  PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, marco, desplazamiento, tamanio);
     }
 
-    uint32_t tamanio_string = 0;
-    char* linea = buffer_read_string(paquete->buffer, &tamanio_string);
+    paquete = recibir_paquete(fd_memoria);
+    if(paquete == NULL) 
+    {
+        log_error_and_abort(logger, "Error al recibir la confirmacion de lectura. PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, marco, desplazamiento, tamanio);
+    }
+
+    if (paquete->codigo_operacion != RESPUESTA_LECTURA_USUARIO)
+    {
+        log_error_and_abort(logger, "Código de operación desconocido. PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, marco, desplazamiento, tamanio);
+    }
+
+    size_t tamanio_leido;
+    char* marco_contenido = buffer_read_string(paquete->buffer, (uint32_t*)&tamanio_leido);
+    if(data != NULL)
+    {
+        strncpy(data, marco_contenido, tamanio_leido);
+    }
 
     destruir_paquete(paquete);
 
-    *datos = linea;
-    return true;
+    return tamanio_leido;
+}
+
+size_t memoria_leer_marco(uint32_t pid, uint32_t marco, char* data)
+{
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 2);// PID, Frame
+    buffer_add_uint32(buffer, pid);
+    buffer_add_uint32(buffer, marco);
+
+    t_paquete* paquete = crear_paquete(SOLICITUD_LECTURA_PAGINA_COMPLETA, buffer);
+    ssize_t enviados = enviar_paquete(fd_memoria, paquete, 0);
+    /* destruir_paquete(1) ya destruye el buffer internamente */
+    destruir_paquete(paquete);
+    paquete = NULL;
+    buffer = NULL;
+    if(enviados <= 0)
+    {
+        log_error_and_abort(logger, "Error al enviar solicitud de lectura de datos:  PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, marco, 0, tamanio_marco);
+    }
+
+    paquete = recibir_paquete(fd_memoria);
+    if(paquete == NULL) 
+    {
+        log_error_and_abort(logger, "Error al recibir la confirmacion de lectura. PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, marco, 0, tamanio_marco);
+    }
+
+    if (paquete->codigo_operacion != RESPUESTA_LECTURA_PAGINA_COMPLETA)
+    {
+        log_error_and_abort(logger, "Código de operación desconocido. PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, marco, 0, tamanio_marco);
+    }
+
+    size_t tamanio_leido;
+    char* marco_contenido = buffer_read_string(paquete->buffer, (uint32_t*)&tamanio_leido);
+    if(data != NULL)
+    {
+        strncpy(data, marco_contenido, tamanio_leido);
+    }
+
+    destruir_paquete(paquete);
+
+    return tamanio_leido;
 }
 
 void inicializar_memoria(const char* ip, const char* puerto)

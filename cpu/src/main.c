@@ -228,7 +228,7 @@ int main(int argc, char* argv[]) {
     inicializar_tlb((uint32_t)cantidad_de_entradas_tlb, algoritmo_reemplazo_tlb);
 
     int cantidad_de_entradas_cache = config_get_int_value((t_config *) configuracion, KEY_ENTRADAS_CACHE);
-    char * algoritmo_reemplazo = config_get_string_value((t_config *) configuracion, KEY_REEMPLAZO_CACHE);
+    algoritmo_reemplazo = config_get_string_value((t_config *) configuracion, KEY_REEMPLAZO_CACHE);
 
     algoritmo_reemplazo_cache_t algoritmo_reemplazo_cache;
 
@@ -238,10 +238,9 @@ int main(int argc, char* argv[]) {
         algoritmo_reemplazo_cache = CACHE_CLOCK_M;
     }
 
-    inicializar_cache((uint32_t)cantidad_de_entradas_cache, algoritmo_reemplazo_cache)
-    
+    //inicializar_cache((uint32_t)cantidad_de_entradas_cache, algoritmo_reemplazo_cache);
 
-    hilo_cpu = crear_hilo_cpu(id_cpu);
+    hilo_cpu = crear_hilo_cpu();
 
     // Espera a que finalice la CPU
     pthread_join(hilo_cpu, NULL);
