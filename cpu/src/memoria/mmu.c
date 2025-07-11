@@ -1,6 +1,7 @@
 #include <memoria/memoria.h>
 #include <memoria/mmu.h>
 #include <memoria/cache.h>
+#include <memoria/tlb.h>
 
 static uint32_t obtener_numero_de_pagina(uint32_t direccion_logica)
 {

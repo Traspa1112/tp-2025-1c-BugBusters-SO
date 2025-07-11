@@ -29,103 +29,12 @@ void inicializar_tlb(uint32_t cantidad_de_entradas, algoritmo_reemplazo_tlb_t al
     }
 }
 
-static uint32_t consultar_marco_memoria_fisica(uint32_t pid, uint32_t pagina)
+bool tlb_obtener_marco(uint32_t pagina, uint32_t* marco)
 {
-    //return memoria_acceso_tabla_paginas(pid, pagina);
-    return (uint32_t)0;
+    return false;
 }
 
-static tlb_entry_t* obtener_entrada_libre() {
-    tlb_entry_t* entrada = NULL;
-
-    tlb_entry_t* menos_usado = NULL;
-    tlb_entry_t* mas_antiguo = NULL;
-
-    for (size_t i = 0; i < cantidad_entradas; i++)
-    {
-        tlb_entry_t* entrada_tabla = tlb[i];
-        // Busco la primer entrada inválida (libre)
-        if(menos_usado == NULL) {
-            // Asigno el primero como ultimo usado
-            menos_usado = entrada_tabla;
-        } else if(menos_usado->ultimo_acceso > entrada_tabla->ultimo_acceso) {
-            // Guardo esta entrada si su ultimo acceso es mas viejo
-            menos_usado = entrada_tabla;
-        }
-
-        if(mas_antiguo == NULL) {
-            // Guardo esta entrada si es la primera entrada
-            mas_antiguo = entrada_tabla;
-        } else if(mas_antiguo->creacion > entrada_tabla->creacion) {
-            // Guardo esta entrada si su creacion es anterior a la mas vieja encontrada
-            mas_antiguo = entrada_tabla;
-        }
-
-        if(!entrada_tabla->valido) {
-            entrada = entrada_tabla;
-            break;
-        }
-    }
-
-    if(entrada != NULL) {
-        return entrada;
-    }
-
-    // Desalojar alguna víctima según el criterio elegido
-    switch (algoritmo_reemplazo_entradas)
-    {
-    case TLB_FIFO:
-        mas_antiguo->valido = false;
-        entrada = mas_antiguo;
-        break;
-
-    case TLB_LRU:
-        menos_usado->valido = false;
-        menos_usado = entrada;
-        break;
-    }
+void tlb_guardar_marco(uint32_t pagina, uint32_t marco)
+{
     
-    return entrada;
-}
-
-uint32_t traducir_pagina_a_marco(uint32_t pid, uint32_t pagina) {
-    if (cantidad_entradas == 0)
-    {
-        return consultar_marco_memoria_fisica(pid, pagina);
-    }
-    
-    for (size_t i = 0; i < cantidad_entradas; i++)
-    {
-        tlb_entry_t* entrada = tlb[i];
-        // Saltearse paginas invalidas
-        if(!entrada->valido) {
-            continue;
-        }
-
-        if(entrada->pagina != pagina) {
-            continue;
-        }
-
-        // Para calculo de LRU
-        entrada->ultimo_acceso = (long)time(NULL);
-
-        log_info(logger, "PID: %d - TLB HIT - Pagina: %d", pid, pagina);
-
-        // Página encontrada
-        return entrada->marco;
-    }
-    
-    log_info(logger, "PID: %d - TLB MISS - Pagina: %d", pid, pagina);
-    
-    uint32_t marco_memoria_fisica = consultar_marco_memoria_fisica(pid, pagina);
-    tlb_entry_t* entrada = obtener_entrada_libre();
-
-    entrada->pagina = pagina;
-    entrada->marco = marco_memoria_fisica;
-    entrada->creacion = (long)time(NULL);
-    // Uso la fecha de ultima creacion como ultimo acceso
-    entrada->ultimo_acceso = entrada->creacion;
-    entrada->valido = true;
-
-    return pagina;
 }
