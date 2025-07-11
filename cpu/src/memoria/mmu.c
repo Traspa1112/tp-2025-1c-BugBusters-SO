@@ -1,37 +1,68 @@
 #include <memoria/mmu.h>
+#include <memoria/memoria.h>
 
-static uint32_t cantidad_entradas_tlb;
-static uint32_t cantidad_niveles_tlb;
-static uint32_t tamanio_pagina_tlb;
+static size_t cantidad_entradas;
+static size_t cantidad_niveles;
+static size_t tamanio_pagina;
 
 void inicializar_mmu(uint32_t cantidad_de_entradas, uint32_t cantidad_niveles, uint32_t tamanio_pagina, algoritmo_reemplazo_tlb_t algoritmo_reemplazo) {
-    cantidad_entradas_tlb = cantidad_de_entradas;
-    cantidad_niveles_tlb = cantidad_niveles;
-    tamanio_pagina_tlb = tamanio_pagina;
+    cantidad_entradas = cantidad_de_entradas;
+    cantidad_niveles = cantidad_niveles;
+    tamanio_pagina = tamanio_pagina;
     
     inicializar_tlb(cantidad_de_entradas, cantidad_niveles, tamanio_pagina, algoritmo_reemplazo);
 }
 
-char * obtener_direccion_fisica(int pid, char * direccion_logica){
-    if(tamanio_pagina_tlb == 0){
-        log_trace(logger, "La MMU esta deshabilitada.");
-        return direccion_logica;
-    }
+static uint32_t obtener_numero_de_pagina(uint32_t direccion_logica)
+{
+    return (uint32_t)floor(direccion_logica / tamanio_pagina);
+}
 
-    int direccion_logica_int = atoi(direccion_logica);
+static uint32_t obtener_desplazamiento(uint32_t direccion_logica)
+{
+    return (uint32_t)(direccion_logica % tamanio_pagina);
+}
 
-    int pagina = floor(direccion_logica_int / tamanio_pagina_tlb);
-    int frame = traducir_pagina_a_marco(pid, pagina);
-    int desplazamiento = direccion_logica_int % tamanio_pagina_tlb;
+static uint32_t entrada_tabla_nivel(char nivel, uint32_t pagina, size_t niveles, size_t entradas_tabla, size_t tamanio_pagina)
+{
+    uint32_t exponente = niveles - nivel;
+    float base = pagina / tamanio_pagina,;
 
-    for(int id_nivel = 1; id_nivel <= cantidad_niveles_tlb; id_nivel++){
-        int divisor = pow(cantidad_entradas_tlb, cantidad_niveles_tlb - id_nivel);
-        int entrada_nivel_x = (int)floor(pagina / divisor) % cantidad_entradas_tlb;
-    }
+    return (uint32_t)(floor(pow(base, exponente)) % entradas_tabla);
+}
 
-    int direccion_fisica = frame * tamanio_pagina_tlb + desplazamiento;
-
-    char * direccion_fisica_char = int_a_cadena(direccion_fisica);
+static uint32_t obtener_marco_memoria(uint32_t pid, uint32_t pagina, uint32_t direccion_logica)
+{
+    uint32_t* entradas = (uint32_t*)calloc(cantidad_niveles, sizeof(uint32_t));
     
-    return direccion_fisica;
+    for(char nivel = 0; nivel < cantidad_niveles;nivel++)
+    {
+        entradas[nivel] = entrada_tabla_nivel(nivel, pagina, cantidad_niveles, cantidad_entradas, tamanio_pagina);
+    }
+
+    uint32_t marco = memoria_obtener_marco(pid, entradas, cantidad_niveles);
+
+    free(entradas);
+
+    return marco;
+}
+
+uint32_t obtener_direccion_fisica(uint32_t pid, uint32_t direccion_logica)
+{
+    uint32_t desplazamiento = obtener_desplazamiento(direccion_logica);
+    uint32_t pagina = obtener_numero_de_pagina(direccion_logica);
+
+    uint32_t marco;
+    if (!cache_obtener_marco(pagina, &marco))
+    {
+        if (!tlb_obtener_marco(pagina, &marco))
+        {
+            marco = obtener_marco_memoria(pid, direccion_logica);
+            tlb_guardar_marco(pagina, marco);
+        }
+
+        cache_guardar_marco(pagina, marco);
+    }
+
+    return marco + desplazamiento;
 }

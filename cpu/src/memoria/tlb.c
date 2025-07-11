@@ -13,14 +13,14 @@ typedef struct {
 
 
 static tlb_entry_t** tlb = NULL;
-static uint32_t cantidad_entradas_tlb;
+static uint32_t cantidad_entradas;
 static uint32_t cantidad_niveles_tlb;
-static uint32_t tamanio_pagina_tlb;
+static uint32_t tamanio_pagina;
 static algoritmo_reemplazo_tlb_t algoritmo_reemplazo_entradas;
 
 void inicializar_tlb(uint32_t cantidad_de_entradas, uint32_t cantidad_niveles, uint32_t tamanio_pagina, algoritmo_reemplazo_tlb_t algoritmo_reemplazo) {
     algoritmo_reemplazo_entradas = algoritmo_reemplazo;
-    cantidad_entradas_tlb = cantidad_de_entradas;
+    cantidad_entradas = cantidad_de_entradas;
     if(cantidad_de_entradas == 0) {
         return;
     }
@@ -30,7 +30,7 @@ void inicializar_tlb(uint32_t cantidad_de_entradas, uint32_t cantidad_niveles, u
         return;
     }
 
-    tamanio_pagina_tlb = tamanio_pagina;
+    tamanio_pagina = tamanio_pagina;
 
     tlb = (tlb_entry_t**)calloc(cantidad_de_entradas, sizeof(tlb_entry_t));
     if(tlb == NULL) {
@@ -49,7 +49,7 @@ static tlb_entry_t* obtener_entrada_libre() {
     tlb_entry_t* menos_usado = NULL;
     tlb_entry_t* mas_antiguo = NULL;
 
-    for (size_t i = 0; i < cantidad_entradas_tlb; i++)
+    for (size_t i = 0; i < cantidad_entradas; i++)
     {
         tlb_entry_t* entrada_tabla = tlb[i];
         // Busco la primer entrada inválida (libre)
@@ -97,12 +97,12 @@ static tlb_entry_t* obtener_entrada_libre() {
 }
 
 uint32_t traducir_pagina_a_marco(uint32_t pid, uint32_t pagina) {
-    if (cantidad_entradas_tlb == 0)
+    if (cantidad_entradas == 0)
     {
         return consultar_marco_memoria_fisica(pid, pagina);
     }
     
-    for (size_t i = 0; i < cantidad_entradas_tlb; i++)
+    for (size_t i = 0; i < cantidad_entradas; i++)
     {
         tlb_entry_t* entrada = tlb[i];
         // Saltearse paginas invalidas

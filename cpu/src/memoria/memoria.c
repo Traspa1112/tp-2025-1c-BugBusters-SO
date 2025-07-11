@@ -1,3 +1,4 @@
+#include <math.h>
 #include <memoria/memoria.h>
 #include <utils/comunicaciones.h>
 
@@ -47,17 +48,15 @@ bool memoria_obtener_instruccion(uint32_t pc, t_buffer** instruccion)
     return true;
 }
 
-void inicializar_memoria(const char* ip, const char* puerto)
+uint32_t memoria_obtener_marco(uint32_t pid, const uint32_t* const entradas_tabla_pagina, size_t cantidad_entradas)
 {
-    fd_memoria =  crear_conexion((char*)ip, (char*)puerto);
-    // No es necesario revisar el socket porque crear_conexion() asegura que 
-    // el socket está conectado.
-}
-
-uint32_t memoria_acceso_tabla_paginas(uint32_t pid)
-{
-    t_buffer* buffer = buffer_create(sizeof(uint32_t));
+    t_buffer* buffer = buffer_create(sizeof(uint32_t)* (1 + cantidad_entradas));
     buffer_add_uint32(buffer, pid);
+
+    for(char nivel = 0; nivel < cantidad_entradas; nivel++)
+    {
+        buffer_add_uint32(buffer, entradas_tabla_pagina[nivel]);
+    }
 
     t_paquete* paquete = crear_paquete(SOLICITUD_ACCESO_TABLA_PAGINAS, buffer);
     ssize_t enviados = enviar_paquete(fd_memoria, paquete, 0);
@@ -84,4 +83,31 @@ uint32_t memoria_acceso_tabla_paginas(uint32_t pid)
     uint32_t frame = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
     return frame;
+}
+
+bool memoria_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, size_t length, const char* const buffer) 
+{
+    uint32_t direccion_fisica = obtener_direccion_fisica(direccion);
+    t_buffer* buffer = buffer_create(sizeof(char)* (1 + length));
+
+    return false;
+}
+
+static bool memoria_recibir_datos(uint32_t direccion_fisica, size_t length, void** buffer)
+{
+    return false;
+}
+
+bool memoria_leer(uint32_t pid, uint32_t marco, uint32_t desplazamiento, size_t length, char** buffer)
+{
+    uint32_t direccion_fisica = obtener_direccion_fisica(direccion);
+
+    return memoria_recibir_datos(direccion_fisica, length, buffer);
+}
+
+void inicializar_memoria(const char* ip, const char* puerto)
+{
+    fd_memoria =  crear_conexion((char*)ip, (char*)puerto);
+    // No es necesario revisar el socket porque crear_conexion() asegura que 
+    // el socket está conectado.
 }
