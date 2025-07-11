@@ -14,23 +14,14 @@ typedef struct {
 
 static tlb_entry_t** tlb = NULL;
 static uint32_t cantidad_entradas;
-static uint32_t cantidad_niveles_tlb;
-static uint32_t tamanio_pagina;
 static algoritmo_reemplazo_tlb_t algoritmo_reemplazo_entradas;
 
-void inicializar_tlb(uint32_t cantidad_de_entradas, uint32_t cantidad_niveles, uint32_t tamanio_pagina, algoritmo_reemplazo_tlb_t algoritmo_reemplazo) {
+void inicializar_tlb(uint32_t cantidad_de_entradas, algoritmo_reemplazo_tlb_t algoritmo_reemplazo) {
     algoritmo_reemplazo_entradas = algoritmo_reemplazo;
     cantidad_entradas = cantidad_de_entradas;
     if(cantidad_de_entradas == 0) {
         return;
     }
-
-    cantidad_niveles_tlb = cantidad_niveles;
-    if(cantidad_niveles_tlb == 0) {
-        return;
-    }
-
-    tamanio_pagina = tamanio_pagina;
 
     tlb = (tlb_entry_t**)calloc(cantidad_de_entradas, sizeof(tlb_entry_t));
     if(tlb == NULL) {
@@ -40,7 +31,8 @@ void inicializar_tlb(uint32_t cantidad_de_entradas, uint32_t cantidad_niveles, u
 
 static uint32_t consultar_marco_memoria_fisica(uint32_t pid, uint32_t pagina)
 {
-    return memoria_acceso_tabla_paginas(pid, pagina);
+    //return memoria_acceso_tabla_paginas(pid, pagina);
+    return (uint32_t)0;
 }
 
 static tlb_entry_t* obtener_entrada_libre() {

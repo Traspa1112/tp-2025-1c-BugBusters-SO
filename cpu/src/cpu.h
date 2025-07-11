@@ -91,4 +91,6 @@ void liberar_estado_proceso(estado_proceso_t* estado_proceso);
  */
 pthread_t crear_hilo_cpu(char*  id_cpu);
 
+void inicializar_estado_cpu();
+
 #endif
