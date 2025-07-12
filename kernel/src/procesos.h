@@ -10,6 +10,7 @@
 #include <sys/time.h>
 #include <utils/config.h>
 #include <utils/init.h>
+#include <utils/locks.h>
 
 enum estado_proceso {
     NEW = 0,

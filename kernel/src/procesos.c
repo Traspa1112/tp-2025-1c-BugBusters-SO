@@ -25,9 +25,9 @@ void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
 }
 
 void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) {
-    pthread_mutex_lock(&(proceso->lock_estado));
+    mutex_lock_or_error(&(proceso->lock_estado));
     cambiar_estado(proceso, estado_nuevo);
-    pthread_mutex_unlock(&(proceso->lock_estado));
+    mutex_unlock_or_error(&(proceso->lock_estado));
 }
 
 void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso) {
@@ -128,26 +128,26 @@ void ejecutar_procesos_si_es_posible() {
     cpu_t * cpu_a_utilizar;
     pcb_t * proceso;
 
-    pthread_mutex_lock(&lock_procesos_listos);
-    pthread_mutex_lock(&lock_cpus);
+    mutex_lock_or_error(&lock_procesos_listos);
+    mutex_lock_or_error(&lock_cpus);
     if ((planificador_corto_plazo).hay_procesos_esperando_ejecutar() && hay_cpus_libres()) {
         cpu_a_utilizar = obtener_cpu_disponible();
-        pthread_mutex_lock(&(cpu_a_utilizar->lock_estado));
+        mutex_lock_or_error(&(cpu_a_utilizar->lock_estado));
         cpu_a_utilizar->estado = CPU_OCUPADO;
-        pthread_mutex_unlock(&(cpu_a_utilizar->lock_estado));
+        mutex_unlock_or_error(&(cpu_a_utilizar->lock_estado));
 
         proceso = planificador_corto_plazo.obtener_siguiente_proceso_a_ejecutar();
         proceso->cpu = cpu_a_utilizar;
 
-        pthread_mutex_unlock(&lock_procesos_listos);
-        pthread_mutex_unlock(&lock_cpus);
+        mutex_unlock_or_error(&lock_procesos_listos);
+        mutex_unlock_or_error(&lock_cpus);
 
         cambiar_estado_con_lock(proceso, EXEC);
 
         ejecutar_proceso_en_cpu(proceso, cpu_a_utilizar);
     } else {
-        pthread_mutex_unlock(&lock_procesos_listos);
-        pthread_mutex_unlock(&lock_cpus);
+        mutex_unlock_or_error(&lock_procesos_listos);
+        mutex_unlock_or_error(&lock_cpus);
     }
 }
 
@@ -262,7 +262,7 @@ bool _comunicacion_con_memoria_para_rehidratar_proceso(pcb_t * proceso) {
 }
 
 void _ingresar_procesos_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
-    pthread_mutex_lock(lock);
+    mutex_lock_or_error(lock);
     pcb_t * proceso_aceptado = NULL;
     if (!queue_is_empty(cola)) {
         proceso_aceptado = queue_peek(cola);
@@ -270,19 +270,19 @@ void _ingresar_procesos_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * loc
 
     if (proceso_aceptado != NULL && solicitud_a_memoria(proceso_aceptado)) {
         queue_pop(cola);
-        pthread_mutex_unlock(lock);
+        mutex_unlock_or_error(lock);
 
         cambiar_estado_con_lock(proceso_aceptado, READY);
         planificador_corto_plazo.manejar_proceso_listo(proceso_aceptado);
 
         _ingresar_procesos_si_es_posible_fifo(cola, lock, solicitud_a_memoria);
     } else {
-        pthread_mutex_unlock(lock);
+        mutex_unlock_or_error(lock);
     }
 }
 
 void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
-    pthread_mutex_lock(lock);
+    mutex_lock_or_error(lock);
     pcb_t * proceso_aceptado = NULL;
     if (!list_is_empty(lista)) {
         proceso_aceptado = list_get(lista, 0);
@@ -290,14 +290,14 @@ void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * loc
 
     if (proceso_aceptado != NULL && solicitud_a_memoria(proceso_aceptado)) {
         list_remove(lista, 0);
-        pthread_mutex_unlock(lock);
+        mutex_unlock_or_error(lock);
 
         cambiar_estado_con_lock(proceso_aceptado, READY);
         planificador_corto_plazo.manejar_proceso_listo(proceso_aceptado);
 
         _ingresar_procesos_si_es_posible_pmcp(lista, lock, solicitud_a_memoria);
     } else {
-        pthread_mutex_unlock(lock);
+        mutex_unlock_or_error(lock);
     }
 }
 
@@ -311,9 +311,9 @@ void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * loc
 */
 
 void _registrar_proceso_globalmente(pcb_t * proceso) {
-    pthread_mutex_lock(&lock_lista_procesos);
+    mutex_lock_or_error(&lock_lista_procesos);
     list_add(procesos, proceso);
-    pthread_mutex_unlock(&lock_lista_procesos);
+    mutex_unlock_or_error(&lock_lista_procesos);
 
     if (sem_wait(&procesos_pendientes) != 0) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
@@ -385,9 +385,9 @@ void _plan_lp_ingresar_otro_proceso_si_es_posible_fifo() {
 
 // Planificador Largo Plazo: Manejar Proceso Nuevo - FIFO
 void _plan_lp_mpn_fifo(pcb_t * proceso) {
-    pthread_mutex_lock(&lock_procesos_nuevos);
+    mutex_lock_or_error(&lock_procesos_nuevos);
     queue_push(procesos_nuevos, proceso);
-    pthread_mutex_unlock(&lock_procesos_nuevos);
+    mutex_unlock_or_error(&lock_procesos_nuevos);
 
     _registrar_proceso_globalmente(proceso);
 
@@ -433,9 +433,9 @@ bool _proceso_es_mas_chico(void * proceso1, void * proceso2) {
 
 // Planificador Largo Plazo: Manejar Proceso Nuevo - PMCP
 void _plan_lp_mpn_pmcp(pcb_t * proceso) {
-    pthread_mutex_lock(&lock_procesos_nuevos);
+    mutex_lock_or_error(&lock_procesos_nuevos);
     list_add_sorted(procesos_nuevos, proceso, _proceso_es_mas_chico);
-    pthread_mutex_unlock(&lock_procesos_nuevos);
+    mutex_unlock_or_error(&lock_procesos_nuevos);
 
     _registrar_proceso_globalmente(proceso);
 
@@ -475,14 +475,14 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     // Esperamos el tiempo configurado y luego reevaluamos el estado del proceso. Si sigue bloqueado, lo suspendemos
     usleep(tiempo_suspension);
 
-    pthread_mutex_lock(&(pcb->lock_estado));
+    mutex_lock_or_error(&(pcb->lock_estado));
     if (pcb->estado == BLOCKED) {
         cambiar_estado(pcb, SUSP_BLOCKED);
-        pthread_mutex_unlock(&(pcb->lock_estado));
+        mutex_unlock_or_error(&(pcb->lock_estado));
         // TODO: Avisarle a memoria que tiene que pasar el proceso a SWAP
         (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
     } else {
-        pthread_mutex_unlock(&(pcb->lock_estado));
+        mutex_unlock_or_error(&(pcb->lock_estado));
     }
     return NULL;
 }
@@ -526,9 +526,9 @@ void _plan_mp_mpsb_fifo(pcb_t * proceso) {
 
 // Planificador Mediano Plazo: Manejar Proceso Suspendido Listo - FIFO
 void _plan_mp_mpsl_fifo(pcb_t * proceso) {
-    pthread_mutex_lock(&lock_procesos_susp_listos);
+    mutex_lock_or_error(&lock_procesos_susp_listos);
     queue_push(procesos_susp_listos, proceso);
-    pthread_mutex_unlock(&lock_procesos_susp_listos);
+    mutex_unlock_or_error(&lock_procesos_susp_listos);
 
     ingresar_procesos_si_es_posible();
 }
@@ -568,9 +568,9 @@ void _plan_mp_mpsb_pmcp(pcb_t * proceso) {
 
 // Planificador Mediano Plazo: Manejar Proceso Suspendido Listo - PMCP
 void _plan_mp_mpsl_pmcp(pcb_t * proceso) {
-    pthread_mutex_lock(&lock_procesos_susp_listos);
+    mutex_lock_or_error(&lock_procesos_susp_listos);
     list_add_sorted(procesos_susp_listos, proceso, _proceso_es_mas_chico);
-    pthread_mutex_unlock(&lock_procesos_susp_listos);
+    mutex_unlock_or_error(&lock_procesos_susp_listos);
 
     ingresar_procesos_si_es_posible();
 }
@@ -602,9 +602,9 @@ void _plan_cp_ie_fifo() {
 }
 // Planificador Corto Plazo: Manejar Proceso Listo - FIFO
 void _plan_cp_mpl_fifo(pcb_t * proceso) {
-    pthread_mutex_lock(&lock_procesos_listos);
+    mutex_lock_or_error(&lock_procesos_listos);
     queue_push(procesos_listos, proceso);
-    pthread_mutex_unlock(&lock_procesos_listos);
+    mutex_unlock_or_error(&lock_procesos_listos);
 
     ejecutar_procesos_si_es_posible();
 }
@@ -665,9 +665,9 @@ void _calcular_nueva_estimacion(pcb_t * proceso) {
 void _plan_cp_mpl_sjf(pcb_t * proceso) {
     _calcular_nueva_estimacion(proceso);
 
-    pthread_mutex_lock(&lock_procesos_listos);
+    mutex_lock_or_error(&lock_procesos_listos);
     list_add_sorted(procesos_listos, proceso, _tiene_menor_estimacion_actual);
-    pthread_mutex_unlock(&lock_procesos_listos);
+    mutex_unlock_or_error(&lock_procesos_listos);
 
     ejecutar_procesos_si_es_posible();
 }
@@ -717,9 +717,9 @@ pcb_t * obtener_menor_rafaga_restante() {
     bool _le_queda_menos_tiempo(void * _proceso1, void * _proceso2) {
         return _obtener_estimacion_restante((pcb_t *)_proceso1, &tiempo_actual) < _obtener_estimacion_restante((pcb_t *)_proceso2, &tiempo_actual);
     }
-    pthread_mutex_lock(&lock_lista_procesos);
+    mutex_lock_or_error(&lock_lista_procesos);
     t_list * procesos_en_ejecucion = list_filter(procesos, _esta_en_ejecucion);
-    pthread_mutex_unlock(&lock_lista_procesos);
+    mutex_unlock_or_error(&lock_lista_procesos);
     list_sort(procesos_en_ejecucion, _le_queda_menos_tiempo);
     pcb_t * proceso_con_menor_rafaga_restante = list_get(procesos_en_ejecucion, 0);
     list_destroy(procesos_en_ejecucion);
@@ -739,9 +739,9 @@ void _plan_cp_ie_srt() {
 void _plan_cp_mpl_srt(pcb_t * proceso) {
     _calcular_nueva_estimacion(proceso);
 
-    pthread_mutex_lock(&lock_procesos_listos);
+    mutex_lock_or_error(&lock_procesos_listos);
     list_add_sorted(procesos_listos, proceso, _tiene_menor_estimacion_actual);
-    pthread_mutex_unlock(&lock_procesos_listos);
+    mutex_unlock_or_error(&lock_procesos_listos);
 
     ejecutar_procesos_si_es_posible();
 }

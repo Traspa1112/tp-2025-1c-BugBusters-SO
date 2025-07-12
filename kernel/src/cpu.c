@@ -36,7 +36,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     char * identificador_cpu = buffer_read_string(paquete->buffer, NULL);
     destruir_paquete(paquete);
 
-    pthread_mutex_lock(&lock_cpus_pendientes); // FIXME: Evaluar error devuelto
+    mutex_lock_or_error(&lock_cpus_pendientes);
     cpu_t * cpu = dictionary_get(cpus_pendientes, identificador_cpu);
     if (cpu == NULL) {
         // CPU no fue creada
@@ -52,7 +52,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         dictionary_put(cpus_pendientes, identificador_cpu, cpu);
     }
 
-    pthread_mutex_unlock(&lock_cpus_pendientes); // FIXME: Evaluar error devuelto
+    mutex_unlock_or_error(&lock_cpus_pendientes);
 
     int * socket_destino;
 
@@ -70,9 +70,9 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     *socket_destino = socket;
 
     if (estaCompleto(cpu)) {
-        pthread_mutex_lock(&lock_cpus); // FIXME: Evaluar error devuelto
+        mutex_lock_or_error(&lock_cpus);
         list_add(cpus, cpu);
-        pthread_mutex_unlock(&lock_cpus); // FIXME: Evaluar error devuelto
+        mutex_unlock_or_error(&lock_cpus);
         log_trace(logger, "[KERNEL-CPU] Se completó la conexión con la CPU [%s]", identificador_cpu);
     }
 
@@ -144,9 +144,9 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
 
         uint32_t pc = buffer_read_uint32(paquete_respuesta_cpu->buffer);
         // Liberamos a la CPU
-        pthread_mutex_lock(&(datos->cpu->lock_estado));
+        mutex_lock_or_error(&(datos->cpu->lock_estado));
         datos->proceso->estado = CPU_LIBRE;
-        pthread_mutex_unlock(&(datos->cpu->lock_estado));
+        mutex_unlock_or_error(&(datos->cpu->lock_estado));
 
         cambiar_estado_con_lock(datos->proceso, READY);
         datos->proceso->pc = pc;
