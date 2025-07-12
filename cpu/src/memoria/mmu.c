@@ -47,7 +47,7 @@ uint32_t obtener_marco(uint32_t pid, uint32_t direccion_logica, uint32_t* despla
     uint32_t pagina = obtener_numero_de_pagina(direccion_logica);
 
     uint32_t marco;
-    if (!cache_obtener_marco(pagina, &marco))
+    if (!cache_obtener_marco(pid, pagina, &marco))
     {
         if (!tlb_obtener_marco(pid, pagina, &marco))
         {
@@ -55,7 +55,7 @@ uint32_t obtener_marco(uint32_t pid, uint32_t direccion_logica, uint32_t* despla
             tlb_guardar_marco(pagina, marco);
         }
 
-        cache_guardar_marco(pagina, marco);
+        cache_guardar_marco(pid, pagina, marco);
     }
 
     return marco;

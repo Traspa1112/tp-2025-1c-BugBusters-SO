@@ -347,7 +347,7 @@ static inline void cpu_ejecutar_noop(uint32_t pid)
 /**
  * Ejecuta una escritura en memoria.
  */
-static void cpu_ejecutar_write(uint32_t pid, uint32_t direccion_fisica, char *datos)
+static void cpu_ejecutar_write(uint32_t pid, char * direccion_fisica, char *datos)
 {
     uint32_t direccion_logica = (uint32_t)atoi(direccion_fisica);
     uint32_t desplazamiento;
