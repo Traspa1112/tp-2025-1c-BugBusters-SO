@@ -78,12 +78,18 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
     proceso->metricas->subidas_memoria++;
 
     t_operacion_tabla_argumentos * operacion = (t_operacion_tabla_argumentos *)malloc(sizeof(t_operacion_tabla_argumentos));
+    if (operacion == NULL) {
+        log_error_and_abort(logger, "[SWAP] - No hay suficiente memoria para la estructura de la operacion");
+        return (uint8_t)0U;
+    }
     operacion->op = traer_de_swap;
 
     pthread_mutex_lock(&mtx_swapfile);
     recorrer_tablas_y_realizar_operacion(proceso->tabla_inicial, (uint32_t)1, operacion);
     msync(mapeo_swap, memconfig.tamanio_swap, MS_SYNC);
     pthread_mutex_unlock(&mtx_swapfile);
+
+    free(operacion);
 
     proceso->esta_en_memoria = true;
 
@@ -113,6 +119,10 @@ uint8_t enviar_proceso_a_swap(uint32_t pid_original) {
     proceso->metricas->bajadas_swap++;
 
     t_operacion_tabla_argumentos * operacion = (t_operacion_tabla_argumentos *)malloc(sizeof(t_operacion_tabla_argumentos));
+    if (operacion == NULL) {
+        log_error_and_abort(logger, "[SWAP] - No hay suficiente memoria para la estructura de la operacion");
+        return (uint8_t)0U;
+    }
     operacion->op = llevar_a_swap;
 
     pthread_mutex_lock(&mtx_swapfile);

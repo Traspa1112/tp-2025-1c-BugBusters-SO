@@ -570,6 +570,10 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
     }
 
     t_operacion_tabla_argumentos * operacion = (t_operacion_tabla_argumentos *)malloc(sizeof(t_operacion_tabla_argumentos));
+    if (operacion == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - No hay suficiente memoria para la estructura de la operacion");
+        return;
+    }
     operacion->op = hacer_dump;
     operacion->argumentos = (void *)archivo;
 
@@ -578,6 +582,7 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
 
     // Se cierra el archivo y liberan las variables
     fclose(archivo);
+    free(operacion);
     free(pid);
     free(timestamp);
     free(nombre_archivo);
