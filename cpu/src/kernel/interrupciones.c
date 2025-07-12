@@ -17,7 +17,7 @@ static void* hilo_interrupciones(void* args)
             continue;
         }
 
-        if(solicitud->codigo_operacion != INTERRUPCION) {
+        if(solicitud->codigo_operacion != SOLICITUD_DESALOJO_PROCESO) {
             enum codigo_operacion codigo_operacion = solicitud->codigo_operacion;
             destruir_paquete(solicitud);
             log_error_and_abort(logger, "Operacion de interrupción inválida: \"%d\"", codigo_operacion);
@@ -35,7 +35,13 @@ static void* hilo_interrupciones(void* args)
             log_warning(logger, "Interrupción no notificada para el proceso %d", pid);
         }
 
-        // TODO: Responderle al kernel
+        t_buffer* buffer = buffer_create(sizeof(uint32_t)+sizeof(uint8_t));
+        buffer_add_uint32(buffer, pid);
+        buffer_add_uint8(buffer, interrupcion_notificada ? 1 : 0);
+
+        solicitud = crear_paquete(RESPUESTA_DESALOJO_PROCESO, buffer);
+        enviar_paquete(fd_interrupciones, solicitud, 0);
+        destruir_paquete(solicitud);
     }
 
     return NULL;
