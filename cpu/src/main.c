@@ -211,7 +211,12 @@ int main(int argc, char* argv[]) {
     log_debug(logger, "Inicializando memoria...");
     ip = config_get_string_value((t_config *) configuracion, KEY_IP_MEMORIA);
     puerto = config_get_string_value((t_config *) configuracion, KEY_PUERTO_MEMORIA);
-    inicializar_memoria(ip, puerto);
+
+    uint32_t tamanio_pagina;
+    uint32_t cantidad_niveles;
+    uint32_t entradas_nivel;
+    inicializar_memoria(ip, puerto, &cantidad_niveles, &tamanio_pagina, &entradas_nivel);
+    inicializar_mmu(cantidad_niveles, tamanio_pagina, entradas_nivel);
     log_debug(logger, "Memoria OK");
 
     int cantidad_de_entradas_tlb = config_get_int_value((t_config *) configuracion, KEY_ENTRADAS_TLB);

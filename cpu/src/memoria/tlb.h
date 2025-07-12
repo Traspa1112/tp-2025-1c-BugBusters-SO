@@ -8,10 +8,6 @@ typedef enum {
     TLB_FIFO, TLB_LRU
 } algoritmo_reemplazo_tlb_t;
 
-extern uint32_t cantidad_niveles;
-extern uint32_t tamanio_pagina;
-extern uint32_t entradas_por_tabla;
-
 void inicializar_tlb(size_t cantidad_de_entradas, algoritmo_reemplazo_tlb_t algoritmo_reemplazo);
 
 bool tlb_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t* marco);

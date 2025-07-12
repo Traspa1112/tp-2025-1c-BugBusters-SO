@@ -543,7 +543,7 @@ static bool ejecutar_instruccion(instruccion_cpu_t instruccion, t_list *argument
         /* Executar instruccion */
         cpu_ejecutar_write(estado_cpu.pid, direccion, arg_datos);
 
-        list_remove_and_destroy_element(argumentos, 1, free);
+        list_destroy_and_destroy_elements(argumentos, free);
         break;
     }
 
@@ -560,6 +560,8 @@ static bool ejecutar_instruccion(instruccion_cpu_t instruccion, t_list *argument
         /* Executar instruccion */
         cpu_ejecutar_read(estado_cpu.pid, direccion, arg_tamanio);
 
+        list_destroy_and_destroy_elements(argumentos, free);
+
         break;
     }
 
@@ -575,6 +577,8 @@ static bool ejecutar_instruccion(instruccion_cpu_t instruccion, t_list *argument
         /* Executar instruccion */
         cpu_ejecutar_goto(estado_cpu.pid, nuevo_pc);
 
+        list_destroy_and_destroy_elements(argumentos, free);
+        
         break;
     }
 
@@ -591,9 +595,7 @@ static bool ejecutar_instruccion(instruccion_cpu_t instruccion, t_list *argument
         /* Executar instruccion */
         cpu_ejecutar_io(estado_cpu.pid, nombre_dispositivo, tiempo);
 
-        list_remove_and_destroy_element(argumentos, 0, free);
-
-        // TODO clean
+        list_destroy_and_destroy_elements(argumentos, free);
 
         break;
     }
@@ -633,7 +635,7 @@ static bool ejecutar_instruccion(instruccion_cpu_t instruccion, t_list *argument
 static void *cpu(void *args)
 {
     instruccion_cpu_t instruccion;
-    t_list *argumentos;
+    t_list *argumentos = NULL;
     //char *id_cpu = (char *)args;
 
     inicializar_estado_cpu();

@@ -3,16 +3,14 @@
 #include <utils/comunicaciones.h>
 
 static int fd_memoria;
-static size_t tamanio_marco;
+uint32_t cantidad_niveles;
+uint32_t tamanio_marco;
+uint32_t entradas_por_tabla;
 
 size_t memoria_tamanio_marco(void) 
 {
     return tamanio_marco;
 }
-
-uint32_t cantidad_niveles;
-uint32_t tamanio_pagina;
-uint32_t entradas_por_tabla;
 
 bool memoria_obtener_instruccion(uint32_t pc, t_buffer** instruccion)
 {
@@ -105,9 +103,9 @@ size_t memoria_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, c
         return false;
     }
 
-    if(desplazamiento + tamanio_datos > tamanio_pagina)
+    if(desplazamiento + tamanio_datos > tamanio_marco)
     {
-        tamanio_datos = (tamanio_pagina - desplazamiento);
+        tamanio_datos = (tamanio_marco - desplazamiento);
     }
 
     t_buffer* buffer = buffer_create(sizeof(uint32_t) * 4 + tamanio_datos);// PID, Frame, Offset, Tamaño + strlen(datos) +1
@@ -280,7 +278,7 @@ size_t memoria_leer_marco(uint32_t pid, uint32_t marco, char* data)
     return tamanio_leido;
 }
 
-void inicializar_memoria(const char* ip, const char* puerto)
+void inicializar_memoria(const char* ip, const char* puerto, uint32_t* cant_niveles, uint32_t* tam_pagina, uint32_t* ent_tabla)
 {
     fd_memoria = crear_conexion((char*)ip, (char*)puerto);
     // No es necesario revisar el socket porque crear_conexion() asegura que 
@@ -308,8 +306,22 @@ void inicializar_memoria(const char* ip, const char* puerto)
     }
 
     cantidad_niveles = buffer_read_uint32(paquete->buffer);
-    tamanio_pagina = buffer_read_uint32(paquete->buffer);
+    if(cant_niveles != NULL)
+    {
+        *cant_niveles = cantidad_niveles;
+    }
+
+    tamanio_marco = buffer_read_uint32(paquete->buffer);
+    if(tam_pagina != NULL)
+    {
+        *tam_pagina = tamanio_marco;
+    }
+
     entradas_por_tabla = buffer_read_uint32(paquete->buffer);
+    if(ent_tabla != NULL)
+    {
+        *ent_tabla = entradas_por_tabla;
+    }
 
     destruir_paquete(paquete);
 }
