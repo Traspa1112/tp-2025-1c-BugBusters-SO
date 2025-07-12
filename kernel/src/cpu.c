@@ -11,21 +11,13 @@ bool estaCompleto(cpu_t * cpu) {
 void init_cpu() {
     cpus_pendientes = dictionary_create();
     cpus = list_create();
-    if (pthread_mutex_init(&lock_cpus_pendientes, NULL) == -1) {
-        log_error_and_abort(logger, "[KERNEL-CPU] Se producido un error al inicializar el mutex_lock para el diccionario de cpus_pendientes. Error: %s", strerror(errno));
+    if (pthread_mutex_init(&lock_cpus_pendientes, NULL) != 0) {
+        log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al inicializar el mutex_lock para el diccionario de cpus_pendientes. Error: %s", strerror(errno));
     }
 
-    if (pthread_mutex_init(&lock_cpus, NULL) == -1) {
-        log_error_and_abort(logger, "[KERNEL-CPU] Se producido un error al inicializar el mutex_lock para la lista de cpus. Error: %s", strerror(errno));
+    if (pthread_mutex_init(&lock_cpus, NULL) != 0) {
+        log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al inicializar el mutex_lock para la lista de cpus. Error: %s", strerror(errno));
     }
-}
-
-void * manejar_conexion_inicial_cpu_dispatch(void * _socket) {
-    manejar_conexion_inicial_cpu(*((int *)_socket), true);
-}
-
-void * manejar_conexion_inicial_cpu_interrupt(void * _socket) {
-    manejar_conexion_inicial_cpu(*((int *)_socket), false);
 }
 
 void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
@@ -44,7 +36,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     char * identificador_cpu = buffer_read_string(paquete->buffer, NULL);
     destruir_paquete(paquete);
 
-    pthread_mutex_lock(&lock_cpus_pendientes); // FIXME: Evaluar error devuelto
+    mutex_lock_or_error(&lock_cpus_pendientes);
     cpu_t * cpu = dictionary_get(cpus_pendientes, identificador_cpu);
     if (cpu == NULL) {
         // CPU no fue creada
@@ -53,14 +45,14 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu->socket_interrupt = -1;
         cpu->identificador = identificador_cpu;
         cpu->estado = CPU_LIBRE;
-        if (pthread_mutex_init(&(cpu->lock_estado), NULL) == -1) {
+        if (pthread_mutex_init(&(cpu->lock_estado), NULL) != 0) {
             // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
-            log_error_and_abort(logger, "[KERNEL-CPU] Se producido un error al inicializar el mutex_lock para la CPU nueva. Error: %s", strerror(errno));
+            log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al inicializar el mutex_lock para la CPU nueva. Error: %s", strerror(errno));
         }
         dictionary_put(cpus_pendientes, identificador_cpu, cpu);
     }
 
-    pthread_mutex_unlock(&lock_cpus_pendientes); // FIXME: Evaluar error devuelto
+    mutex_unlock_or_error(&lock_cpus_pendientes);
 
     int * socket_destino;
 
@@ -78,9 +70,9 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     *socket_destino = socket;
 
     if (estaCompleto(cpu)) {
-        pthread_mutex_lock(&lock_cpus); // FIXME: Evaluar error devuelto
+        mutex_lock_or_error(&lock_cpus);
         list_add(cpus, cpu);
-        pthread_mutex_unlock(&lock_cpus); // FIXME: Evaluar error devuelto
+        mutex_unlock_or_error(&lock_cpus);
         log_trace(logger, "[KERNEL-CPU] Se completó la conexión con la CPU [%s]", identificador_cpu);
     }
 
@@ -89,7 +81,18 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     free(identificador_cpu);
 }
 
-bool _esta_libre(cpu_t * cpu) {
+void * manejar_conexion_inicial_cpu_dispatch(void * _socket) {
+    manejar_conexion_inicial_cpu(*((int *)_socket), true);
+    return NULL;
+}
+
+void * manejar_conexion_inicial_cpu_interrupt(void * _socket) {
+    manejar_conexion_inicial_cpu(*((int *)_socket), false);
+    return NULL;
+}
+
+bool _esta_libre(void * _cpu) {
+    cpu_t * cpu = (cpu_t *)_cpu;
     return cpu->estado == CPU_LIBRE;
 }
 
@@ -126,7 +129,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
         log_error(logger, "[KERNEL-CPU] Se ha producido un error al solicitar la ejecucion del proceso [%d] en la CPU [%s]", datos->proceso->pid, datos->cpu->identificador);
         // TODO: Ver qué hacer en caso de que el mensaje se haya enviado mal
         free(datos);
-        return;
+        return NULL;
     }
     log_trace(logger, "[KERNEL-CPU] Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
 
@@ -141,9 +144,9 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
 
         uint32_t pc = buffer_read_uint32(paquete_respuesta_cpu->buffer);
         // Liberamos a la CPU
-        pthread_mutex_lock(&(datos->cpu->lock_estado));
+        mutex_lock_or_error(&(datos->cpu->lock_estado));
         datos->proceso->estado = CPU_LIBRE;
-        pthread_mutex_unlock(&(datos->cpu->lock_estado));
+        mutex_unlock_or_error(&(datos->cpu->lock_estado));
 
         cambiar_estado_con_lock(datos->proceso, READY);
         datos->proceso->pc = pc;
@@ -156,6 +159,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
     }
     }
     free(datos);
+    return NULL;
 }
 
 void ejecutar_proceso_en_cpu(pcb_t * proceso, cpu_t * cpu) {
@@ -163,6 +167,6 @@ void ejecutar_proceso_en_cpu(pcb_t * proceso, cpu_t * cpu) {
     datos->proceso = proceso;
     datos->cpu = cpu;
 
-    pthread_t * hilo;
+    pthread_t hilo;
     pthread_create(&hilo, NULL, _ejecutar_en_cpu_y_procesar_respuesta, datos);
 }
