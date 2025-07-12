@@ -8,7 +8,7 @@ bool memoria_obtener_instruccion(uint32_t pc, t_buffer** instruccion)
     t_buffer* buffer = buffer_create(sizeof(uint32_t));
     buffer_add_uint32(buffer, pc);
 
-    t_paquete* paquete = crear_paquete(OBTENER_INSTRUCCION, buffer);
+    t_paquete* paquete = crear_paquete(SOLICITUD_NUEVA_INSTRUCCION, buffer);
     ssize_t enviados = enviar_paquete(fd_memoria, paquete, 0);
     /* destruir_paquete(1) ya destruye el buffer internamente */
     destruir_paquete(paquete);
@@ -29,7 +29,7 @@ bool memoria_obtener_instruccion(uint32_t pc, t_buffer** instruccion)
         return false;
     }
 
-    if (paquete->codigo_operacion != OBTENER_INSTRUCCION)
+    if (paquete->codigo_operacion != RESPUESTA_NUEVA_INSTRUCCION)
     {
         log_error(logger, "Código de operación desconocido. PC=%d", pc);
         *instruccion = NULL;

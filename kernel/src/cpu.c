@@ -12,11 +12,11 @@ void init_cpu() {
     cpus_pendientes = dictionary_create();
     cpus = list_create();
     if (pthread_mutex_init(&lock_cpus_pendientes, NULL) == -1) {
-        log_error_and_abort(logger, "[KERNEL-CPU] Se producido un error al inicializar el mutex_lock para el diccionario de cpus_pendientes. Error: %s", strerror(errno));
+        log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al inicializar el mutex_lock para el diccionario de cpus_pendientes. Error: %s", strerror(errno));
     }
 
     if (pthread_mutex_init(&lock_cpus, NULL) == -1) {
-        log_error_and_abort(logger, "[KERNEL-CPU] Se producido un error al inicializar el mutex_lock para la lista de cpus. Error: %s", strerror(errno));
+        log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al inicializar el mutex_lock para la lista de cpus. Error: %s", strerror(errno));
     }
 }
 
@@ -47,7 +47,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu->estado = CPU_LIBRE;
         if (pthread_mutex_init(&(cpu->lock_estado), NULL) == -1) {
             // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
-            log_error_and_abort(logger, "[KERNEL-CPU] Se producido un error al inicializar el mutex_lock para la CPU nueva. Error: %s", strerror(errno));
+            log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al inicializar el mutex_lock para la CPU nueva. Error: %s", strerror(errno));
         }
         dictionary_put(cpus_pendientes, identificador_cpu, cpu);
     }

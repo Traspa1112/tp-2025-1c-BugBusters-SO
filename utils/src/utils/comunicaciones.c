@@ -1,8 +1,11 @@
+#include <errno.h>
 #include <utils/comunicaciones.h>
 
 int crear_conexion(char * ip, char * puerto) {
     struct addrinfo hints;
     struct addrinfo * server_info;
+
+    log_trace(logger, "Conectando a Ip=%s Puerto=%s", ip, puerto);
 
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
@@ -136,22 +139,6 @@ enum codigo_operacion recibir_codigo_operacion(int socket) {
         return 0;
     }
     return operacion;
-}
-
-// TODO: La función se encuentra deprecada. Eliminar cuando ya no se use
-char * recibir_string(int socket) {
-    uint32_t largo_string;
-    // TODO Ver si usamos un sizeof del uint o de la variable por si cambiamos el tipo de dato
-    size_t bytes = recv(socket, &largo_string, sizeof(uint32_t), MSG_WAITALL);
-    if (bytes <= 0) {
-        log_error_and_abort(logger, "[COMUNICACIONES] Error recibiendo el largo del string");
-    }
-    char * string = malloc(largo_string);
-    bytes = recv(socket, &string, largo_string, MSG_WAITALL);
-    if (bytes <= 0) {
-        log_error_and_abort(logger, "[COMUNICACIONES] Error recibiendo el string");
-    }
-    return string;
 }
 
 t_paquete * crear_paquete(enum codigo_operacion codigo_operacion, t_buffer * buffer) {
