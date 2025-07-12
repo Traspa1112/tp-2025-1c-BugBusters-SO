@@ -35,6 +35,7 @@ int cache_buscar_victima(){
             return cache_buscar_victima_clock_modificado();
         default:
             log_error_and_abort(logger, "[CPU] - El algoritmo de reemplazo indicado es invalido.");
+            return -1;
     }
 }
 
@@ -57,6 +58,9 @@ int cache_buscar_victima_clock() {
         cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
         vueltas++;
     }
+
+    log_error_and_abort(logger, "[CPU] - El algoritmo de CLOCK no encontro una victima disponible.");
+    return -1;
 }
 
 int cache_buscar_victima_clock_modificado() {
@@ -95,6 +99,9 @@ int cache_buscar_victima_clock_modificado() {
 
         vueltas++;
     }
+
+    log_error_and_abort(logger, "[CPU] - El algoritmo de CLOCK-M no encontro una victima disponible.");
+    return -1;
 }
 
 bool cache_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
