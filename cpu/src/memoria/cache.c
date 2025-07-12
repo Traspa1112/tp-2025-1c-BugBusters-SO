@@ -28,33 +28,68 @@ int cache_buscar_espacio_libre() {
 }
 
 int cache_buscar_victima(){
+    switch(cache->algoritmo_reemplazo){
+        case CACHE_CLOCK:
+            return cache_buscar_victima_clock();
+        case CACHE_CLOCK_M:
+            return cache_buscar_victima_clock_mejorado();
+        default:
+            log_error_and_abort(logger, "[CPU] - El algoritmo de reemplazo indicado es invalido.")
+    }
+}
+
+int cache_buscar_victima_clock() {
     int vueltas = 0;
 
     while (vueltas < 2 * cache->cantidad_entradas) {
-        entrada_cache_t * entrada = &cache->entradas[cache->puntero_clock];
+        entrada_cache_t* entrada = &cache->entradas[cache->puntero_clock];
 
         if (!entrada->bit_presencia) {
             return cache->puntero_clock;
         }
 
-        if (cache->algoritmo_reemplazo == CACHE_CLOCK) {
-            if(!entrada->bit_uso){
-                break;
-            }
-
-            entrada->bit_uso = false;
-        }else if (cache->algoritmo_reemplazo == CACHE_CLOCK_M) {
-            if(!entrada->bit_uso && !entrada->bit_modificado){
-                break;
-            }
-
-            entrada->bit_uso = false;
+        if (!entrada->bit_uso) {
+            return cache->puntero_clock;
         }
+
+        entrada->bit_uso = false;
 
         cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
         vueltas++;
     }
+}
 
+int cache_buscar_victima_clock_mejorado() {
+    // Primera pasada: buscando (0, 0)
+    for (int i = 0; i < cache->cantidad_entradas; i++) {
+        entrada_cache_t* entrada = &cache->entradas[cache->puntero_clock];
+
+        if (!entrada->bit_presencia) {
+            return cache->puntero_clock;
+        }
+
+        if (!entrada->bit_uso && !entrada->bit_modificado) {
+            return cache->puntero_clock;
+        }
+
+        cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
+    }
+
+    // Segunda pasada: buscando (0, 1)
+    for (int i = 0; i < cache->cantidad_entradas; i++) {
+        entrada_cache_t* entrada = &cache->entradas[cache->puntero_clock];
+
+        if (!entrada->bit_uso && entrada->bit_modificado) {
+            return cache->puntero_clock;
+        }
+
+        // Se reinicia el bit de uso como parte del algoritmo
+        entrada->bit_uso = false;
+
+        cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
+    }
+
+    // Si llega hasta acá, devuelvo la entrada actual como fallback
     return cache->puntero_clock;
 }
 
