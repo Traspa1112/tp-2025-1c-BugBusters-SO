@@ -133,31 +133,52 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
     }
     log_trace(logger, "[KERNEL-CPU] Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
 
-    t_paquete * paquete_respuesta_cpu = recibir_paquete(datos->cpu->socket_dispatch);
-    // FIXME: Implementar las otras variantes
-    switch (paquete_respuesta_cpu->codigo_operacion) {
-    case CPU_INTERRUPCION: {
-        uint32_t pid = buffer_read_uint32(paquete_respuesta_cpu->buffer);
-        if (datos->proceso->pid != pid) {
-            log_error_and_abort(logger, "[KERNEL-CPU] El PID del proceso no coincide con el enviado");
+    bool ejecucion_finalizada = false;
+    while (!ejecucion_finalizada) {
+        t_paquete * paquete_respuesta_cpu = recibir_paquete(datos->cpu->socket_dispatch);
+
+        if (paquete_respuesta_cpu->codigo_operacion == CPU_INTERRUPCION || paquete_respuesta_cpu->codigo_operacion == CPU_FINALIZO_PROC || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL) {
+
+            uint32_t pid = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+            if (datos->proceso->pid != pid) {
+                log_error_and_abort(logger, "[KERNEL-CPU] El PID del proceso no coincide con el enviado");
+            }
+            datos->proceso->pc = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+
+            switch (paquete_respuesta_cpu->codigo_operacion) {
+            case CPU_INTERRUPCION: {
+                // Liberamos a la CPU
+                mutex_lock_or_error(&(datos->cpu->lock_estado));
+                datos->cpu->estado = CPU_LIBRE;
+                mutex_unlock_or_error(&(datos->cpu->lock_estado));
+
+                cambiar_estado_con_lock(datos->proceso, READY);
+                planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
+
+                ejecucion_finalizada = true;
+                break;
+            }
+            case CPU_FINALIZO_PROC: {
+                // Liberamos a la CPU
+                mutex_lock_or_error(&(datos->cpu->lock_estado));
+                datos->cpu->estado = CPU_LIBRE;
+                mutex_unlock_or_error(&(datos->cpu->lock_estado));
+
+                cambiar_estado_con_lock(datos->proceso, EXIT);
+                planificador_largo_plazo.manejar_proceso_finalizado(datos->proceso);
+                ejecucion_finalizada = true;
+                break;
+            }
+            case CPU_SYSCALL: {
+                // TODO: Implement
+            }
+            }
+        } else {
+            log_error_and_abort(logger, "[KERNEL-CPU] Se ha recibido un código de operación inválido en el socket para recibir la respuesta del CPU");
         }
-
-        uint32_t pc = buffer_read_uint32(paquete_respuesta_cpu->buffer);
-        // Liberamos a la CPU
-        mutex_lock_or_error(&(datos->cpu->lock_estado));
-        datos->proceso->estado = CPU_LIBRE;
-        mutex_unlock_or_error(&(datos->cpu->lock_estado));
-
-        cambiar_estado_con_lock(datos->proceso, READY);
-        datos->proceso->pc = pc;
-        planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
-    }
-    default: {
         destruir_paquete(paquete_respuesta_cpu);
-        log_error_and_abort(logger, "[KERNEL-CPU] Se ha recibido un código de operación inválido en el socket para recibir la respuesta del CPU");
-        break;
     }
-    }
+
     free(datos);
     return NULL;
 }
