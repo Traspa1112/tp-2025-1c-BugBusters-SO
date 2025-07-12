@@ -8,6 +8,7 @@
 #include <semaphore.h>
 #include <stdint.h>
 #include <utils/comunicaciones.h>
+#include <utils/locks.h>
 
 enum Estado_IO {
     LIBRE = 0,

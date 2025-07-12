@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <utils/init.h>
+#include <utils/locks.h>
 
 void validar_argumentos(int argc, char * argv[]) {
     if (argc < 3) {
@@ -40,5 +41,5 @@ int main(int argc, char * argv[]) {
     crear_proceso_nuevo(nombre_archivo_proceso_inicial, tamanio_proceso_inicial);
 
     // Utilizamos un semáforo para finalizar la ejecución del sistema cuando ya no existan procesos pendientes de ejecución
-    sem_wait(&procesos_pendientes);
+    sem_wait_or_error(&procesos_pendientes);
 }

@@ -53,6 +53,8 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
         case CONEXION_CPU_MEMORIA: {
             log_info(logger, "## CPU Conectado - FD del socket: %d", client_socket_fd);
 
+            handshake_cpu(client_socket_fd);
+
             pthread_t thread_id;
             pthread_create(&thread_id, NULL, (void *)manejar_cpu, &client_socket_fd);
             pthread_detach(thread_id);
@@ -65,4 +67,21 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
 
         destruir_paquete(paquete);
     }
+}
+
+void handshake_cpu(int client_socket_fd) {
+    t_buffer * buffer = buffer_create(sizeof(memconfig.cantidad_niveles) + sizeof(memconfig.tamanio_pagina) + sizeof(memconfig.entradas_por_tabla));
+    buffer_add_uint32(buffer, memconfig.cantidad_niveles);
+    buffer_add_uint32(buffer, memconfig.tamanio_pagina);
+    buffer_add_uint32(buffer, memconfig.entradas_por_tabla);
+
+    t_paquete * paquete = crear_paquete(CONEXION_CPU_MEMORIA, buffer);
+    ssize_t bytes_enviados = enviar_paquete(client_socket_fd, paquete, 0);
+
+    if (bytes_enviados <= 0) {
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta al cpu");
+        return;
+    }
+
+    destruir_paquete(paquete);
 }

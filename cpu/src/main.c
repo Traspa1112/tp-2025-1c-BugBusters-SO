@@ -20,9 +20,11 @@
 #define KEY_PUERTO_KERNEL_INTERRUPT "PUERTO_KERNEL_INTERRUPT"
 
 #define KEY_ENTRADAS_TLB "ENTRADAS_TLB"
-#define KEY_CANTIDAD_NIVELES "CANTIDAD_NIVELES"
-#define KEY_TAM_PAGINA "TAM_PAGINA"
 #define KEY_REEMPLAZO_TLB "REEMPLAZO_TLB"
+
+#define KEY_ENTRADAS_CACHE "ENTRADAS_CACHE"
+#define KEY_REEMPLAZO_CACHE "REEMPLAZO_CACHE"
+#define KEY_RETARDO_CACHE "RETARDO_CACHE"
 
 
 static pthread_t hilo_cpu;
@@ -209,25 +211,43 @@ int main(int argc, char* argv[]) {
     log_debug(logger, "Inicializando memoria...");
     ip = config_get_string_value((t_config *) configuracion, KEY_IP_MEMORIA);
     puerto = config_get_string_value((t_config *) configuracion, KEY_PUERTO_MEMORIA);
-    inicializar_memoria(ip, puerto);
+
+    uint32_t tamanio_pagina;
+    uint32_t cantidad_niveles;
+    uint32_t entradas_nivel;
+    inicializar_memoria(ip, puerto, &cantidad_niveles, &tamanio_pagina, &entradas_nivel);
+    inicializar_mmu(cantidad_niveles, tamanio_pagina, entradas_nivel);
     log_debug(logger, "Memoria OK");
 
-    int cantidad_de_entradas = config_get_int_value((t_config *) configuracion, KEY_ENTRADAS_TLB);
-    int cantidad_niveles = config_get_int_value((t_config *) configuracion, KEY_CANTIDAD_NIVELES);
-    int tamanio_pagina = config_get_int_value((t_config *) configuracion, KEY_TAM_PAGINA);
+    int cantidad_de_entradas_tlb = config_get_int_value((t_config *) configuracion, KEY_ENTRADAS_TLB);
     char * algoritmo_reemplazo = config_get_string_value((t_config *) configuracion, KEY_REEMPLAZO_TLB);
 
-    algoritmo_reemplazo_tlb_t algoritmo_reemplazo_tlb_;
+    algoritmo_reemplazo_tlb_t algoritmo_reemplazo_tlb;
 
     if(strcmp(algoritmo_reemplazo, "LRU") == 0){
-        algoritmo_reemplazo_tlb_ = TLB_LRU;
+        algoritmo_reemplazo_tlb = TLB_LRU;
     }else if(strcmp(algoritmo_reemplazo, "FIFO") == 0){
-        algoritmo_reemplazo_tlb_ = TLB_FIFO;
+        algoritmo_reemplazo_tlb = TLB_FIFO;
     }
 
-    inicializar_tlb((uint32_t)cantidad_de_entradas, (uint32_t)cantidad_niveles, (uint32_t)tamanio_pagina, algoritmo_reemplazo_tlb_);
+    inicializar_tlb((uint32_t)cantidad_de_entradas_tlb, algoritmo_reemplazo_tlb);
 
-    hilo_cpu = crear_hilo_cpu(id_cpu);
+    int cantidad_de_entradas_cache = config_get_int_value((t_config *) configuracion, KEY_ENTRADAS_CACHE);
+    algoritmo_reemplazo = config_get_string_value((t_config *) configuracion, KEY_REEMPLAZO_CACHE);
+    int retardo_cache = config_get_int_value((t_config *) configuracion, KEY_RETARDO_CACHE);
+
+
+    algoritmo_reemplazo_cache_t algoritmo_reemplazo_cache;
+
+    if(strcmp(algoritmo_reemplazo, "CLOCK") == 0){
+        algoritmo_reemplazo_cache = CACHE_CLOCK;
+    }else if(strcmp(algoritmo_reemplazo, "CLOCK-M") == 0){
+        algoritmo_reemplazo_cache = CACHE_CLOCK_M;
+    }
+
+    inicializar_cache((uint32_t)cantidad_de_entradas_cache, algoritmo_reemplazo_cache, (uint32_t)retardo_cache);
+
+    hilo_cpu = crear_hilo_cpu();
 
     // Espera a que finalice la CPU
     pthread_join(hilo_cpu, NULL);

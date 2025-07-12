@@ -4,6 +4,7 @@
 #include <commons/collections/list.h>
 #include <procesos.h>
 #include <utils/comunicaciones.h>
+#include <utils/locks.h>
 #include <utils/logs.h>
 
 enum Estado_CPU {

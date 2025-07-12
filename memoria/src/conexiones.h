@@ -11,5 +11,6 @@
 int iniciar_servidor();
 void finalizar_servidor(int server_socket_fd);
 void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr);
+void handshake_cpu(int client_socket_fd);
 
 #endif

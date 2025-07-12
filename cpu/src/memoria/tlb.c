@@ -1,139 +1,177 @@
 #include "tlb.h"
 #include <utils/logs.h>
+#include <commons/collections/dictionary.h>
 #include <stdlib.h>
 #include <time.h>
 
 typedef struct {
-    uint32_t pagina;
     uint32_t marco;
     long creacion;
     long ultimo_acceso;
-    bool valido;
 } tlb_entry_t;
 
+static t_dictionary* tlb = NULL;
 
-static tlb_entry_t** tlb = NULL;
-static uint32_t cantidad_entradas_tlb;
-static uint32_t cantidad_niveles_tlb;
-static uint32_t tamanio_pagina_tlb;
+static size_t cantidad_entradas;
 static algoritmo_reemplazo_tlb_t algoritmo_reemplazo_entradas;
 
-void inicializar_tlb(uint32_t cantidad_de_entradas, uint32_t cantidad_niveles, uint32_t tamanio_pagina, algoritmo_reemplazo_tlb_t algoritmo_reemplazo) {
+void inicializar_tlb(size_t cantidad_de_entradas, algoritmo_reemplazo_tlb_t algoritmo_reemplazo) 
+{
     algoritmo_reemplazo_entradas = algoritmo_reemplazo;
-    cantidad_entradas_tlb = cantidad_de_entradas;
-    if(cantidad_de_entradas == 0) {
+    cantidad_entradas = cantidad_de_entradas;
+    if(cantidad_de_entradas == 0) 
+    {
         return;
     }
 
-    cantidad_niveles_tlb = cantidad_niveles;
-    if(cantidad_niveles_tlb == 0) {
-        return;
-    }
-
-    tamanio_pagina_tlb = tamanio_pagina;
-
-    tlb = (tlb_entry_t**)calloc(cantidad_de_entradas, sizeof(tlb_entry_t));
+    tlb = dictionary_create();
     if(tlb == NULL) {
         log_error_and_abort(logger, "Error al obtener memoria para la TLB");
     }
 }
 
-static uint32_t consultar_marco_memoria_fisica(uint32_t pid, uint32_t pagina)
+static bool tlb_habilitada(void)
 {
-    return memoria_acceso_tabla_paginas(pid, pagina);
+    return cantidad_entradas > 0;
 }
 
-static tlb_entry_t* obtener_entrada_libre() {
-    tlb_entry_t* entrada = NULL;
-
-    tlb_entry_t* menos_usado = NULL;
-    tlb_entry_t* mas_antiguo = NULL;
-
-    for (size_t i = 0; i < cantidad_entradas_tlb; i++)
+static char* obtener_id_entrada(uint32_t pagina, char* id)
+{
+    if(id != NULL)
     {
-        tlb_entry_t* entrada_tabla = tlb[i];
-        // Busco la primer entrada inválida (libre)
-        if(menos_usado == NULL) {
-            // Asigno el primero como ultimo usado
-            menos_usado = entrada_tabla;
-        } else if(menos_usado->ultimo_acceso > entrada_tabla->ultimo_acceso) {
-            // Guardo esta entrada si su ultimo acceso es mas viejo
-            menos_usado = entrada_tabla;
-        }
-
-        if(mas_antiguo == NULL) {
-            // Guardo esta entrada si es la primera entrada
-            mas_antiguo = entrada_tabla;
-        } else if(mas_antiguo->creacion > entrada_tabla->creacion) {
-            // Guardo esta entrada si su creacion es anterior a la mas vieja encontrada
-            mas_antiguo = entrada_tabla;
-        }
-
-        if(!entrada_tabla->valido) {
-            entrada = entrada_tabla;
-            break;
-        }
+        snprintf(id, sizeof(uint32_t)+1, "%X", pagina);
     }
 
-    if(entrada != NULL) {
-        return entrada;
-    }
-
-    // Desalojar alguna víctima según el criterio elegido
-    switch (algoritmo_reemplazo_entradas)
-    {
-    case TLB_FIFO:
-        mas_antiguo->valido = false;
-        entrada = mas_antiguo;
-        break;
-
-    case TLB_LRU:
-        menos_usado->valido = false;
-        menos_usado = entrada;
-        break;
-    }
-    
-    return entrada;
+    return id;
 }
 
-uint32_t traducir_pagina_a_marco(uint32_t pid, uint32_t pagina) {
-    if (cantidad_entradas_tlb == 0)
+bool tlb_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t* marco)
+{
+    if(!tlb_habilitada())
     {
-        return consultar_marco_memoria_fisica(pid, pagina);
+        return false;
     }
-    
-    for (size_t i = 0; i < cantidad_entradas_tlb; i++)
+
+    /* El ID tiene 5 bytes de largo porque se almacena en hexadecimal: 
+     * Máximo 4 F (FFFF) + \0 */
+    char id[5] = {0};
+
+    tlb_entry_t* entrada = (tlb_entry_t*)dictionary_get(tlb, obtener_id_entrada(pagina, id));
+    if(entrada == NULL) 
     {
-        tlb_entry_t* entrada = tlb[i];
-        // Saltearse paginas invalidas
-        if(!entrada->valido) {
-            continue;
-        }
-
-        if(entrada->pagina != pagina) {
-            continue;
-        }
-
-        // Para calculo de LRU
-        entrada->ultimo_acceso = (long)time(NULL);
-
-        log_info(logger, "PID: %d - TLB HIT - Pagina: %d", pid, pagina);
-
-        // Página encontrada
-        return entrada->marco;
+        log_info(logger, "PID: %d - TLB MISS - Pagina: %d", pid, pagina);
+        return false;
     }
-    
-    log_info(logger, "PID: %d - TLB MISS - Pagina: %d", pid, pagina);
-    
-    uint32_t marco_memoria_fisica = consultar_marco_memoria_fisica(pid, pagina);
-    tlb_entry_t* entrada = obtener_entrada_libre();
 
-    entrada->pagina = pagina;
-    entrada->marco = marco_memoria_fisica;
+    entrada->ultimo_acceso = (long)time(NULL);
+    if(marco != NULL)
+    {
+        *marco = entrada->marco;
+    }
+
+    log_info(logger, "PID: %d - TLB HIT - Pagina: %d", pid, pagina);
+    return true;
+}
+
+static void guardar_marco(uint32_t pagina, uint32_t marco)
+{
+    /* El ID tiene 5 bytes de largo porque se almacena en hexadecimal:
+     * Máximo 4 F (FFFF) + \0 */
+    char id[5] = {0};
+
+    tlb_entry_t* entrada = (tlb_entry_t*)malloc(sizeof(tlb_entry_t));
+    if(entrada == NULL)
+    {
+        log_error_and_abort(logger, "Fallo al guardar entrada en la TLB. Página: %d - Marco: %d", pagina, marco);
+    }
+
+    entrada->marco = marco;
     entrada->creacion = (long)time(NULL);
-    // Uso la fecha de ultima creacion como ultimo acceso
     entrada->ultimo_acceso = entrada->creacion;
-    entrada->valido = true;
 
-    return pagina;
+    dictionary_put(tlb, obtener_id_entrada(pagina, id), entrada);
+}
+
+static void* entrada_mas_antigua(void* ent1, void* ent2)
+{
+    tlb_entry_t* entrada1 = (tlb_entry_t*)dictionary_get(tlb, (char*)ent1);
+    tlb_entry_t* entrada2 = (tlb_entry_t*)dictionary_get(tlb, (char*)ent2);
+    if(entrada1->creacion >= entrada2->creacion) 
+    {
+        return ent1;
+    }
+    
+    return ent2;
+}
+
+static char* elegir_victima_fifo()
+{
+    t_list* lista_id_paginas = dictionary_keys(tlb);
+    return (char *)list_get_minimum(lista_id_paginas, entrada_mas_antigua);
+}
+
+static void* entrada_menos_usada(void* ent1, void* ent2)
+{
+    tlb_entry_t* entrada1 = (tlb_entry_t*)dictionary_get(tlb, (char*)ent1);
+    tlb_entry_t* entrada2 = (tlb_entry_t*)dictionary_get(tlb, (char*)ent2);
+    if(entrada1->ultimo_acceso >= entrada2->ultimo_acceso) 
+    {
+        return ent1;
+    }
+    
+    return ent2;
+}
+
+static char* elegir_victima_lru()
+{
+    t_list *lista_id_paginas = dictionary_keys(tlb);
+    return(char *) list_get_minimum(lista_id_paginas, entrada_menos_usada);
+}
+
+static char* elegir_victima(void)
+{
+    switch(algoritmo_reemplazo_entradas)
+    {
+        case TLB_FIFO:
+        return elegir_victima_fifo();
+        case TLB_LRU:
+        return elegir_victima_lru();
+    }
+
+    // Para evitar que el compilador se queje
+    return elegir_victima_fifo();
+}
+
+static void remover_victima(const char* id)
+{
+    dictionary_remove_and_destroy(tlb, (char*)id, free);
+}
+
+void tlb_guardar_marco(uint32_t pagina, uint32_t marco)
+{
+    if(!tlb_habilitada())
+    {
+        return;
+    }
+
+    if(dictionary_size(tlb) < cantidad_entradas)
+    {
+        // Guardo página directamente
+        guardar_marco(pagina, marco);
+        return;
+    }
+
+    // TLB llena, a elegir víctimas nomás...
+    char* id_victima = elegir_victima();
+    if(id_victima != NULL) 
+    {
+        remover_victima(id_victima);
+    }
+
+    guardar_marco(pagina, marco);
+}
+
+void tlb_limpiar(void)
+{
+    dictionary_clean_and_destroy_elements(tlb, free);
 }

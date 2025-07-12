@@ -5,39 +5,40 @@
 int client_socket_fd_cpu;
 
 void * manejar_cpu(void * client_socket_fd_ptr) {
-    client_socket_fd_cpu = *((int *)client_socket_fd_ptr);
+    while (true) {
+        client_socket_fd_cpu = *((int *)client_socket_fd_ptr);
 
-    t_paquete * paquete = recibir_paquete(client_socket_fd_cpu);
-    // Cada operacion tiene que destruir el paquete luego de utilizarlo
-    switch (paquete->codigo_operacion) {
-    case SOLICITUD_NUEVA_INSTRUCCION: {
-        obtener_instruccion(paquete);
-        break;
-    }
-    case SOLICITUD_ACCESO_TABLA_PAGINAS: {
-        acceso_tabla_paginas(paquete);
-        break;
-    }
-    case SOLICITUD_ESCRITURA_USUARIO: {
-        escritura_usuario(paquete);
-        break;
-    }
-    case SOLICITUD_LECTURA_USUARIO: {
-        lectura_usuario(paquete);
-        break;
-    }
-    case SOLICITUD_LECTURA_PAGINA_COMPLETA: {
-        lectura_pagina_completa(paquete);
-        break;
-    }
-    case SOLICITUD_ESCRITURA_PAGINA_COMPLETA: {
-        escritura_pagina_completa(paquete);
-        break;
-    }
-    default: {
-        log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
-        return NULL;
-    }
+        t_paquete * paquete = recibir_paquete(client_socket_fd_cpu);
+        // Cada operacion tiene que destruir el paquete luego de utilizarlo
+        switch (paquete->codigo_operacion) {
+        case SOLICITUD_NUEVA_INSTRUCCION: {
+            obtener_instruccion(paquete);
+            break;
+        }
+        case SOLICITUD_ACCESO_TABLA_PAGINAS: {
+            acceso_tabla_paginas(paquete);
+            break;
+        }
+        case SOLICITUD_ESCRITURA_USUARIO: {
+            escritura_usuario(paquete);
+            break;
+        }
+        case SOLICITUD_LECTURA_USUARIO: {
+            lectura_usuario(paquete);
+            break;
+        }
+        case SOLICITUD_LECTURA_PAGINA_COMPLETA: {
+            lectura_pagina_completa(paquete);
+            break;
+        }
+        case SOLICITUD_ESCRITURA_PAGINA_COMPLETA: {
+            escritura_pagina_completa(paquete);
+            break;
+        }
+        default: {
+            log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
+        }
+        }
     }
 
     close(client_socket_fd_cpu);
