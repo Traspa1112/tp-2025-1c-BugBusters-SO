@@ -38,7 +38,7 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
     }
 
     proceso_nuevo->pid = pid++;
-    if (pthread_mutex_init(&(proceso_nuevo->lock_estado), NULL) == -1) {
+    if (pthread_mutex_init(&(proceso_nuevo->lock_estado), NULL) != 0) {
         // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
         log_error_and_abort(logger, "[KERNEL] Se ha producido un error al inicializar el mutex_lock para el proceso nuevo. Error: %s", strerror(errno));
     }
@@ -62,7 +62,7 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
 
 void _crear_lista_global_de_procesos() {
     procesos = list_create();
-    if (pthread_mutex_init(&lock_lista_procesos, NULL) == -1) {
+    if (pthread_mutex_init(&lock_lista_procesos, NULL) != 0) {
         log_error_and_abort(logger, "Se ha producido un error al inicializar el mutex_lock para la lista de procesos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección general de procesos como una lista");
@@ -109,7 +109,7 @@ void init_planificadores() {
     planificador_mediano_plazo.inicializar_estructuras();
     planificador_corto_plazo.inicializar_estructuras();
 
-    if (sem_init(&(procesos_pendientes), 0, 1) == -1) {
+    if (sem_init(&(procesos_pendientes), 0, 1) != 0) {
         // El no poder inicializar un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al inicializar el semaforo de procesos_pendientes que gestiona la finalizacion del sistema. Error: %s", strerror(errno));
     }
@@ -315,7 +315,7 @@ void _registrar_proceso_globalmente(pcb_t * proceso) {
     list_add(procesos, proceso);
     pthread_mutex_unlock(&lock_lista_procesos);
 
-    if (sem_wait(&procesos_pendientes) == -1) {
+    if (sem_wait(&procesos_pendientes) != 0) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al registrar el nuevo proceso [%d] como pendiente en el semaforo.  Error: %s", proceso->pid, strerror(errno));
     }
@@ -353,7 +353,7 @@ void _manejar_finalizacion_proceso(pcb_t * proceso) {
         proceso->me[6],
         proceso->mt[6]);
 
-    if (sem_post(&procesos_pendientes) == -1) {
+    if (sem_post(&procesos_pendientes) != 0) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al registrar la finalizacion del proceso [%d] en el semaforo global de procesos pendientes. Error: %s", proceso->pid, strerror(errno));
     }
@@ -373,7 +373,7 @@ void _manejar_finalizacion_proceso(pcb_t * proceso) {
 // Planificador Largo Plazo: Inicializar estructuras - FIFO
 void _plan_lp_ie_fifo() {
     procesos_nuevos = queue_create();
-    if (pthread_mutex_init(&lock_procesos_nuevos, NULL) == -1) {
+    if (pthread_mutex_init(&lock_procesos_nuevos, NULL) != 0) {
         log_error_and_abort(logger, "Se ha producido un error al inicializar el mutex_lock para la cola de procesos nuevos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una cola");
@@ -417,7 +417,7 @@ planificador_largo_plazo_t planificador_largo_plazo_fifo = {
 // Planificador Largo Plazo: Inicializar estructuras - PMCP
 void _plan_lp_ie_pmcp() {
     procesos_nuevos = list_create();
-    if (pthread_mutex_init(&lock_procesos_nuevos, NULL) == -1) {
+    if (pthread_mutex_init(&lock_procesos_nuevos, NULL) != 0) {
         log_error_and_abort(logger, "Se ha producido un error al inicializar el mutex_lock para la lista de procesos nuevos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Largo Plazo: Se inicializó la colección de procesos_nuevos como una lista");
@@ -509,7 +509,7 @@ bool _plan_mp_hay_procesos_esperando_para_ingresar() {
 
 void _plan_mp_ie_fifo() {
     procesos_susp_listos = queue_create();
-    if (pthread_mutex_init(&lock_procesos_susp_listos, NULL) == -1) {
+    if (pthread_mutex_init(&lock_procesos_susp_listos, NULL) != 0) {
         log_error_and_abort(logger, "Se ha producido un error al inicializar el mutex_lock para la cola de procesos suspendidos_listos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Mediano Plazo: Se inicializó la colección de procesos_suspendidos_listos como una cola");
@@ -551,7 +551,7 @@ planificador_mediano_plazo_t planificador_mediano_plazo_fifo = {
 
 void _plan_mp_ie_pmcp() {
     procesos_susp_listos = list_create();
-    if (pthread_mutex_init(&lock_procesos_susp_listos, NULL) == -1) {
+    if (pthread_mutex_init(&lock_procesos_susp_listos, NULL) != 0) {
         log_error_and_abort(logger, "Se ha producido un error al inicializar el mutex_lock para la lista de procesos suspendidos_listos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Mediano Plazo: Se inicializó la colección de procesos_suspendidos_listos como una lista");
@@ -595,7 +595,7 @@ planificador_mediano_plazo_t planificador_mediano_plazo_pmcp = {
 // Planificador Corto Plazo: Inicializar estructuras - FIFO
 void _plan_cp_ie_fifo() {
     procesos_listos = queue_create();
-    if (pthread_mutex_init(&lock_procesos_listos, NULL) == -1) {
+    if (pthread_mutex_init(&lock_procesos_listos, NULL) != 0) {
         log_error_and_abort(logger, "Se ha producido un error al inicializar el mutex_lock para la cola de procesos listos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Corto Plazo: Se inicializó la colección de procesos_listos como una cola");
@@ -639,7 +639,7 @@ planificador_corto_plazo_t planificador_corto_plazo_fifo = {
 // Planificador Corto Plazo: Inicializar estructuras - SJF
 void _plan_cp_ie_sjf() {
     procesos_listos = list_create();
-    if (pthread_mutex_init(&lock_procesos_listos, NULL) == -1) {
+    if (pthread_mutex_init(&lock_procesos_listos, NULL) != 0) {
         log_error_and_abort(logger, "Se ha producido un error al inicializar el mutex_lock para la lista de procesos listos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Corto Plazo: Se inicializó la colección de procesos_listos como una lista");
@@ -729,7 +729,7 @@ pcb_t * obtener_menor_rafaga_restante() {
 // Planificador Corto Plazo: Inicializar estructuras - SRT
 void _plan_cp_ie_srt() {
     procesos_listos = list_create();
-    if (pthread_mutex_init(&lock_procesos_listos, NULL) == -1) {
+    if (pthread_mutex_init(&lock_procesos_listos, NULL) != 0) {
         log_error_and_abort(logger, "Se ha producido un error al inicializar el mutex_lock para la lista de procesos listos. Error: %s", strerror(errno));
     }
     log_trace(logger, "Planificador Corto Plazo: Se inicializó la colección de procesos_listos como una lista");

@@ -11,11 +11,11 @@ bool estaCompleto(cpu_t * cpu) {
 void init_cpu() {
     cpus_pendientes = dictionary_create();
     cpus = list_create();
-    if (pthread_mutex_init(&lock_cpus_pendientes, NULL) == -1) {
+    if (pthread_mutex_init(&lock_cpus_pendientes, NULL) != 0) {
         log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al inicializar el mutex_lock para el diccionario de cpus_pendientes. Error: %s", strerror(errno));
     }
 
-    if (pthread_mutex_init(&lock_cpus, NULL) == -1) {
+    if (pthread_mutex_init(&lock_cpus, NULL) != 0) {
         log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al inicializar el mutex_lock para la lista de cpus. Error: %s", strerror(errno));
     }
 }
@@ -45,7 +45,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu->socket_interrupt = -1;
         cpu->identificador = identificador_cpu;
         cpu->estado = CPU_LIBRE;
-        if (pthread_mutex_init(&(cpu->lock_estado), NULL) == -1) {
+        if (pthread_mutex_init(&(cpu->lock_estado), NULL) != 0) {
             // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
             log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al inicializar el mutex_lock para la CPU nueva. Error: %s", strerror(errno));
         }

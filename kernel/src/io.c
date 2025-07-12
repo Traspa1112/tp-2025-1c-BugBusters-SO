@@ -5,7 +5,7 @@ pthread_mutex_t lock_modulos_io;
 
 void init_io() {
     modulos_io = dictionary_create();
-    if (pthread_mutex_init(&lock_modulos_io, NULL) == -1) {
+    if (pthread_mutex_init(&lock_modulos_io, NULL) != 0) {
         log_error_and_abort(logger, "[KERNEL-IO]: Se ha producido un error al inicializar el mutex_lock para el diccionario de modulos. Error: %s", strerror(errno));
     }
 }
@@ -153,19 +153,19 @@ void * manejar_conexion_inicial_io(void * _socket) {
         modulo->nombre = string_duplicate(nombre_modulo);
         modulo->instancias = list_create();
         modulo->procesos_en_espera = queue_create();
-        if (pthread_mutex_init(&(modulo->lock_lista_instancias), NULL) == -1) {
+        if (pthread_mutex_init(&(modulo->lock_lista_instancias), NULL) != 0) {
             // El no poder inicializar un mutex representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
             log_error_and_abort(logger, "[KERNEL-IO]: Se ha producido un error al inicializar el mutex_lock perteneciente a la lista de instancias del modulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
         }
-        if (pthread_mutex_init(&(modulo->lock_queue_procesos), NULL) == -1) {
+        if (pthread_mutex_init(&(modulo->lock_queue_procesos), NULL) != 0) {
             // El no poder inicializar un mutex representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
             log_error_and_abort(logger, "[KERNEL-IO]: Se ha producido un error al inicializar el mutex_lock perteneciente a la cola de procesos del modulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
         }
-        if (sem_init(&(modulo->sem_instancias_disponibles), 0, 0) == -1) {
+        if (sem_init(&(modulo->sem_instancias_disponibles), 0, 0) != 0) {
             // El no poder inicializar un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
             log_error_and_abort(logger, "[KERNEL-IO]: Se ha producido un error al inicializar el semaforo de instancias perteneciente al modulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
         }
-        if (sem_init(&(modulo->sem_procesos_esperando), 0, 0) == -1) {
+        if (sem_init(&(modulo->sem_procesos_esperando), 0, 0) != 0) {
             // El no poder inicializar un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
             log_error_and_abort(logger, "[KERNEL-IO]: Se ha producido un error al inicializar el semaforo de procesos perteneciente al modulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
         }
@@ -184,7 +184,7 @@ void * manejar_conexion_inicial_io(void * _socket) {
     pthread_mutex_unlock(&(modulo->lock_lista_instancias)); // FIXME: Evaluar error devuelto
     pthread_mutex_unlock(&lock_modulos_io);                 // FIXME: Evaluar error devuelto
 
-    if (sem_post(&(modulo->sem_instancias_disponibles)) == -1) {
+    if (sem_post(&(modulo->sem_instancias_disponibles)) != 0) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-IO]: Se ha producido un error al registrar la instancia del modulo de IO %s como disponible en el semaforo. Error: %s", nombre_modulo, strerror(errno));
     }
