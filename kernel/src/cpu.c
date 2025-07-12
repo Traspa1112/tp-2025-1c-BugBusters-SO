@@ -174,6 +174,11 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 char * nombre_dispositivo = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
 
                 usar_io(datos->proceso, nombre_dispositivo, tiempo_io);
+
+                // Liberamos a la CPU
+                mutex_lock_or_error(&(datos->cpu->lock_estado));
+                datos->cpu->estado = CPU_LIBRE;
+                mutex_unlock_or_error(&(datos->cpu->lock_estado));
                 break;
             }
             case CPU_SYSCALL_INIT_PROC: {
@@ -185,6 +190,12 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
             case CPU_SYSCALL_DM: {
                 cambiar_estado_con_lock(datos->proceso, BLOCKED);
                 log_info("## (%u) - Bloqueado por DUMP_MEMORY", datos->proceso->pid);
+
+                // Liberamos a la CPU
+                mutex_lock_or_error(&(datos->cpu->lock_estado));
+                datos->cpu->estado = CPU_LIBRE;
+                mutex_unlock_or_error(&(datos->cpu->lock_estado));
+
                 planificador_mediano_plazo.manejar_proceso_bloqueado(datos->proceso);
                 int socket_memoria = inicializar_conexion_memoria();
 
