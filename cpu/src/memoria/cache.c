@@ -17,6 +17,16 @@ void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t a
     }
 }
 
+int cache_buscar_espacio_libre() {
+    for (int i = 0; i < cache->cantidad_entradas; i++) {
+        if (!cache->entradas[i].bit_presencia) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
 int cache_buscar_victima(){
     int vueltas = 0;
 
@@ -73,22 +83,26 @@ bool cache_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
 
 
 void cache_guardar_marco(uint32_t pid, uint32_t pagina, uint32_t marco) {
-    int posicion_victima = cache_buscar_victima();
-    
-    entrada_cache_t * victima = &cache->entradas[posicion_victima];
+    int posicion_libre = cache_buscar_espacio_libre();
+    entrada_cache_t * victima = &cache->entradas[posicion_libre];
 
-    if (victima->bit_presencia && victima->bit_modificado) {
-        char * victima_marco = int_a_cadena(victima->contenido);
+    if(posicion_libre == -1){
+        posicion_libre = cache_buscar_victima();
 
-        int escrito = memoria_escribir_marco(victima->pid, victima->pagina, victima_marco);
-        free(victima_marco);
+        if (victima->bit_presencia && victima->bit_modificado) {
+            char * victima_marco = int_a_cadena(victima->contenido);
 
-        if(escrito <= 0){
-            log_error_and_abort(logger, "[CPU] - Error al escribir. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+            int escrito = memoria_escribir_marco(victima->pid, victima->pagina, victima_marco);
+            free(victima_marco);
+
+            if(escrito <= 0){
+                log_error_and_abort(logger, "[CPU] - Error al escribir. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+            }
+
+            log_info(logger, "PID: %d - Memory Update - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
         }
-
-        log_info(logger, "PID: %d - Memory Update - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
     }
+
 
     victima->pid = pid;
     victima->pagina = pagina;
@@ -97,7 +111,7 @@ void cache_guardar_marco(uint32_t pid, uint32_t pagina, uint32_t marco) {
     victima->bit_modificado = false;
     victima->bit_presencia = true;
 
-    cache->puntero_clock = (posicion_victima + 1) % cache->cantidad_entradas;
+    cache->puntero_clock = (posicion_libre + 1) % cache->cantidad_entradas;
 
     log_info(logger, "PID: %d - Cache Add - Pagina: %d", pid, pagina);
 
