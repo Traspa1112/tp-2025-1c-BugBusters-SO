@@ -9,8 +9,6 @@ enum codigo_operacion {
     CONEXION_CPU_DISPATCH,
     CONEXION_CPU_INTERRUPT,
     CONEXION_CPU_MEMORIA, // TODO: Revisar si esto es correcto, debería haber un OPCode por operación
-    INTERRUPCION,
-    CONEXION_MEMORIA,
     SOLICITUD_NUEVA_INSTRUCCION,
     RESPUESTA_NUEVA_INSTRUCCION,
     SOLICITUD_ACCESO_TABLA_PAGINAS,

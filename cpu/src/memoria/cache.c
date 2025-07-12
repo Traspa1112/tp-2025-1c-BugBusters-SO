@@ -34,7 +34,7 @@ int cache_buscar_victima(){
         case CACHE_CLOCK_M:
             return cache_buscar_victima_clock_modificado();
         default:
-            log_error_and_abort(logger, "[CPU] - El algoritmo de reemplazo indicado es invalido.")
+            log_error_and_abort(logger, "[CPU] - El algoritmo de reemplazo indicado es invalido.");
     }
 }
 

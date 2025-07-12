@@ -472,6 +472,7 @@ static void cpu_ejecutar_dump_memory(uint32_t pid)
 static void cpu_ejecutar_exit(uint32_t pid)
 {
     cpu_configurar_syscall(crear_syscall(SYSCALL_EXIT, NULL));
+    tlb_limpiar();
 }
 
 static bool cargar_proxima_instruccion(instruccion_cpu_t *instruccion, t_list **argumentos)
