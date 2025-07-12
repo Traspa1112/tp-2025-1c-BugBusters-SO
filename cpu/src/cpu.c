@@ -537,8 +537,6 @@ static bool ejecutar_instruccion(instruccion_cpu_t instruccion, t_list *argument
         char *arg_datos = (char *)list_get(argumentos, 1);
 
         /* Decode instruccion */
-
-        log_info(logger, "## PID: %d - FETCH - Program Counter: %d", estado_cpu.pid, estado_cpu.pc);
         
         /* Executar instruccion */
         cpu_ejecutar_write(estado_cpu.pid, direccion, arg_datos);
