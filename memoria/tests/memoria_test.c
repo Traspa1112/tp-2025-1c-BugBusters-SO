@@ -1,4 +1,6 @@
 #include <memoria.h>
+#include <swap.h>
+#include <configuracion.h>
 #include <cspecs/cspec.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,6 +16,7 @@ context (memory_tests) {
 
         after {
             finalizar_memoria();
+            finalizar_swap();
         } end
 
         it("Crear proceso") {
@@ -38,6 +41,15 @@ context (memory_tests) {
             should_int(((t_proceso *) dictionary_get(procesos, "0"))->esta_en_memoria) be equal to(0);
             should_int(recuperar_proceso_de_swap(0U)) be equal to(1);
             should_int(((t_proceso *) dictionary_get(procesos, "0"))->esta_en_memoria) be equal to(1);
+        } end
+
+        it("Crear proceso, suspender y destruirlo") {
+            should_int(crear_proceso(0U, "pepe.txt", 4)) be equal to(1);
+            enviar_proceso_a_swap(0U);
+            should_int(((t_proceso *) dictionary_get(procesos, "0"))->esta_en_memoria) be equal to(0);
+            liberar_proceso(0U);
+            should_ptr(dictionary_get(procesos, "0")) be equal to(NULL);
+            should_int(frames_disponibles) be equal to(64);
         } end
 
         it("Crear proceso, suspender e intentar dessuspender proceso sin suficiente memoria") {
@@ -66,6 +78,7 @@ context (memory_tests) {
 
         after {
             finalizar_memoria();
+            finalizar_swap();
         } end
 
         it("Solicitar nueva instrucción"){
@@ -100,11 +113,12 @@ context (memory_tests) {
 
         after {
             finalizar_memoria();
+            finalizar_swap();
         } end
 
-        it("Flujo con todas las funcinalidades") {
+        it("Flujo con todas las funcionalidades") {
             //Creo
-            should_int(crear_proceso(0U, "pepe.txt", 4096U)) be equal to(1);
+            should_int(crear_proceso(0U, "pepe.txt", 4000U)) be equal to(1);
 
             //Instrucciones
             should_string(recuperar_instruccion(0U, 0U)) be equal to("NOOP");
@@ -119,31 +133,33 @@ context (memory_tests) {
             escritura_memoria_usuario(0U, 0U, 16U, "AB", 2U);
             should_string(lectura_memoria_usuario(0U, 0U, 16U, 2U)) be equal to("AB");
 
-                        //Dump
-            hacer_memory_dump_proceso(0U);
-            should_ptr(dictionary_get(procesos, "0")) not be equal to(NULL);
-
             //Suspender/Des-suspender
             should_int(enviar_proceso_a_swap(0U)) be equal to(1);
             should_int(((t_proceso *) dictionary_get(procesos, "0"))->esta_en_memoria) be equal to(0);
+
+            //Creo 2do proceso mientras esta suspendido
+            should_int(crear_proceso(1U, "pepe.txt", 10U)) be equal to(1);
+
             should_int(recuperar_proceso_de_swap(0U)) be equal to(1);
             should_int(((t_proceso *) dictionary_get(procesos, "0"))->esta_en_memoria) be equal to(1);
-
-                        //Dump
-            hacer_memory_dump_proceso(0U);
-            should_ptr(dictionary_get(procesos, "0")) not be equal to(NULL);
-
             should_string(lectura_memoria_usuario(0U, 0U, 16U, 2U)) be equal to("AB");
 
             //Escritura/Lectura pag completa
-            escritura_memoria_usuario(0U, 0U, 0U, "mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C", 64);
-            should_string(lectura_memoria_usuario(0U, 0U, 0U, 64U)) be equal to("mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C");
-        
+            escritura_memoria_usuario(0U, 1U, 0U, "mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C", 64);
+            should_string(lectura_memoria_usuario(0U, 1U, 0U, 64U)) be equal to("mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C");
+            should_string(lectura_memoria_usuario(0U, 0U, 16U, 2U)) be equal to("AB");
 
+            //Dump
+            hacer_memory_dump_proceso(0U);
+            should_ptr(dictionary_get(procesos, "0")) not be equal to(NULL);
 
             //Liberacion
             liberar_proceso(0U);
             should_ptr(dictionary_get(procesos, "0")) be equal to(NULL);
+            should_int(frames_disponibles) be equal to(63);
+
+            liberar_proceso(1U);
+            should_ptr(dictionary_get(procesos, "1")) be equal to(NULL);
             should_int(frames_disponibles) be equal to(64);
         } end
     } end

@@ -1,5 +1,7 @@
 #include <conexiones.h>
+#include <configuracion.h>
 #include <memoria.h>
+#include <swap.h>
 #include <utils/comunicaciones.h>
 
 int main(int argc, char * argv[]) {
@@ -14,6 +16,7 @@ int main(int argc, char * argv[]) {
     }
 
     finalizar_memoria();
+    finalizar_swap();
     finalizar_servidor(server_socket_fd);
 
     return EXIT_SUCCESS;
