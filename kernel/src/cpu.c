@@ -137,7 +137,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
     while (!ejecucion_finalizada) {
         t_paquete * paquete_respuesta_cpu = recibir_paquete(datos->cpu->socket_dispatch);
 
-        if (paquete_respuesta_cpu->codigo_operacion == CPU_INTERRUPCION || paquete_respuesta_cpu->codigo_operacion == CPU_FINALIZO_PROC || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL) {
+        if (paquete_respuesta_cpu->codigo_operacion == CPU_INTERRUPCION || paquete_respuesta_cpu->codigo_operacion == CPU_FINALIZO_PROC || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL_IO || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL_INIT_PROC || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL_DM) {
 
             uint32_t pid = buffer_read_uint32(paquete_respuesta_cpu->buffer);
             if (datos->proceso->pid != pid) {
@@ -169,8 +169,72 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 ejecucion_finalizada = true;
                 break;
             }
-            case CPU_SYSCALL: {
-                // TODO: Implement
+            case CPU_SYSCALL_IO: {
+                uint32_t tiempo_io = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+                char * nombre_dispositivo = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
+
+                usar_io(datos->proceso, nombre_dispositivo, tiempo_io);
+                break;
+            }
+            case CPU_SYSCALL_INIT_PROC: {
+                uint32_t tamanio = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+                char * archivo_instrucciones = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
+                crear_proceso_nuevo(archivo_instrucciones, tamanio);
+                break;
+            }
+            case CPU_SYSCALL_DM: {
+                cambiar_estado_con_lock(datos->proceso, BLOCKED);
+                log_info("## (%u) - Bloqueado por DUMP_MEMORY", datos->proceso->pid);
+                planificador_mediano_plazo.manejar_proceso_bloqueado(datos->proceso);
+                int socket_memoria = inicializar_conexion_memoria();
+
+                t_buffer * buffer = buffer_create(sizeof(datos->proceso->pid));
+                buffer_add_uint32(buffer, datos->proceso->pid);
+
+                t_paquete * paquete = crear_paquete(SOLICITUD_MEMORY_DUMP, buffer);
+
+                ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+                destruir_paquete(paquete);
+
+                if (bytes_enviados <= 0) {
+                    log_error(logger, "[KERNEL-MEMORIA] Error al solicitar el memory dump del proceso [%d]", datos->proceso->pid);
+                    cambiar_estado_con_lock(datos->proceso, EXIT);
+                    planificador_largo_plazo.manejar_proceso_finalizado(datos->proceso);
+                    return false;
+                }
+
+                t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+
+                if (paquete_recibido->codigo_operacion != RESPUESTA_MEMORY_DUMP) {
+                    log_error(
+                        logger,
+                        "[KERNEL-MEMORIA] Se ha recibido un código de operación inválido [%d] en la respuesta de la solicitud para el memory dump del proceso [%d]",
+                        (int)paquete_recibido->codigo_operacion,
+                        datos->proceso->pid);
+                    destruir_paquete(paquete_recibido);
+                    cambiar_estado_con_lock(datos->proceso, EXIT);
+                    planificador_largo_plazo.manejar_proceso_finalizado(datos->proceso);
+                    return false;
+                }
+
+                uint32_t pid = buffer_read_uint32(paquete_recibido->buffer);
+                if (datos->proceso->pid != pid) {
+                    log_error(
+                        logger,
+                        "[KERNEL-MEMORIA] El PID del proceso [%d] no coincide con el recibido de la memoria [%d]",
+                        datos->proceso->pid,
+                        pid);
+                    cambiar_estado_con_lock(datos->proceso, EXIT);
+                    planificador_largo_plazo.manejar_proceso_finalizado(datos->proceso);
+                    // TODO: Revisar si deberiamos abortar ya que parece ser un error grave
+                    return false;
+                }
+
+                // TODO: Chequear qué hacemos con esto
+                bool operacion_exitosa = buffer_read_uint8(paquete_recibido->buffer);
+                destruir_paquete(paquete_recibido);
+                cambiar_estado_con_lock(datos->proceso, READY);
+                planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
             }
             }
         } else {
