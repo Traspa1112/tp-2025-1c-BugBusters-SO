@@ -3,37 +3,35 @@
 int client_socket_fd_kernel;
 
 void * manejar_kernel(void * client_socket_fd_ptr) {
-    while (true) {
-        client_socket_fd_kernel = *((int *)client_socket_fd_ptr);
+    client_socket_fd_kernel = *((int *)client_socket_fd_ptr);
 
-        t_paquete * paquete = recibir_paquete(client_socket_fd_kernel);
-        // Cada operacion tiene que destruir el paquete luego de utilizarlo
+    t_paquete * paquete = recibir_paquete(client_socket_fd_kernel);
+    // Cada operacion tiene que destruir el paquete luego de utilizarlo
 
-        switch (paquete->codigo_operacion) {
-        case SOLICITUD_CREACION_PROCESO_EN_MEMORIA: {
-            nuevo_proceso(paquete);
-            break;
-        }
-        case SOLICITUD_DESTRUCCION_PROCESO: {
-            destruir_proceso(paquete);
-            break;
-        }
-        case SOLICITUD_ENVIO_PROCESO_A_SWAP: {
-            suspender_proceso(paquete);
-            break;
-        }
-        case SOLICITUD_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL: {
-            dessuspender_proceso(paquete);
-            break;
-        }
-        case SOLICITUD_MEMORY_DUMP: {
-            memory_dump_proceso(paquete);
-            break;
-        }
-        default: {
-            log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
-        }
-        }
+    switch (paquete->codigo_operacion) {
+    case SOLICITUD_CREACION_PROCESO_EN_MEMORIA: {
+        nuevo_proceso(paquete);
+        break;
+    }
+    case SOLICITUD_DESTRUCCION_PROCESO: {
+        destruir_proceso(paquete);
+        break;
+    }
+    case SOLICITUD_ENVIO_PROCESO_A_SWAP: {
+        suspender_proceso(paquete);
+        break;
+    }
+    case SOLICITUD_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL: {
+        dessuspender_proceso(paquete);
+        break;
+    }
+    case SOLICITUD_MEMORY_DUMP: {
+        memory_dump_proceso(paquete);
+        break;
+    }
+    default: {
+        log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
+    }
     }
 
     close(client_socket_fd_kernel);

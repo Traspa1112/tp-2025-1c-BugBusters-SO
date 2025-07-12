@@ -15,5 +15,6 @@ void escritura_usuario(t_paquete * paquete);
 void lectura_usuario(t_paquete * paquete);
 void lectura_pagina_completa(t_paquete * paquete);
 void escritura_pagina_completa(t_paquete * paquete);
+void handshake_cpu(t_paquete * paquete);
 
-#endif
+#endif }

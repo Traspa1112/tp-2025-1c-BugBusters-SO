@@ -74,6 +74,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         list_add(cpus, cpu);
         mutex_unlock_or_error(&lock_cpus);
         log_trace(logger, "[KERNEL-CPU] Se completó la conexión con la CPU [%s]", identificador_cpu);
+        // planificador_corto_plazo.ejecutar_procesos_si_es_posible();
     }
 
     // FIXME: Revisar qué log va acá
