@@ -21,7 +21,12 @@ sem_t procesos_pendientes;
 
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
+    struct timeval tiempo_actual;
+    clock_gettime(CLOCK_REALTIME, &tiempo_actual);
+    proceso->mt[proceso->estado] += _obtener_tiempo_en_estado_actual(&proceso->timestamp_inicio_estado_actual, &tiempo_actual);
+    proceso->me[estado_nuevo] += 1;
     proceso->estado = estado_nuevo;
+    proceso->timestamp_inicio_estado_actual = tiempo_actual;
 }
 
 void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) {
@@ -47,7 +52,7 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
     proceso_nuevo->estado = NEW;
     proceso_nuevo->espacio_memoria = tamanio_proceso;
     proceso_nuevo->tiempo_real_ejecutado_anterior = -1;
-    clock_gettime(CLOCK_REALTIME, &(proceso_nuevo->timestamp_inicio_rafaga_actual));
+    clock_gettime(CLOCK_REALTIME, &(proceso_nuevo->timestamp_inicio_estado_actual));
     proceso_nuevo->estimacion_actual = -1;
     // TODO: Revisar si el PC empieza en 0 o 1
     proceso_nuevo->pc = 1;
@@ -703,12 +708,12 @@ bool _esta_en_ejecucion(void * proceso) {
     return ((pcb_t *)proceso)->estado == EXEC;
 }
 
-double _obtener_tiempo_ejecucion(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_rafaga) {
+double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_rafaga) {
     return (tiempo_actual->tv_sec - tiempo_inicio_rafaga->tv_sec) * 1000.0 + (tiempo_actual->tv_usec - tiempo_inicio_rafaga->tv_usec) / 1000.0;
 }
 
 double _obtener_estimacion_restante(pcb_t * proceso, struct timeval * tiempo_actual) {
-    return _obtener_tiempo_ejecucion(tiempo_actual, &proceso->timestamp_inicio_rafaga_actual) - proceso->estimacion_actual;
+    return _obtener_tiempo_en_estado_actual(tiempo_actual, &proceso->timestamp_inicio_estado_actual) - proceso->estimacion_actual;
 }
 
 pcb_t * obtener_menor_rafaga_restante() {
