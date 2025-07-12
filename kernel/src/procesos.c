@@ -735,6 +735,27 @@ void _plan_cp_ie_srt() {
     log_trace(logger, "Planificador Corto Plazo: Se inicializó la colección de procesos_listos como una lista");
 }
 
+void desalojar_proceso(pcb_t * proceso) {
+    t_buffer * buffer = buffer_create(sizeof(uint32_t));
+    buffer_add_uint32(buffer, proceso->pid);
+    t_paquete * paquete = crear_paquete(SOLICITUD_DESALOJO_PROCESO, buffer);
+    enviar_paquete(proceso->cpu->socket_interrupt, paquete, NULL);
+    destruir_paquete(paquete);
+    paquete = recibir_paquete(proceso->cpu->socket_interrupt);
+    if (paquete->codigo_operacion != RESPUESTA_DESALOJO_PROCESO) {
+        log_error_and_abort(logger, "[KERNEL-PROCESOS] Se ha recibido un codigo de operación inesperado en la respuesta del desalojo del proceso. OpCode recibido: %d", paquete->codigo_operacion);
+    }
+    uint32_t pid_recibido = buffer_read_uint32(paquete->buffer);
+    uint8_t desalojo_ok = buffer_read_uint8(paquete->buffer);
+    if (pid_recibido != proceso->pid) {
+        log_error_and_abort(logger, "[KERNEL-PROCESOS] El pid recibido [%d] no coincide con el PID al que se le solicito el desalojo [%d]", pid_recibido, proceso->pid);
+    }
+    if (desalojo_ok != 1) {
+        log_error_and_abort(logger, "[KERNEL-PROCESOS] Se ha producido un error al desalojar el proceso [%d]", proceso->pid);
+    }
+    destruir_paquete(paquete);
+}
+
 // Planificador Corto Plazo: Manejar Proceso Listo - SRT
 void _plan_cp_mpl_srt(pcb_t * proceso) {
     _calcular_nueva_estimacion(proceso);
@@ -742,6 +763,17 @@ void _plan_cp_mpl_srt(pcb_t * proceso) {
     mutex_lock_or_error(&lock_procesos_listos);
     list_add_sorted(procesos_listos, proceso, _tiene_menor_estimacion_actual);
     mutex_unlock_or_error(&lock_procesos_listos);
+
+    mutex_lock_or_error(&lock_procesos_listos);
+    mutex_lock_or_error(&lock_cpus);
+    struct timeval tiempo_actual;
+    clock_gettime(CLOCK_REALTIME, &tiempo_actual);
+    pcb_t * proceso_menor_rafaga_restante = obtener_menor_rafaga_restante();
+    if (!hay_cpus_libres() && proceso->estimacion_actual < _obtener_estimacion_restante(proceso_menor_rafaga_restante, &tiempo_actual)) {
+        desalojar_proceso(proceso_menor_rafaga_restante);
+    }
+    mutex_unlock_or_error(&lock_procesos_listos);
+    mutex_unlock_or_error(&lock_cpus);
 
     ejecutar_procesos_si_es_posible();
 }
