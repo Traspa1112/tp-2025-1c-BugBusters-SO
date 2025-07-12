@@ -12,5 +12,5 @@ char * int_a_cadena(int numero) {
 
 // Division redondeando para arriba de numeros enteros positivos
 uint32_t round_up_division(uint32_t dividendo, uint32_t divisor) {
-    return (dividendo + (divisor - (uint32_t)1)) / divisor;
+    return ((dividendo + (divisor - (uint32_t)1U)) / divisor);
 }

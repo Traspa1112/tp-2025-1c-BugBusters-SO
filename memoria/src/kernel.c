@@ -3,35 +3,37 @@
 int client_socket_fd_kernel;
 
 void * manejar_kernel(void * client_socket_fd_ptr) {
-    client_socket_fd_kernel = *((int *)client_socket_fd_ptr);
+    while (true) {
+        client_socket_fd_kernel = *((int *)client_socket_fd_ptr);
 
-    t_paquete * paquete = recibir_paquete(client_socket_fd_kernel);
-    // Cada operacion tiene que destruir el paquete luego de utilizarlo
+        t_paquete * paquete = recibir_paquete(client_socket_fd_kernel);
+        // Cada operacion tiene que destruir el paquete luego de utilizarlo
 
-    switch (paquete->codigo_operacion) {
-    case SOLICITUD_CREACION_PROCESO_EN_MEMORIA: {
-        nuevo_proceso(paquete);
-        break;
-    }
-    case SOLICITUD_DESTRUCCION_PROCESO: {
-        destruir_proceso(paquete);
-        break;
-    }
-    case SOLICITUD_ENVIO_PROCESO_A_SWAP: {
-        suspender_proceso(paquete);
-        break;
-    }
-    case SOLICITUD_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL: {
-        dessuspender_proceso(paquete);
-        break;
-    }
-    case SOLICITUD_MEMORY_DUMP: {
-        memory_dump_proceso(paquete);
-        break;
-    }
-    default: {
-        log_error_and_abort(logger, "Codigo de operacion desconocido %u", paquete->codigo_operacion);
-    }
+        switch (paquete->codigo_operacion) {
+        case SOLICITUD_CREACION_PROCESO_EN_MEMORIA: {
+            nuevo_proceso(paquete);
+            break;
+        }
+        case SOLICITUD_DESTRUCCION_PROCESO: {
+            destruir_proceso(paquete);
+            break;
+        }
+        case SOLICITUD_ENVIO_PROCESO_A_SWAP: {
+            suspender_proceso(paquete);
+            break;
+        }
+        case SOLICITUD_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL: {
+            dessuspender_proceso(paquete);
+            break;
+        }
+        case SOLICITUD_MEMORY_DUMP: {
+            memory_dump_proceso(paquete);
+            break;
+        }
+        default: {
+            log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
+        }
+        }
     }
 
     close(client_socket_fd_kernel);
@@ -50,10 +52,9 @@ void nuevo_proceso(t_paquete * paquete) {
 
     enviar_paquete_confirmacion_kernel(pid, exito, RESPUESTA_CREACION_PROCESO_EN_MEMORIA);
 
-    if(exito){
+    if (exito) {
         log_info(logger, "## PID: %u - Proceso Creado - Tamaño: %u", pid, tamanio);
-    }
-    else{
+    } else {
         log_info(logger, "## PID: %u - No se pudo crear proceso - Tamaño: %u", pid, tamanio);
     }
 }
@@ -73,20 +74,30 @@ void suspender_proceso(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
 
-    enviar_paquete_confirmacion_kernel(pid, 1, RESPUESTA_ENVIO_PROCESO_A_SWAP);
+    uint8_t exito = enviar_proceso_a_swap(pid);
 
-    // TODO: suspender proceso
+    enviar_paquete_confirmacion_kernel(pid, exito, RESPUESTA_ENVIO_PROCESO_A_SWAP);
+
+    if (exito) {
+        log_info(logger, "## PID: %u - Proceso suspendido", pid);
+    } else {
+        log_info(logger, "## PID: %u - No se pudo suspender el proceso", pid);
+    }
 }
 
 void dessuspender_proceso(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
 
-    int exito = 1; // TODO enviar valor de exito verdadero
+    uint8_t exito = recuperar_proceso_de_swap(pid);
 
     enviar_paquete_confirmacion_kernel(pid, exito, RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL);
 
-    // TODO: des-suspender proceso
+    if (exito) {
+        log_info(logger, "## PID: %u - Proceso des-suspendido", pid);
+    } else {
+        log_info(logger, "## PID: %u - No se pudo des-suspender el proceso", pid);
+    }
 }
 
 void memory_dump_proceso(t_paquete * paquete) {
@@ -109,7 +120,8 @@ void enviar_paquete_confirmacion_kernel(uint32_t pid, uint8_t exito, enum codigo
     ssize_t bytes_enviados = enviar_paquete(client_socket_fd_kernel, paquete, 0);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar respuesta al modulo solicitante");
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta al kernel");
+        return;
     }
 
     destruir_paquete(paquete);

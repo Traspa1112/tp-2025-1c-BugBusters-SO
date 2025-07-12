@@ -19,27 +19,23 @@ static uint32_t calcular_tamanio_buffer_respuesta(estado_proceso_t* estado_proce
     tamanio += (uint32_t)sizeof(uint32_t);
     /* PC */
     tamanio += (uint32_t)sizeof(uint32_t);
-    /* MOTIVO del desalojo */
-    tamanio += (uint32_t)sizeof(motivo_desalojo_t);
 
     if(estado_proceso->motivo == MOTIVO_SYSCALL)
     {
-        /* Tipo de syscall */
-        tamanio += (uint32_t)sizeof(tipo_syscall_t);
         switch (estado_proceso->syscall->tipo)
         {
         case SYSCALL_IO:
             /* TIEMPO de IO */
             tamanio += (uint32_t)sizeof(uint32_t);
             /** NOMBRE del dispositivo IO */
-            tamanio += (uint32_t)strlen(estado_proceso->syscall->informacion->io.nombre_dispositivo);
+            tamanio += (uint32_t)strlen(estado_proceso->syscall->informacion->io.nombre_dispositivo) + 1;
             break;
 
         case SYSCALL_INIT_PROC:
             /* Tamaño del proceso */
             tamanio += (uint32_t)sizeof(uint32_t);
             /** NOMBRE del archivo de instrucciones */
-            tamanio += (uint32_t)strlen(estado_proceso->syscall->informacion->init_proc.archivo_instrucciones);
+            tamanio += (uint32_t)strlen(estado_proceso->syscall->informacion->init_proc.archivo_instrucciones) + 1;
             break;
         
         default:
@@ -56,10 +52,11 @@ static t_paquete* crear_respuesta(estado_proceso_t* estado_proceso)
 
     buffer_add_uint32(buffer, estado_proceso->pid);
     buffer_add_uint32(buffer, estado_proceso->pc);
-    buffer_add(buffer, (void*)estado_proceso->motivo, (uint32_t)sizeof(motivo_desalojo_t));
+
+    enum codigo_operacion codigo_operacion = CPU_INTERRUPCION;
     if(estado_proceso->motivo == MOTIVO_SYSCALL)
     {
-        buffer_add(buffer, (void*)estado_proceso->syscall->tipo, (uint32_t)sizeof(tipo_syscall_t));
+        codigo_operacion = CPU_SYSCALL;
         switch (estado_proceso->syscall->tipo)
         {
         case SYSCALL_IO:
@@ -78,13 +75,15 @@ static t_paquete* crear_respuesta(estado_proceso_t* estado_proceso)
             buffer_add_string(buffer, (char*)estado_proceso->syscall->informacion->init_proc.archivo_instrucciones);
 
             break;
-        
+        case SYSCALL_EXIT:
+            codigo_operacion = CPU_FINALIZO_PROC;
+        break;
         default:
             break;
         }
     }
 
-    return crear_paquete(SOLICITUD_EJECUCION_CPU,  buffer);
+    return crear_paquete(codigo_operacion,  buffer);
 }
 
 static void enviar_respuesta(t_paquete* respuesta)
@@ -101,15 +100,14 @@ static void* hilo_dispatch(void* args)
     for( ; ; ) {
         t_paquete* solicitud = recibir_paquete(fd_dispatch);
         if(solicitud == NULL) {
-            // TODO quizas quiera loggear algo acá.
-            log_error_and_abort(logger, "Fallo al obtener solicitud de dispatch");
+            log_error(logger, "Fallo al obtener solicitud de dispatch");
             continue;
         }
 
         if(solicitud->codigo_operacion != SOLICITUD_EJECUCION_CPU) {
             enum codigo_operacion codigo_operacion = solicitud->codigo_operacion;
             destruir_paquete(solicitud);
-            log_error_and_abort(logger, "Operacion inválida: \"%d\"", codigo_operacion);
+            log_error(logger, "Operacion inválida: \"%d\"", codigo_operacion);
             continue;
         }
 
