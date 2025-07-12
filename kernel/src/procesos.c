@@ -19,9 +19,18 @@ planificador_corto_plazo_t planificador_corto_plazo;
 atomic_int pid = 0;
 sem_t procesos_pendientes;
 
+double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_estado) {
+    return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) * 1000.0 + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1000.0;
+}
+
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
+    struct timeval tiempo_actual;
+    clock_gettime(CLOCK_REALTIME, &tiempo_actual);
+    proceso->mt[proceso->estado] += _obtener_tiempo_en_estado_actual(&proceso->timestamp_inicio_estado_actual, &tiempo_actual);
+    proceso->me[estado_nuevo] += 1;
     proceso->estado = estado_nuevo;
+    proceso->timestamp_inicio_estado_actual = tiempo_actual;
 }
 
 void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) {
@@ -47,13 +56,14 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
     proceso_nuevo->estado = NEW;
     proceso_nuevo->espacio_memoria = tamanio_proceso;
     proceso_nuevo->tiempo_real_ejecutado_anterior = -1;
-    clock_gettime(CLOCK_REALTIME, &(proceso_nuevo->timestamp_inicio_rafaga_actual));
+    clock_gettime(CLOCK_REALTIME, &(proceso_nuevo->timestamp_inicio_estado_actual));
     proceso_nuevo->estimacion_actual = -1;
     // TODO: Revisar si el PC empieza en 0 o 1
     proceso_nuevo->pc = 1;
 
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
+    proceso_nuevo->me[NEW] = 1;
 
     log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
 
@@ -330,8 +340,55 @@ void _destruir_estructuras_proceso(pcb_t * proceso) {
     free(proceso);
 }
 
+bool _solicitar_a_memoria_destruccion_proceso(pcb_t * proceso) {
+    int socket_memoria = inicializar_conexion_memoria();
+
+    t_buffer * buffer = buffer_create(sizeof(proceso->pid));
+    buffer_add_uint32(buffer, proceso->pid);
+
+    t_paquete * paquete = crear_paquete(SOLICITUD_DESTRUCCION_PROCESO, buffer);
+
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        log_error(logger, "[KERNEL-MEMORIA] Error al solicitar a la memoria la destrucción del proceso [%d]", proceso->pid);
+        return false;
+    }
+
+    t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+
+    if (paquete_recibido->codigo_operacion != RESPUESTA_DESTRUCCION_PROCESO) {
+        log_error(
+            logger,
+            "[KERNEL-MEMORIA] Se ha recibido un código de operación inválido [%d] en la respuesta de la solicitud para la destruccion del proceso [%d]",
+            (int)paquete_recibido->codigo_operacion,
+            proceso->pid);
+        destruir_paquete(paquete_recibido);
+        return false;
+    }
+
+    uint32_t pid = buffer_read_uint32(paquete_recibido->buffer);
+    if (proceso->pid != pid) {
+        log_error(
+            logger,
+            "[KERNEL-MEMORIA] El PID del proceso [%d] no coincide con el recibido de la memoria [%d]",
+            proceso->pid,
+            pid);
+        // TODO: Revisar si deberiamos abortar ya que parece ser un error grave
+        return false;
+    }
+
+    bool destruccion_ok = buffer_read_uint8(paquete_recibido->buffer);
+
+    destruir_paquete(paquete_recibido);
+    return destruccion_ok;
+}
+
 void _manejar_finalizacion_proceso(pcb_t * proceso) {
-    // TODO: Implementar comunicacion con memoria para destruir las estructuras
+    if (!_solicitar_a_memoria_destruccion_proceso(proceso)) {
+        log_error("[KERNEL-PROCESOS] La memoria no ha podido destruir las estructuras asociadas al proceso %d", proceso->pid);
+    }
 
     log_info(logger, "## (%u) - Finaliza el proceso", proceso->pid);
     log_info(
@@ -463,6 +520,50 @@ planificador_largo_plazo_t planificador_largo_plazo_pmcp = {
 ╚═╝     ╚═╝╚══════╝╚═════╝ ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝ ╚═════╝         ╚═╝     ╚══════╝╚═╝  ╚═╝╚══════╝ ╚═════╝
 */
 
+bool _comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb_t * proceso) {
+    int socket_memoria = inicializar_conexion_memoria();
+
+    t_buffer * buffer = buffer_create(sizeof(proceso->pid));
+    buffer_add_uint32(buffer, proceso->pid);
+
+    t_paquete * paquete = crear_paquete(SOLICITUD_ENVIO_PROCESO_A_SWAP, buffer);
+
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        log_error(logger, "[KERNEL-MEMORIA] Error al solicitar el pasaje del proceso [%d] a swap", proceso->pid);
+        return false;
+    }
+
+    t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+
+    if (paquete_recibido->codigo_operacion != RESPUESTA_ENVIO_PROCESO_A_SWAP) {
+        log_error(
+            logger,
+            "[KERNEL-MEMORIA] Se ha recibido un código de operación inválido [%d] en la respuesta de la solicitud para el pasaje del proceso [%d] a swap",
+            (int)paquete_recibido->codigo_operacion,
+            proceso->pid);
+        destruir_paquete(paquete_recibido);
+        return false;
+    }
+
+    uint32_t pid = buffer_read_uint32(paquete_recibido->buffer);
+    if (proceso->pid != pid) {
+        log_error(
+            logger,
+            "[KERNEL-MEMORIA] El PID del proceso [%d] no coincide con el recibido de la memoria [%d]",
+            proceso->pid,
+            pid);
+        // TODO: Revisar si deberiamos abortar ya que parece ser un error grave
+        return false;
+    }
+
+    bool operacion_exitosa = buffer_read_uint8(paquete_recibido->buffer);
+    destruir_paquete(paquete_recibido);
+    return operacion_exitosa;
+}
+
 void * _suspender_despues_de_un_tiempo(void * _pcb) {
     pcb_t * pcb = (pcb_t *)_pcb;
 
@@ -479,7 +580,10 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     if (pcb->estado == BLOCKED) {
         cambiar_estado(pcb, SUSP_BLOCKED);
         mutex_unlock_or_error(&(pcb->lock_estado));
-        // TODO: Avisarle a memoria que tiene que pasar el proceso a SWAP
+        if (!_comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb)) {
+            // TODO: Verificar si debemos abortar
+            log_error(logger, "[KERNEL-PROCESOS] La memoria no ha podido enviar el proceso a SWAP");
+        }
         (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
     } else {
         mutex_unlock_or_error(&(pcb->lock_estado));
@@ -703,12 +807,8 @@ bool _esta_en_ejecucion(void * proceso) {
     return ((pcb_t *)proceso)->estado == EXEC;
 }
 
-double _obtener_tiempo_ejecucion(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_rafaga) {
-    return (tiempo_actual->tv_sec - tiempo_inicio_rafaga->tv_sec) * 1000.0 + (tiempo_actual->tv_usec - tiempo_inicio_rafaga->tv_usec) / 1000.0;
-}
-
 double _obtener_estimacion_restante(pcb_t * proceso, struct timeval * tiempo_actual) {
-    return _obtener_tiempo_ejecucion(tiempo_actual, &proceso->timestamp_inicio_rafaga_actual) - proceso->estimacion_actual;
+    return _obtener_tiempo_en_estado_actual(tiempo_actual, &proceso->timestamp_inicio_estado_actual) - proceso->estimacion_actual;
 }
 
 pcb_t * obtener_menor_rafaga_restante() {
