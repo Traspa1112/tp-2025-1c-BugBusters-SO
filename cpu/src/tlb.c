@@ -126,7 +126,7 @@ static char* elegir_victima_lru()
 
 static char* elegir_victima(void)
 {
-    switch(cpuconfig.entradas_tlb)
+    switch(cpuconfig.reemplazo_tlb)
     {
         case TLB_FIFO:
             return elegir_victima_fifo();
