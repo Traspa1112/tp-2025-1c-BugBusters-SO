@@ -9,6 +9,7 @@ context (memory_tests) {
             inicializar();
             inicializar_configuracion();
             inicializar_memoria();
+            inicializar_swap();
         } end
 
         after {
@@ -59,6 +60,7 @@ context (memory_tests) {
             inicializar();
             inicializar_configuracion();
             inicializar_memoria();
+            inicializar_swap();
             crear_proceso(0U, "pepe.txt", 400U);
         } end
 
@@ -93,6 +95,7 @@ context (memory_tests) {
             inicializar();
             inicializar_configuracion();
             inicializar_memoria();
+            inicializar_swap();
         } end
 
         after {
@@ -113,23 +116,30 @@ context (memory_tests) {
             should_int(recuperar_frame(0U, aux)) be equal to(0);
 
             //Escritura//Lectura
-            escritura_memoria_usuario(0U, 0U, 10U, "AB", 2U);
-            should_string(lectura_memoria_usuario(0U, 0U, 10U, 2U)) be equal to("AB");
+            escritura_memoria_usuario(0U, 0U, 16U, "AB", 2U);
+            should_string(lectura_memoria_usuario(0U, 0U, 16U, 2U)) be equal to("AB");
+
+                        //Dump
+            hacer_memory_dump_proceso(0U);
+            should_ptr(dictionary_get(procesos, "0")) not be equal to(NULL);
 
             //Suspender/Des-suspender
-            enviar_proceso_a_swap(0U);
+            should_int(enviar_proceso_a_swap(0U)) be equal to(1);
             should_int(((t_proceso *) dictionary_get(procesos, "0"))->esta_en_memoria) be equal to(0);
             should_int(recuperar_proceso_de_swap(0U)) be equal to(1);
             should_int(((t_proceso *) dictionary_get(procesos, "0"))->esta_en_memoria) be equal to(1);
-            should_string(lectura_memoria_usuario(0U, 0U, 10U, 2U)) be equal to("AB");
+
+                        //Dump
+            hacer_memory_dump_proceso(0U);
+            should_ptr(dictionary_get(procesos, "0")) not be equal to(NULL);
+
+            should_string(lectura_memoria_usuario(0U, 0U, 16U, 2U)) be equal to("AB");
 
             //Escritura/Lectura pag completa
             escritura_memoria_usuario(0U, 0U, 0U, "mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C", 64);
             should_string(lectura_memoria_usuario(0U, 0U, 0U, 64U)) be equal to("mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C");
         
-            //Dump
-            hacer_memory_dump_proceso(0U);
-            should_ptr(dictionary_get(procesos, "0")) not be equal to(NULL);
+
 
             //Liberacion
             liberar_proceso(0U);

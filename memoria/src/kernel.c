@@ -72,11 +72,15 @@ void suspender_proceso(t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
 
-    enviar_proceso_a_swap(pid);
+    uint8_t exito = enviar_proceso_a_swap(pid);
 
-    enviar_paquete_confirmacion_kernel(pid, 1, RESPUESTA_ENVIO_PROCESO_A_SWAP);
+    enviar_paquete_confirmacion_kernel(pid, exito, RESPUESTA_ENVIO_PROCESO_A_SWAP);
 
-    log_info(logger, "## PID: %u - Proceso suspendido", pid);
+    if (exito) {
+        log_info(logger, "## PID: %u - Proceso suspendido", pid);
+    } else {
+        log_info(logger, "## PID: %u - No se pudo suspender el proceso", pid);
+    }
 }
 
 void dessuspender_proceso(t_paquete * paquete) {

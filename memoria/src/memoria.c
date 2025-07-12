@@ -11,6 +11,7 @@
 #define KEY_LOG_LEVEL "LOG_LEVEL"
 #define KEY_PATH_INSTRUCCIONES "PATH_INSTRUCCIONES"
 #define KEY_DUMP_PATH "DUMP_PATH"
+#define KEY_TAMANIO_SWAP "TAM_SWAP"
 
 #define LINEA_MAXIMA 1024
 
@@ -30,6 +31,13 @@ pthread_mutex_t mtx_diccionario_procesos;
 t_dictionary * procesos; // procesos[pid]
 
 pthread_mutex_t mtx_swapfile;
+t_bitarray * bitmap_swap; // Tiene el estado de los espacios para paginas del swap: 0 esta libre, 1 esta en uso
+void * mapeo_swap;
+
+uint32_t swap_paginas_totales;
+
+pthread_mutex_t mtx_reserva_swap;
+uint32_t swap_paginas_disponibles;
 
 bool verificar_configuracion(char * key) {
     bool tiene_configuracion = config_has_property(config, key);
@@ -62,6 +70,7 @@ void inicializar_configuracion() {
     verificar_configuracion(KEY_LOG_LEVEL);
     verificar_configuracion(KEY_DUMP_PATH);
     verificar_configuracion(KEY_PATH_INSTRUCCIONES);
+    verificar_configuracion(KEY_TAMANIO_SWAP);
 
     memconfig.puerto_memoria = config_get_int_value(config, KEY_PUERTO_ESCUCHA);
     memconfig.tamanio_memoria = config_get_int_value(config, KEY_TAMANIO_MEMORIA);
@@ -74,12 +83,10 @@ void inicializar_configuracion() {
     memconfig.log_level = config_get_string_value(config, KEY_LOG_LEVEL);
     memconfig.direccion_carpeta_dump = config_get_string_value(config, KEY_DUMP_PATH);
     memconfig.direccion_carpeta_instrucciones = config_get_string_value(config, KEY_PATH_INSTRUCCIONES);
+    memconfig.tamanio_swap = config_get_int_value(config, KEY_TAMANIO_SWAP);
 
     es_puerto_valido(memconfig.puerto_memoria);
 
-    // Si existe el archivo de swap, lo sobreescribo
-    FILE * swap = fopen(memconfig.direccion_archivo_swap, "w");
-    fclose(swap);
     crear_directorio_si_no_existe(memconfig.direccion_carpeta_dump);
     crear_directorio_si_no_existe(memconfig.direccion_carpeta_instrucciones);
 }
@@ -95,7 +102,8 @@ void inicializar_memoria() {
     if (memconfig.tamanio_pagina == 0) {
         log_error_and_abort(logger, "[MEMORIA] - El tamanio de la pagina debe ser mayor a 0");
         return;
-    } else if (memconfig.tamanio_memoria % memconfig.tamanio_pagina != 0) {
+    }
+    if (memconfig.tamanio_memoria % memconfig.tamanio_pagina != 0) {
         log_error_and_abort(logger, "[MEMORIA] - El tamanio de memoria debe ser divisible por el tamanio de pagina");
         return;
     }
@@ -104,7 +112,7 @@ void inicializar_memoria() {
     frames_totales = memconfig.tamanio_memoria / memconfig.tamanio_pagina;
     frames_disponibles = frames_totales;
 
-    size_t tamanio_bitarray = round_up_division((uint32_t)memconfig.tamanio_memoria, (uint32_t)8U);
+    size_t tamanio_bitarray = round_up_division(frames_totales, (uint32_t)8U);
     char * bitarray = calloc(tamanio_bitarray, 1);
 
     if (bitarray == NULL) {
@@ -126,8 +134,48 @@ void inicializar_memoria() {
         log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el mutex de diccionario de procesos");
         return;
     }
+}
+
+void inicializar_swap() {
+    if (memconfig.tamanio_swap % memconfig.tamanio_pagina != 0) {
+        log_error_and_abort(logger, "[SWAP] - El tamanio de swap debe ser divisible por el tamanio de pagina");
+        return;
+    }
+
+    swap_paginas_totales = memconfig.tamanio_swap / memconfig.tamanio_pagina;
+    swap_paginas_disponibles = swap_paginas_totales;
+
+    size_t tamanio_bitarray = round_up_division(swap_paginas_totales, (uint32_t)8U);
+    char * bitarray = calloc(tamanio_bitarray, 1);
+
+    if (bitarray == NULL) {
+        log_error_and_abort(logger, "[SWAP] - No hay memoria suficiente para crear el bitmap de swap");
+        return;
+    }
+
+    bitmap_swap = bitarray_create_with_mode(bitarray, tamanio_bitarray, LSB_FIRST);
+
+    // Si existe el archivo de swap, lo sobreescribo
+    FILE * swap = fopen(memconfig.direccion_archivo_swap, "w+");
+    if(swap == NULL){
+        log_error_and_abort(logger, "[SWAP] - Error al crear el archivo de swap");
+        return;
+    }
+    int fildes = fileno(swap);
+    ftruncate(fildes, memconfig.tamanio_swap);
+    mapeo_swap = mmap(NULL, memconfig.tamanio_swap, PROT_WRITE | PROT_READ, MAP_SHARED, fildes, 0);
+    if(mapeo_swap == MAP_FAILED){
+        log_error_and_abort(logger, "[SWAP] - Error al crear el mapeo del swap");
+        return;
+    }
+    fclose(swap);
+
     if (pthread_mutex_init(&mtx_swapfile, NULL)) {
         log_error_and_abort(logger, "[SWAP] - Error al inicializar el mutex de swapfile");
+        return;
+    }
+    if (pthread_mutex_init(&mtx_reserva_swap, NULL)) {
+        log_error_and_abort(logger, "[SWAP] - Error al inicializar el mutex de reserva de swapfile");
         return;
     }
 }
@@ -135,12 +183,15 @@ void inicializar_memoria() {
 void finalizar_memoria() {
     dictionary_destroy_and_destroy_elements(procesos, liberar_estructura_proceso);
     bitarray_destroy(bitmap_frames);
+    bitarray_destroy(bitmap_swap);
     pthread_mutex_destroy(&mtx_bitmap_frames);
     pthread_mutex_destroy(&mtx_diccionario_procesos);
     pthread_mutex_destroy(&mtx_reserva_frames);
     pthread_mutex_destroy(&mtx_swapfile);
+    pthread_mutex_destroy(&mtx_reserva_swap);
     remove(memconfig.direccion_archivo_swap);
     free(memoria_principal);
+    munmap(mapeo_swap, memconfig.tamanio_swap);
 }
 
 uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
@@ -153,6 +204,7 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
     pthread_mutex_lock(&mtx_reserva_frames);
     if (frames_disponibles < proceso->cantidad_paginas) {
         pthread_mutex_unlock(&mtx_reserva_frames);
+        log_warning(logger, "[MEMORIA] - No se cuenta con el espacio de memoria necesario para recuperar el proceso desde swap");
         return (uint8_t)0U;
     }
     frames_disponibles -= proceso->cantidad_paginas;
@@ -160,19 +212,16 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
 
     proceso->metricas->subidas_memoria++;
 
-    FILE * swapfile = fopen(memconfig.direccion_archivo_swap, "rb+");
-    if (swapfile == NULL) {
-        log_error_and_abort(logger, "[SWAP] - Error al abrir el archivo de swap");
-        return (uint8_t)0U;
-    }
-
-    recorrer_tablas_y_recuperar_de_swap(swapfile, proceso->offsets_swap, proceso->tabla_inicial, (uint32_t)1U);
-
-    fclose(swapfile);
-    queue_destroy_and_destroy_elements(proceso->offsets_swap, free);
-    proceso->offsets_swap = NULL;
+    pthread_mutex_lock(&mtx_swapfile);
+    recorrer_tablas_y_recuperar_de_swap(proceso->tabla_inicial, (uint32_t)1U);
+    msync(mapeo_swap, memconfig.tamanio_swap, MS_SYNC);
+    pthread_mutex_unlock(&mtx_swapfile);
 
     proceso->esta_en_memoria = 1;
+
+    pthread_mutex_lock(&mtx_reserva_swap);
+    swap_paginas_disponibles += proceso->cantidad_paginas;
+    pthread_mutex_unlock(&mtx_reserva_swap);
 
     espero_retardo_memoria();
     espero_retardo_swap();
@@ -180,25 +229,27 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
     return (uint8_t)1U;
 }
 
-void enviar_proceso_a_swap(uint32_t pid_original) {
+uint8_t enviar_proceso_a_swap(uint32_t pid_original) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
+    pthread_mutex_lock(&mtx_reserva_swap);
+    if (proceso->cantidad_paginas > swap_paginas_disponibles) {
+        pthread_mutex_unlock(&mtx_reserva_swap);
+        log_warning(logger, "[SWAP] - No se cuenta con el espacio de swap necesario para recuperar el proceso a swap");
+        return (uint8_t)0U;
+    }
+    swap_paginas_disponibles -= proceso->cantidad_paginas;
+    pthread_mutex_unlock(&mtx_reserva_swap);
+
     proceso->metricas->bajadas_swap++;
 
-    FILE * swapfile = fopen(memconfig.direccion_archivo_swap, "rb+");
-    if (swapfile == NULL) {
-        log_error_and_abort(logger, "[SWAP] - Error al abrir el archivo de swap");
-        return;
-    }
-
-    proceso->offsets_swap = queue_create();
-
-    recorrer_tablas_y_llevar_a_swap(swapfile, proceso->offsets_swap, proceso->tabla_inicial, (uint32_t)1);
-
-    fclose(swapfile);
+    pthread_mutex_lock(&mtx_swapfile);
+    recorrer_tablas_y_llevar_a_swap(proceso->tabla_inicial, (uint32_t)1);
+    msync(mapeo_swap, memconfig.tamanio_swap, MS_SYNC);
+    pthread_mutex_unlock(&mtx_swapfile);
 
     pthread_mutex_lock(&mtx_reserva_frames);
     frames_disponibles += proceso->cantidad_paginas;
@@ -208,6 +259,8 @@ void enviar_proceso_a_swap(uint32_t pid_original) {
 
     espero_retardo_memoria();
     espero_retardo_swap();
+
+    return (uint8_t)1U;
 }
 
 char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido) {
@@ -323,11 +376,6 @@ void liberar_estructura_proceso(void * proceso_void) {
     }
     free(proceso->instrucciones);
 
-    // Libero la lista de swap si esta existe
-    if (proceso->offsets_swap != NULL) {
-        queue_destroy_and_destroy_elements(proceso->offsets_swap, free);
-    }
-
     // Libero el proceso en si
     free(proceso);
 }
@@ -432,7 +480,6 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, uint32_t tamanio) {
 
     // Flag de que el proceso tiene asignado frames en la memoria principal
     proceso->esta_en_memoria = 1;
-    proceso->offsets_swap = NULL;
 
     // Agrego el proceso al diccionario de procesos
     pthread_mutex_lock(&mtx_diccionario_procesos);
@@ -519,7 +566,7 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
         // Asigno cada pagina a un frame tantas veces como entradas pueda tener la tabla o hasta que se asignen todas las paginas
         uint32_t i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
-            uint32_t * pagina = (uint32_t*)malloc(sizeof(uint32_t));
+            uint32_t * pagina = (uint32_t *)malloc(sizeof(uint32_t));
             paginas[i] = pagina;
             uint32_t frame = asignar_frame();
             if (frame == UINT32_MAX) {
@@ -620,7 +667,7 @@ void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual
 }
 
 // El nivel de la tabla inicial es 1
-void recorrer_tablas_y_llevar_a_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, uint32_t nivel_tabla) {
+void recorrer_tablas_y_llevar_a_swap(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla) {
     // Si la tabla no tiene elementos retorno directamente
     if (tabla_actual->elementos == NULL) {
         return;
@@ -630,48 +677,17 @@ void recorrer_tablas_y_llevar_a_swap(FILE * archivo, t_queue * offsets_swap, t_t
         uint32_t i = 0U;
         uint32_t ** paginas = (uint32_t **)tabla_actual->elementos;
         while (i < memconfig.entradas_por_tabla && paginas[i] != NULL) {
+            // Calculo el puntero a la memoria donde esta el frame
             void * frame = calcular_puntero_con_frame(*paginas[i]);
-            pthread_mutex_lock(&mtx_swapfile);
 
-            // Hago un malloc al contador para guardarlo en la queue
-            uint32_t * contador = malloc(sizeof(uint32_t));
-            if (contador == NULL) {
-                pthread_mutex_unlock(&mtx_swapfile);
-                log_error_and_abort(logger, "No se pudo asignar memoria para el contador del swap");
-                return;
-            }
-            *contador = (uint32_t)0U;
-
-            // Le asigno memoria a la variable necesaria para leer los flags de ocupacion del archivo
-            uint8_t * flag_ocupacion = (uint8_t *)malloc(sizeof(uint8_t));
-            if (flag_ocupacion == NULL) {
-                pthread_mutex_unlock(&mtx_swapfile);
-                log_error_and_abort(logger, "No se pudo asignar memoria para la variable para leer la flag del swap");
-                return;
-            }
-
-            // Se busca un espacio libre o el fin del archivo
-            while (!feof(archivo) && fread(flag_ocupacion, sizeof(uint8_t), 1, archivo)) {
-                fseek(archivo, memconfig.tamanio_pagina, SEEK_CUR);
-                (*contador)++;
-            }
-
-            // Si encontre un espacio libre, retrocedo un byte para setear la flag de ocupacion
-            if (!feof(archivo)) {
-                fseek(archivo, -1, SEEK_CUR);
-            }
-
-            queue_push(offsets_swap, contador); // No liberar contador, se libera cuando se destruye la lista
-
-            *flag_ocupacion = (uint8_t)1U;
-            fwrite(flag_ocupacion, sizeof(uint8_t), 1, archivo);
-
-            fwrite(frame, memconfig.tamanio_pagina, 1, archivo);
-
-            fflush(archivo); // Se guarda pero no se cierra el archivo para seguir el puntero desde la posicion donde se guardo la ultima pagina
-            pthread_mutex_unlock(&mtx_swapfile);
-            free(flag_ocupacion);
+            // Libero el frame del bitmap
             liberar_frame(*paginas[i]);
+
+            // Guardo la ubicacion en swap en la tabla de paginas
+            uint32_t offset_swap = asignar_bitmap_swap();
+            *paginas[i] = offset_swap;
+
+            memcpy(mapeo_swap + (offset_swap * memconfig.tamanio_pagina), frame, memconfig.tamanio_pagina);
             i++;
         }
     } else {
@@ -679,55 +695,38 @@ void recorrer_tablas_y_llevar_a_swap(FILE * archivo, t_queue * offsets_swap, t_t
         uint32_t i = 0;
         t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
         while (i < memconfig.entradas_por_tabla && tablas_hijas[i] != NULL) {
-            recorrer_tablas_y_llevar_a_swap(archivo, offsets_swap, tablas_hijas[i], nivel_tabla + 1);
+            recorrer_tablas_y_llevar_a_swap(tablas_hijas[i], nivel_tabla + 1);
             i++;
         }
     }
 }
 
 // El nivel de la tabla inicial es 1
-void recorrer_tablas_y_recuperar_de_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, uint32_t nivel_tabla) {
+void recorrer_tablas_y_recuperar_de_swap(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla) {
+    // Si la tabla no tiene elementos retorno directamente
+    if (tabla_actual->elementos == NULL) {
+        return;
+    }
     if (nivel_tabla == memconfig.cantidad_niveles) {
         // Se guardan todas las paginas en orden en el archivo swap
         uint32_t i = 0;
         uint32_t ** paginas = (uint32_t **)tabla_actual->elementos;
-        while (i < memconfig.entradas_por_tabla && !queue_is_empty(offsets_swap)) {
-            *paginas[i] = asignar_frame();
-            void * frame = calcular_puntero_con_frame(*paginas[i]);
-            pthread_mutex_lock(&mtx_swapfile);
+        while (i < memconfig.entradas_por_tabla && paginas[i] != NULL) {
+            uint32_t frame_asignado = asignar_frame();
+            void * frame = calcular_puntero_con_frame(frame_asignado);
 
-            // Recupero donde esta la pagina en swap
-            uint32_t * offset = (uint32_t *)queue_pop(offsets_swap);
+            memcpy(frame, mapeo_swap + ((*paginas[i]) * memconfig.tamanio_pagina), memconfig.tamanio_pagina);
+            liberar_bitmap_swap(*paginas[i]);
 
-            // Le asigno memoria a la variable necesaria para escribir los flags de ocupacion del archivo (que va a ser 0 porque estamos liberando esas partes del swap)
-            uint8_t * flag_ocupacion = (uint8_t *)malloc(sizeof(uint8_t));
-            if (flag_ocupacion == NULL) {
-                pthread_mutex_unlock(&mtx_swapfile);
-                log_error_and_abort(logger, "No se pudo asignar memoria para la variable para leer la flag del swap");
-                return;
-            }
-            *flag_ocupacion = (uint8_t)0U;
-
-            long offset_real = (long)memconfig.tamanio_pagina + (long)1;
-            offset_real *= (long)offset;
-
-            fseek(archivo, offset_real, SEEK_CUR);
-
-            fwrite(flag_ocupacion, sizeof(uint8_t), 1, archivo);
-            fread(frame, memconfig.tamanio_pagina, 1, archivo);
-
-            fflush(archivo); // Se guarda pero no se cierra el archivo para seguir el puntero desde la posicion donde se guardo la ultima pagina
-            pthread_mutex_unlock(&mtx_swapfile);
-            free(flag_ocupacion);
-            free(offset);
+            *paginas[i] = frame_asignado;
             i++;
         }
     } else {
         // Se recorren recursivamente las tablas hijas
         uint32_t i = 0;
         t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
-        while (i < memconfig.entradas_por_tabla && !queue_is_empty(offsets_swap)) {
-            recorrer_tablas_y_recuperar_de_swap(archivo, offsets_swap, tablas_hijas[i], nivel_tabla + 1);
+        while (i < memconfig.entradas_por_tabla && tablas_hijas[i] != NULL) {
+            recorrer_tablas_y_recuperar_de_swap(tablas_hijas[i], nivel_tabla + 1);
             i++;
         }
     }
@@ -773,6 +772,29 @@ void liberar_frame(uint32_t i) {
     pthread_mutex_lock(&mtx_bitmap_frames);
     bitarray_clean_bit(bitmap_frames, i);
     pthread_mutex_unlock(&mtx_bitmap_frames);
+}
+
+uint32_t asignar_bitmap_swap() {
+    uint32_t i = 0;
+
+    // Busco un espacio libre en swap
+    while (bitarray_test_bit(bitmap_swap, i) && i < swap_paginas_totales) {
+        i++;
+    }
+
+    // Si no lo encuentro, aborto
+    if (i == frames_totales) {
+        log_error_and_abort(logger, "[SWAP] - No se pudo asignar la pagina a un espacio de swap");
+        return UINT32_MAX;
+    }
+
+    // Si lo encuentro cambio el bit en el bitmap
+    bitarray_set_bit(bitmap_swap, i);
+    return i;
+}
+
+void liberar_bitmap_swap(uint32_t i) {
+    bitarray_clean_bit(bitmap_swap, i);
 }
 
 void espero_retardo_memoria() {

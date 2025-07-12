@@ -4,10 +4,10 @@
 
 #include <commons/bitarray.h>
 #include <commons/collections/dictionary.h>
-#include <commons/collections/queue.h>
 #include <commons/memory.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <sys/mman.h>
 #include <utils/archivos.h>
 #include <utils/init.h>
 #include <utils/int.h>
@@ -25,6 +25,7 @@ typedef struct {
     char * log_level;                       // Nivel de detalle máximo a mostrar. Compatible con log_level_from_string()
     char * direccion_carpeta_dump;          // Path donde se almacenarán los archivos de DUMP
     char * direccion_carpeta_instrucciones; // Path donde se encuentran los scripts de instrucciones
+    int tamanio_swap;
 } t_memconfig;
 
 extern t_memconfig memconfig;
@@ -53,7 +54,6 @@ typedef struct {
     char ** instrucciones;
     uint32_t cantidad_instrucciones;
     uint32_t cantidad_paginas;
-    t_queue * offsets_swap; // Guarda las posiciones a moverse desde la ultima pagina de swap para encontrar la siguiente (el primer elemento es la primera pagina)
 } t_proceso;
 
 bool verificar_configuracion(char * key);
@@ -77,12 +77,15 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]);
 void liberar_estructura_proceso(void * proceso);
 void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
 char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
-void enviar_proceso_a_swap(uint32_t pid_original);
-void recorrer_tablas_y_llevar_a_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, uint32_t nivel_tabla);
+uint8_t enviar_proceso_a_swap(uint32_t pid_original);
+void recorrer_tablas_y_llevar_a_swap(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla);
 uint8_t recuperar_proceso_de_swap(uint32_t pid_original);
-void recorrer_tablas_y_recuperar_de_swap(FILE * archivo, t_queue * offsets_swap, t_tabla_paginas * tabla_actual, uint32_t nivel_tabla);
+void recorrer_tablas_y_recuperar_de_swap(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla);
 void recorrer_tablas_y_hacer_dump(FILE * archivo, t_tabla_paginas * tabla_actual, uint32_t nivel_tabla);
 void espero_retardo_memoria();
 void espero_retardo_swap();
+void inicializar_swap();
+uint32_t asignar_bitmap_swap();
+void liberar_bitmap_swap(uint32_t i);
 
 #endif
