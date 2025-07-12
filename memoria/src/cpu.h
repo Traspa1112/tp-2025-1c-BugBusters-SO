@@ -14,5 +14,6 @@ void acceso_tabla_paginas(t_paquete * paquete);
 void escritura_usuario(t_paquete * paquete);
 void lectura_usuario(t_paquete * paquete);
 void lectura_pagina_completa(t_paquete * paquete);
+void escritura_pagina_completa(t_paquete * paquete);
 
 #endif

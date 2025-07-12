@@ -6,6 +6,7 @@
 #include <kernel/interrupciones.h>
 #include <memoria/memoria.h>
 #include <utils/logs.h>
+#include <memoria/tlb.h>
 
 #define NOMBRE_LOG "./config.cfg"
 
@@ -17,6 +18,12 @@
 #define KEY_IP_KERNEL "IP_KERNEL"
 #define KEY_PUERTO_KERNEL_DISPATCH "PUERTO_KERNEL_DISPATCH"
 #define KEY_PUERTO_KERNEL_INTERRUPT "PUERTO_KERNEL_INTERRUPT"
+
+#define KEY_ENTRADAS_TLB "ENTRADAS_TLB"
+#define KEY_CANTIDAD_NIVELES "CANTIDAD_NIVELES"
+#define KEY_TAM_PAGINA "TAM_PAGINA"
+#define KEY_REEMPLAZO_TLB "REEMPLAZO_TLB"
+
 
 static pthread_t hilo_cpu;
 
@@ -204,6 +211,21 @@ int main(int argc, char* argv[]) {
     puerto = config_get_string_value((t_config *) configuracion, KEY_PUERTO_MEMORIA);
     inicializar_memoria(ip, puerto);
     log_debug(logger, "Memoria OK");
+
+    int cantidad_de_entradas = config_get_int_value((t_config *) configuracion, KEY_ENTRADAS_TLB);
+    int cantidad_niveles = config_get_int_value((t_config *) configuracion, KEY_CANTIDAD_NIVELES);
+    int tamanio_pagina = config_get_int_value((t_config *) configuracion, KEY_TAM_PAGINA);
+    char * algoritmo_reemplazo = config_get_string_value((t_config *) configuracion, KEY_REEMPLAZO_TLB);
+
+    algoritmo_reemplazo_tlb_t algoritmo_reemplazo_tlb_;
+
+    if(strcmp(algoritmo_reemplazo, "LRU") == 0){
+        algoritmo_reemplazo_tlb_ = TLB_LRU;
+    }else if(strcmp(algoritmo_reemplazo, "FIFO") == 0){
+        algoritmo_reemplazo_tlb_ = TLB_FIFO;
+    }
+
+    inicializar_tlb((uint32_t)cantidad_de_entradas, (uint32_t)cantidad_niveles, (uint32_t)tamanio_pagina, algoritmo_reemplazo_tlb_);
 
     hilo_cpu = crear_hilo_cpu(id_cpu);
 

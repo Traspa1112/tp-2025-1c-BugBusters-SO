@@ -3,6 +3,8 @@
 #define MEMORIA_KERNEL_H_
 
 #include <conexiones.h>
+#include <memoria.h>
+#include <swap.h>
 #include <utils/comunicaciones.h>
 
 void * manejar_kernel(void * client_socket_fd_ptr);

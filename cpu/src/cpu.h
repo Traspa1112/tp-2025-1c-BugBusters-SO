@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <pthread.h>
+#include <memoria/mmu.h>
 
 typedef enum {
     SYSCALL_NINGUNA,
