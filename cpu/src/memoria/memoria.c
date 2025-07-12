@@ -99,14 +99,18 @@ size_t memoria_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, c
 {
     size_t tamanio_datos = strlen(data) + 1;
 
-    if(desplazamiento + tamanio_datos > tamanio_marco)
+    if(desplazamiento >= tamanio_marco)
     {
         log_error(logger, "Desplazamiento inválido: PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, desplazamiento, tamanio_datos);
         return false;
     }
 
-    size_t tamanio_datos_buffer = buffer_calculate_string_size_on_buffer((char*)data);
-    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 3 + tamanio_datos_buffer);// PID, Frame, Offset, Datos, Tamaño a escribir
+    if(desplazamiento + tamanio_datos > tamanio_pagina)
+    {
+        tamanio_datos = (tamanio_pagina - desplazamiento);
+    }
+
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 4 + tamanio_datos);// PID, Frame, Offset, Tamaño + strlen(datos) +1
     buffer_add_uint32(buffer, pid);
     buffer_add_uint32(buffer, marco);
     buffer_add_uint32(buffer, desplazamiento);
@@ -135,22 +139,24 @@ size_t memoria_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, c
     }
 
     uint8_t escrito = buffer_read_uint8(paquete->buffer);
+    if(escrito != 1)
+    {
+        log_error_and_abort(logger, "Error al recibir la confirmacion de escritura. PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, desplazamiento, tamanio_datos);
+    }
+
     destruir_paquete(paquete);
-    return escrito == 1;
+    return tamanio_datos;
 }
 
 size_t memoria_escribir_marco(uint32_t pid, uint32_t marco, const char* const data)
 {
     size_t tamanio_datos = strlen(data) + 1;
-
     if(tamanio_datos > tamanio_marco)
     {
-        log_error(logger, "Desplazamiento inválido: PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, 0, tamanio_datos);
-        return false;
+        tamanio_datos = tamanio_marco;
     }
 
-    size_t tamanio_datos_buffer = buffer_calculate_string_size_on_buffer((char*)data);
-    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 3 + tamanio_datos_buffer);// PID, Frame, Offset, Datos, Tamaño a escribir
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 3 + tamanio_datos);// PID, Frame, Tamaño + strlen(datos) +1
     buffer_add_uint32(buffer, pid);
     buffer_add_uint32(buffer, marco);
     buffer_add_string(buffer, (char*)data);
@@ -178,20 +184,23 @@ size_t memoria_escribir_marco(uint32_t pid, uint32_t marco, const char* const da
     }
 
     uint8_t escrito = buffer_read_uint8(paquete->buffer);
+    if(escrito != 1)
+    {
+        log_error_and_abort(logger, "Error al recibir la confirmacion de escritura. PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, marco, 0, tamanio_datos);
+    }
+
     destruir_paquete(paquete);
-    return escrito == 1;
+    return tamanio_datos;
 }
 
 size_t memoria_leer(uint32_t pid, uint32_t marco, uint32_t desplazamiento, size_t tamanio, char* const data)
 {
     if(desplazamiento + tamanio > tamanio_marco)
     {
-        log_error(logger, "Tamaño mayor a tamaño de página: PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, marco, 0, tamanio);
-        return false;
+        tamanio = (tamanio_marco - desplazamiento);
     }
 
-    size_t tamanio_datos_buffer = buffer_calculate_string_size_on_buffer(data);
-    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 3 + tamanio_datos_buffer);// PID, Frame, Offset, Datos, Tamaño a escribir
+    t_buffer* buffer = buffer_create(sizeof(uint32_t) * 4);// PID, Frame, Offset, Tamaño a escribir
     buffer_add_uint32(buffer, pid);
     buffer_add_uint32(buffer, marco);
     buffer_add_uint32(buffer, desplazamiento);
@@ -284,8 +293,7 @@ void inicializar_memoria(const char* ip, const char* puerto)
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
-        // TODO Ver si hay que abortar
-        log_error(logger, "Error al enviar el handshake a la memoria");
+        log_error_and_abort(logger, "Error al enviar el handshake a la memoria");
     }
 
     paquete = recibir_paquete(fd_memoria);

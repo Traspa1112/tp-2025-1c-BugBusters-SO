@@ -347,7 +347,7 @@ static inline void cpu_ejecutar_noop(uint32_t pid)
 /**
  * Ejecuta una escritura en memoria.
  */
-static void cpu_ejecutar_write(uint32_t pid, uint32_t direccion_fisica, char *datos)
+static void cpu_ejecutar_write(uint32_t pid, const char * direccion_fisica, char *datos)
 {
     uint32_t direccion_logica = (uint32_t)atoi(direccion_fisica);
     uint32_t desplazamiento;
@@ -384,7 +384,7 @@ static void cpu_ejecutar_write(uint32_t pid, uint32_t direccion_fisica, char *da
 /**
  * Ejecuta la instrucción READ en memoria.
  */
-static void cpu_ejecutar_read(uint32_t pid, char *direccion, char *tamanio)
+static void cpu_ejecutar_read(uint32_t pid, const char *direccion, char *tamanio)
 {
     uint32_t direccion_logica = (uint32_t)atoi(direccion);
     uint32_t desplazamiento;
@@ -504,9 +504,19 @@ static bool cargar_proxima_instruccion(instruccion_cpu_t *instruccion, t_list **
     return true;
 }
 
+static void log_ejecucion_instruccion(instruccion_cpu_t instruccion, t_list *argumentos)
+{
+    char* nombre_instruccion = obtener_nombre_instruccion(instruccion);
+    char* lista_argumentos = obtener_lista_argumentos(argumentos);
+
+    log_info(logger, "## PID: %d - Ejecutando: %s - %s", estado_cpu.pid, nombre_instruccion, lista_argumentos);
+
+    free(lista_argumentos);
+}
+
 static bool ejecutar_instruccion(instruccion_cpu_t instruccion, t_list *argumentos)
 {
-    log_info(logger, "## PID: %d - Ejecutando: <INSTRUCCION> <PARAMS>", estado_cpu.pid);
+    log_ejecucion_instruccion(instruccion, argumentos);
 
     switch (instruccion)
     {
@@ -530,7 +540,6 @@ static bool ejecutar_instruccion(instruccion_cpu_t instruccion, t_list *argument
 
         log_info(logger, "## PID: %d - FETCH - Program Counter: %d", estado_cpu.pid, estado_cpu.pc);
         
-
         /* Executar instruccion */
         cpu_ejecutar_write(estado_cpu.pid, direccion, arg_datos);
 
