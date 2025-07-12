@@ -1,9 +1,10 @@
-#ifndef __CPU_H
-#define __CPU_H
+#ifndef CPU_CPU_H_
+#define CPU_CPU_H_
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <pthread.h>
-#include <memoria/mmu.h>
+#include <mmu.h>
 
 typedef enum {
     SYSCALL_NINGUNA,

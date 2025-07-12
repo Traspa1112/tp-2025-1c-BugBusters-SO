@@ -5,7 +5,7 @@
 #include <utils/comunicaciones.h>
 
 int main(int argc, char * argv[]) {
-    inicializar();
+    inicializar(NULL);
     inicializar_configuracion();
     inicializar_memoria();
     inicializar_swap();

@@ -1,7 +1,7 @@
 #include <memoria/memoria.h>
-#include <memoria/mmu.h>
-#include <memoria/cache.h>
-#include <memoria/tlb.h>
+#include <mmu.h>
+#include <cache.h>
+#include <tlb.h>
 
 static uint32_t cantidad_niveles;
 static uint32_t tamanio_pagina;
@@ -65,11 +65,4 @@ uint32_t obtener_marco(uint32_t pid, uint32_t direccion_logica, uint32_t* despla
     log_info(logger, "PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid, pagina, marco);
 
     return marco;
-}
-
-void inicializar_mmu(uint32_t cantidad_de_niveles, uint32_t tamanio_de_pagina, uint32_t entradas_por_tabla)
-{
-    cantidad_niveles = cantidad_de_niveles;
-    tamanio_pagina = tamanio_de_pagina;
-    entradas_tabla = entradas_por_tabla;
 }

@@ -21,7 +21,7 @@ extern char *nivel_log, *nombre_modulo;
 extern int conexion;
 
 t_config * iniciar_config(void);
-void inicializar();
+void inicializar(char * identificador);
 
 // TODO: Revisar si debería quedar acá
 void liberar_conexion(int socket_cliente);

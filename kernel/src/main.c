@@ -24,7 +24,7 @@ void esperar_enter_para_continuar() {
 }
 
 int main(int argc, char * argv[]) {
-    inicializar();
+    inicializar(NULL);
     init_planificadores();
     init_io();
     init_cpu();

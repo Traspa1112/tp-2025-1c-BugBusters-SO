@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <semaphore.h>
 #include <instrucciones.h>
-#include <memoria/mmu.h>
+#include <mmu.h>
 #include <memoria/memoria.h>
 
 struct cpu

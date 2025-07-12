@@ -15,7 +15,7 @@ typedef struct {
 int conexion_kernel;
 
 int main(int argc, char * argv[]) {
-    inicializar();
+    inicializar(NULL);
 
     ip_kernel = config_obtener_string_o_abortar("IP_KERNEL");
     puerto_kernel = config_obtener_string_o_abortar("PUERTO_KERNEL");

@@ -166,8 +166,9 @@ int inicializar_conexion_memoria() {
     char * puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
 
     int socket = crear_conexion(ip_memoria, puerto_memoria);
-    t_buffer * buffer = buffer_create(0);
+    t_buffer * buffer = buffer_create(sizeof(uint8_t));
 
+    buffer_add_uint8(buffer, (uint8_t)0);
     t_paquete * paquete = crear_paquete(CONEXION_KERNEL_MEMORIA, buffer);
     ssize_t bytes_enviados = enviar_paquete(socket, paquete, 0);
     destruir_paquete(paquete);

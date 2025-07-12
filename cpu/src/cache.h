@@ -1,5 +1,5 @@
-#ifndef __CPU_MEMORIA_CACHE
-#define __CPU_MEMORIA_CACHE
+#ifndef CPU_CACHE_H_
+#define CPU_CACHE_H_
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -23,11 +23,8 @@ typedef struct {
 
 typedef struct {
     entrada_cache_t * entradas;
-    uint32_t cantidad_entradas;
-    algoritmo_reemplazo_cache_t algoritmo_reemplazo;
     int puntero_clock;
     bool habilitada;
-    uint32_t retardo;
 } cache_t;
 
 void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t algoritmo_reemplazo, uint32_t retardo);
@@ -38,4 +35,4 @@ bool cache_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t * contenido);
 void cache_guardar_marco(uint32_t pid, uint32_t pagina, uint32_t contenido);
 void espero_retardo_cache();
 
-#endif // #ifndef __CPU_MEMORIA_CACHE
+#endif // #ifndef CPU_CACHE_H_

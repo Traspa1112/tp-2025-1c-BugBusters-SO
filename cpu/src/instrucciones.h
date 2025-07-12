@@ -1,5 +1,6 @@
-#ifndef __CPU_INSTRUCCIONES
-#define __CPU_INSTRUCCIONES
+#ifndef CPU_INSTRUCCIONES_H_
+#define CPU_INSTRUCCIONES_H_
+
 #include <utils/buffer.h>
 #include <commons/collections/list.h>
 
@@ -44,4 +45,4 @@ char* obtener_nombre_instruccion(instruccion_cpu_t instruccion);
  */
 char* obtener_lista_argumentos(t_list* argumentos);
 
-#endif // #ifndef __CPU_INSTRUCCIONES
+#endif // #ifndef CPU_INSTRUCCIONES_H_

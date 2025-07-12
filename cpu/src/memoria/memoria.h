@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <utils/comunicaciones.h>
-#include <memoria/cache.h>
+#include <cache.h>
 
 size_t memoria_tamanio_marco(void);
 bool memoria_obtener_instruccion(uint32_t direccion, t_buffer** instruccion);

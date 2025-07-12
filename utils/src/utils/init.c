@@ -21,13 +21,17 @@ t_config * iniciar_config(void) {
     return nuevo_config;
 }
 
-void inicializar() {
+void inicializar(char * identificador) {
+    if(identificador == NULL){
+        identificador = "";
+    }
+    
     config = iniciar_config();
     nivel_log = config_obtener_string_o_abortar(KEY_LOG_LEVEL);
     nombre_modulo = config_obtener_string_o_abortar(KEY_NOMBRE_MODULO);
-    char * nombre_logger = malloc(strlen(nombre_modulo) + 1 + 4);
+    char * nombre_logger = malloc(strlen(nombre_modulo) + strlen(identificador) + 1 + 4);
 
-    sprintf(nombre_logger, "%s.log", nombre_modulo);
+    sprintf(nombre_logger, "%s%s.log", nombre_modulo, identificador);
     logger = log_create(nombre_logger, nombre_modulo, true, log_level_from_string(nivel_log));
     free(nombre_logger);
 }

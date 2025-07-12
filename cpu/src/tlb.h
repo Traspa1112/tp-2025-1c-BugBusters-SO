@@ -1,5 +1,6 @@
-#ifndef __CPU_MEMORIA_TLB
-#define __CPU_MEMORIA_TLB
+#ifndef CPU_TLB_H_
+#define CPU_TLB_H_
+
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -15,4 +16,4 @@ void tlb_guardar_marco(uint32_t pagina, uint32_t marco);
 
 void tlb_limpiar(void);
 
-#endif // #ifndef __CPU_MEMORIA_TLB
+#endif // #ifndef CPU_TLB_H_

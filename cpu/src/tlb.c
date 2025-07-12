@@ -12,14 +12,9 @@ typedef struct {
 
 static t_dictionary* tlb = NULL;
 
-static size_t cantidad_entradas;
-static algoritmo_reemplazo_tlb_t algoritmo_reemplazo_entradas;
-
-void inicializar_tlb(size_t cantidad_de_entradas, algoritmo_reemplazo_tlb_t algoritmo_reemplazo) 
+void inicializar_tlb() 
 {
-    algoritmo_reemplazo_entradas = algoritmo_reemplazo;
-    cantidad_entradas = cantidad_de_entradas;
-    if(cantidad_de_entradas == 0) 
+    if(cpuconfig.entradas_tlb == 0) 
     {
         return;
     }
@@ -32,7 +27,7 @@ void inicializar_tlb(size_t cantidad_de_entradas, algoritmo_reemplazo_tlb_t algo
 
 static bool tlb_habilitada(void)
 {
-    return cantidad_entradas > 0;
+    return cpuconfig.entradas_tlb > 0;
 }
 
 static char* obtener_id_entrada(uint32_t pagina, char* id)
@@ -130,7 +125,7 @@ static char* elegir_victima_lru()
 
 static char* elegir_victima(void)
 {
-    switch(algoritmo_reemplazo_entradas)
+    switch(cpuconfig.reemplazo_tlb)
     {
         case TLB_FIFO:
         return elegir_victima_fifo();
@@ -154,7 +149,7 @@ void tlb_guardar_marco(uint32_t pagina, uint32_t marco)
         return;
     }
 
-    if(dictionary_size(tlb) < cantidad_entradas)
+    if(dictionary_size(tlb) < cpuconfig.entradas_tlb)
     {
         // Guardo página directamente
         guardar_marco(pagina, marco);
