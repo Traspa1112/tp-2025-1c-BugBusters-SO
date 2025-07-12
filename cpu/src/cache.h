@@ -27,7 +27,7 @@ typedef struct {
     bool habilitada;
 } cache_t;
 
-void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t algoritmo_reemplazo, uint32_t retardo);
+void inicializar_cache();
 int cache_buscar_victima();
 int cache_buscar_victima_clock();
 int cache_buscar_victima_clock_modificado();

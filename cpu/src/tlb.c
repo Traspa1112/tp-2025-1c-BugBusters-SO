@@ -1,8 +1,9 @@
-#include "tlb.h"
+#include <tlb.h>
 #include <utils/logs.h>
 #include <commons/collections/dictionary.h>
 #include <stdlib.h>
 #include <time.h>
+#include <configuracion.h>
 
 typedef struct {
     uint32_t marco;
@@ -125,12 +126,12 @@ static char* elegir_victima_lru()
 
 static char* elegir_victima(void)
 {
-    switch(cpuconfig.reemplazo_tlb)
+    switch(cpuconfig.entradas_tlb)
     {
         case TLB_FIFO:
-        return elegir_victima_fifo();
+            return elegir_victima_fifo();
         case TLB_LRU:
-        return elegir_victima_lru();
+            return elegir_victima_lru();
     }
 
     // Para evitar que el compilador se queje

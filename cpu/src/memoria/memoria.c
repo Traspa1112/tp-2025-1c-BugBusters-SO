@@ -1,8 +1,10 @@
 #include <math.h>
 #include <memoria/memoria.h>
 #include <utils/comunicaciones.h>
+#include <configuracion.h>
 
 static int fd_memoria;
+
 uint32_t cantidad_niveles;
 uint32_t tamanio_marco;
 uint32_t entradas_por_tabla;
@@ -244,8 +246,10 @@ size_t memoria_leer_marco(uint32_t pid, uint32_t marco, char * data) {
     return tamanio_leido;
 }
 
-void inicializar_memoria(const char * ip, const char * puerto, uint32_t * cant_niveles, uint32_t * tam_pagina, uint32_t * ent_tabla) {
-    fd_memoria = crear_conexion((char *)ip, (char *)puerto);
+void inicializar_memoria() {
+    char * puerto_memoria = int_a_cadena(cpuconfig.puerto_memoria);
+    fd_memoria = crear_conexion(cpuconfig.ip_memoria, puerto_memoria);
+    free(puerto_memoria);
     // No es necesario revisar el socket porque crear_conexion() asegura que
     // el socket está conectado.
 
@@ -279,19 +283,8 @@ void inicializar_memoria(const char * ip, const char * puerto, uint32_t * cant_n
     }
 
     cantidad_niveles = buffer_read_uint32(paquete->buffer);
-    if (cant_niveles != NULL) {
-        *cant_niveles = cantidad_niveles;
-    }
-
     tamanio_marco = buffer_read_uint32(paquete->buffer);
-    if (tam_pagina != NULL) {
-        *tam_pagina = tamanio_marco;
-    }
-
     entradas_por_tabla = buffer_read_uint32(paquete->buffer);
-    if (ent_tabla != NULL) {
-        *ent_tabla = entradas_por_tabla;
-    }
-
+    
     destruir_paquete(paquete);
 }

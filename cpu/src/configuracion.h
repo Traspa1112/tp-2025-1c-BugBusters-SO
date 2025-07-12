@@ -4,6 +4,8 @@
 
 #include <utils/archivos.h>
 #include <utils/init.h>
+#include <cache.h>
+#include <tlb.h>
 
 typedef struct {
     char * ip_memoria;
@@ -12,9 +14,9 @@ typedef struct {
     int puerto_kernel_dispatch;
     int puerto_kernel_interrupt;
     int entradas_tlb;
-    algoritmo_reemplazo_tlb_t * reemplazo_tlb;
+    algoritmo_reemplazo_tlb_t reemplazo_tlb;
     int entradas_cache;
-    algoritmo_reemplazo_cache_t * reemplazo_cache;
+    algoritmo_reemplazo_cache_t reemplazo_cache;
     int retardo_cache;
     char * log_level;
     char * identificador_cpu;

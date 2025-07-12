@@ -15,6 +15,6 @@ size_t memoria_leer(uint32_t pid, uint32_t marco, uint32_t desplazamiento, size_
 size_t memoria_leer_marco(uint32_t pid, uint32_t marco, char* data);
 
 /* Inicializa la comunicación y configuración de memoria */
-void inicializar_memoria(const char* ip, const char* puerto, uint32_t* cant_niveles, uint32_t* tam_pagina, uint32_t* ent_tabla);
+void inicializar_memoria();
 
 #endif //#ifndef __CPU_MEMORIA_H

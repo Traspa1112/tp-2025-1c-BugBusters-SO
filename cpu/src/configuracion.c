@@ -16,6 +16,8 @@
 #define KEY_REEMPLAZO_CACHE "REEMPLAZO_CACHE"
 #define KEY_RETARDO_CACHE "RETARDO_CACHE"
 
+t_cpuconfig cpuconfig;
+
 bool verificar_configuracion(char * key) {
     bool tiene_configuracion = config_has_property(config, key);
 
@@ -47,12 +49,13 @@ void inicializar_configuracion(char * identificador_cpu) {
     verificar_configuracion(KEY_REEMPLAZO_CACHE);
     verificar_configuracion(KEY_RETARDO_CACHE);
 
-    cpuconfig.ip_memoria = config_get_int_value(config, KEY_IP_MEMORIA);
+    cpuconfig.ip_memoria = config_get_string_value(config, KEY_IP_MEMORIA);
     cpuconfig.puerto_memoria = config_get_int_value(config, KEY_PUERTO_MEMORIA);
-    cpuconfig.ip_kernel = config_get_int_value(config, KEY_IP_KERNEL);
+    cpuconfig.ip_kernel = config_get_string_value(config, KEY_IP_KERNEL);
     cpuconfig.puerto_kernel_dispatch = config_get_int_value(config, KEY_PUERTO_KERNEL_DISPATCH);
     cpuconfig.puerto_kernel_interrupt = config_get_int_value(config, KEY_PUERTO_KERNEL_INTERRUPT);
     cpuconfig.entradas_tlb = config_get_int_value(config, KEY_ENTRADAS_TLB);
+    
     char * reemplazo_tlb = config_get_string_value(config, KEY_REEMPLAZO_TLB);
     
     if(strcmp(reemplazo_tlb, "LRU") == 0){
@@ -62,17 +65,16 @@ void inicializar_configuracion(char * identificador_cpu) {
     }
     
     cpuconfig.entradas_cache = config_get_int_value(config, KEY_ENTRADAS_CACHE);
+    
     char * reemplazo_cache = config_get_string_value(config, KEY_REEMPLAZO_CACHE);
     
-    algoritmo_reemplazo_cache_t algoritmo_reemplazo_cache;
-
     if(strcmp(reemplazo_cache, "CLOCK") == 0){
         cpuconfig.reemplazo_cache = CACHE_CLOCK;
     }else if(strcmp(reemplazo_cache, "CLOCK-M") == 0){
         cpuconfig.reemplazo_cache = CACHE_CLOCK_M;
     }
 
-    cpuconfig.retardo_cache = config_get_string_value(config, KEY_RETARDO_CACHE);
+    cpuconfig.retardo_cache = config_get_int_value(config, KEY_RETARDO_CACHE);
     cpuconfig.log_level = config_get_string_value(config, KEY_RETARDO_CACHE);
 
     cpuconfig.identificador_cpu = identificador_cpu;

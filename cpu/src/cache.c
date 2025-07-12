@@ -1,4 +1,5 @@
 #include <cache.h>
+#include <configuracion.h>
 
 cache_t * cache = NULL;
 
@@ -162,5 +163,5 @@ void cache_guardar_marco(uint32_t pid, uint32_t pagina, uint32_t marco) {
 }
 
 void espero_retardo_cache() {
-    usleep(cache->retardo * 1000);
+    usleep(cpuconfig.retardo_cache * 1000);
 }
