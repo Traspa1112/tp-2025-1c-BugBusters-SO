@@ -19,6 +19,10 @@ planificador_corto_plazo_t planificador_corto_plazo;
 atomic_int pid = 0;
 sem_t procesos_pendientes;
 
+double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_estado) {
+    return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) * 1000.0 + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1000.0;
+}
+
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
     struct timeval tiempo_actual;
@@ -59,6 +63,7 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
 
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
+    proceso_nuevo->me[NEW] = 1;
 
     log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
 
@@ -706,10 +711,6 @@ planificador_corto_plazo_t planificador_corto_plazo_sjf = {
 
 bool _esta_en_ejecucion(void * proceso) {
     return ((pcb_t *)proceso)->estado == EXEC;
-}
-
-double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_rafaga) {
-    return (tiempo_actual->tv_sec - tiempo_inicio_rafaga->tv_sec) * 1000.0 + (tiempo_actual->tv_usec - tiempo_inicio_rafaga->tv_usec) / 1000.0;
 }
 
 double _obtener_estimacion_restante(pcb_t * proceso, struct timeval * tiempo_actual) {
