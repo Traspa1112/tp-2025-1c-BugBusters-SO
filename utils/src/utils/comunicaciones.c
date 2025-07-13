@@ -98,7 +98,9 @@ void * escuchar_nuevas_conexiones(void * _argumentos) {
         if (socket_cliente != -1) {
             log_debug(logger, "[COMUNICACIONES] Nueva conexion aceptada [FD server: %d]", argumentos->socket_escucha);
             pthread_t hilo_conexion_inicial;
-            pthread_create(&hilo_conexion_inicial, NULL, argumentos->manejador_conexion_inicial, &socket_cliente);
+            int * socket_cliente_permanente = malloc(sizeof(socket_cliente));
+            *socket_cliente_permanente = socket_cliente;
+            pthread_create(&hilo_conexion_inicial, NULL, argumentos->manejador_conexion_inicial, socket_cliente_permanente);
             pthread_detach(hilo_conexion_inicial);
             log_trace(logger, "[COMUNICACIONES] Se creo un hilo para manejar la nueva conexion aceptada en [FD server: %d]", argumentos->socket_escucha);
         } else {

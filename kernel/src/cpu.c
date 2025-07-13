@@ -84,11 +84,13 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
 
 void * manejar_conexion_inicial_cpu_dispatch(void * _socket) {
     manejar_conexion_inicial_cpu(*((int *)_socket), true);
+    free(_socket);
     return NULL;
 }
 
 void * manejar_conexion_inicial_cpu_interrupt(void * _socket) {
     manejar_conexion_inicial_cpu(*((int *)_socket), false);
+    free(_socket);
     return NULL;
 }
 
