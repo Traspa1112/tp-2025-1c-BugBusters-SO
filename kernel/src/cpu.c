@@ -43,7 +43,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu = malloc(sizeof(cpu_t));
         cpu->socket_dispatch = -1;
         cpu->socket_interrupt = -1;
-        cpu->identificador = identificador_cpu;
+        cpu->identificador = string_duplicate(identificador_cpu);
         cpu->estado = CPU_LIBRE;
         if (pthread_mutex_init(&(cpu->lock_estado), NULL) != 0) {
             // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
