@@ -7,7 +7,8 @@
 #include <string.h>
 #include <utils/comunicaciones.h>
 #include <utils/logs.h>
+#include <kernel/kernel.h>
 
-void * procesar_despachos(void * _socket);
+void * procesar_despachos(void * _);
 
 #endif

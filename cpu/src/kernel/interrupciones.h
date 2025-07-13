@@ -5,7 +5,8 @@
 #include <string.h>
 #include <cpu.h>
 #include <utils/comunicaciones.h>
+#include <kernel/kernel.h>
 
-void * procesar_interrupciones(void * _socket);
+void * procesar_interrupciones(void * _);
 
 #endif
