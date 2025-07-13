@@ -8,6 +8,7 @@
 #include <memoria/tlb.h>
 #include <stdlib.h>
 #include <string.h>
+#include <utils/locks.h>
 #include <utils/logs.h>
 
 void validar_argumentos(int argc, char * argv[]) {
@@ -29,4 +30,6 @@ int main(int argc, char * argv[]) {
     inicializar_tlb();
     inicializar_semaforos_kernel();
     inicializar_conexiones_kernel(id_cpu);
+
+    sem_wait_or_error(&sem_ejecucion_finalizada);
 }

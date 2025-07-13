@@ -77,6 +77,9 @@ char * buffer_read_string(t_buffer * buffer, uint32_t * length_output) {
         *length_output = length;
     }
     char * string = malloc(length);
+    if (string == NULL) {
+        log_error_and_abort(logger, "[UTILS-BUFFER] No hay suficiente memoria para crear el string");
+    }
     buffer_read(buffer, string, length);
     return string;
 }
