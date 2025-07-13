@@ -69,6 +69,16 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
 
     *socket_destino = socket;
 
+    // Enviamos respuesta a la CPU para completar el handshake
+    t_buffer * buffer_respuesta = buffer_create(buffer_calculate_string_size_on_buffer(cpu->identificador));
+    buffer_add_string(buffer_respuesta, cpu->identificador);
+    t_paquete * paquete_respuesta_handshake = crear_paquete((esDispatch ? RESPUESTA_CONEXION_CPU_DISPATCH : RESPUESTA_CONEXION_CPU_INTERRUPT), buffer_respuesta);
+    ssize_t bytes_enviados = enviar_paquete(socket, paquete_respuesta_handshake, 0);
+    if (bytes_enviados <= 0) {
+        log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al enviar la respuesta al handshake de la conexión %s para la CPU [%s]", esDispatch ? "DISPATCH" : "INTERRUPT", identificador_cpu);
+    }
+    destruir_paquete(paquete_respuesta_handshake);
+
     if (estaCompleto(cpu)) {
         mutex_lock_or_error(&lock_cpus);
         list_add(cpus, cpu);
