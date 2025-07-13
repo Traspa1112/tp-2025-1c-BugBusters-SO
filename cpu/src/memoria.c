@@ -1,5 +1,5 @@
 #include <math.h>
-#include <memoria/memoria.h>
+#include <memoria.h>
 #include <utils/comunicaciones.h>
 
 static int fd_memoria;
@@ -11,44 +11,56 @@ size_t memoria_tamanio_marco(void) {
     return tamanio_marco;
 }
 
-bool memoria_obtener_instruccion(uint32_t pc, t_buffer ** instruccion) {
-    t_buffer * buffer = buffer_create(sizeof(uint32_t));
+int inicializar_conexion_memoria() {
+    char * ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
+    char * puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
+
+    int socket = crear_conexion(ip_memoria, puerto_memoria);
+    t_buffer * buffer = buffer_create(0);
+
+    t_paquete * paquete = crear_paquete(CONEXION_CPU_MEMORIA, buffer);
+    ssize_t bytes_enviados = enviar_paquete(socket, paquete, 0);
+    destruir_paquete(paquete);
+
+    if (bytes_enviados <= 0) {
+        log_error_and_abort(logger, "Error al enviar el handshake a la memoria");
+    }
+
+    paquete = recibir_paquete(socket);
+    if (paquete->codigo_operacion != RESPUESTA_CONEXION_CPU_MEMORIA) {
+        log_error_and_abort("[CPU-MEMORIA] Error al realizar el handshake. Se esperaba %d, se recibió %d", RESPUESTA_CONEXION_CPU_MEMORIA, paquete->codigo_operacion);
+    }
+    destruir_paquete(paquete);
+
+    return socket;
+}
+
+char * memoria_obtener_instruccion_y_argumentos(uint32_t pid, uint32_t pc) {
+    int socket = inicializar_conexion_memoria();
+
+    t_buffer * buffer = buffer_create(2 * sizeof(uint32_t)); // Se debe enviar el PID y el PC, ambos uint32_t
+    buffer_add_uint32(buffer, pid);
     buffer_add_uint32(buffer, pc);
 
     t_paquete * paquete = crear_paquete(SOLICITUD_NUEVA_INSTRUCCION, buffer);
-    ssize_t enviados = enviar_paquete(fd_memoria, paquete, 0);
-    /* destruir_paquete(1) ya destruye el buffer internamente */
+    ssize_t bytes_enviados = enviar_paquete(socket, paquete, 0);
+    if (bytes_enviados <= 0) {
+        log_error_and_abort(logger, "[CPU-MEMORIA] Error al solicitar una nueva instrucción a la memoria. Error: %s", strerror(errno));
+    }
     destruir_paquete(paquete);
-    paquete = NULL;
-    buffer = NULL;
-    if (enviados <= 0) {
-        log_error(logger, "Error al enviar solicitud de pedido de instrucción");
-        *instruccion = NULL;
-        return false;
-    }
 
-    paquete = recibir_paquete(fd_memoria);
-    if (paquete == NULL) {
-        log_error(logger, "Error al recibir la próxima instrucción. PC=%d", pc);
-        *instruccion = NULL;
-        return false;
-    }
+    paquete = recibir_paquete(socket);
 
     if (paquete->codigo_operacion != RESPUESTA_NUEVA_INSTRUCCION) {
-        log_error(logger, "Código de operación desconocido. PC=%d", pc);
-        *instruccion = NULL;
-        return false;
+        log_error_and_abort(logger, "[CPU-MEMORIA] Código de operación desconocido al recibir la nueva instrucción. Se esperaba %d, se recibió %d - PID=%d PC=%d.", RESPUESTA_NUEVA_INSTRUCCION, paquete->codigo_operacion, pid, pc);
     }
 
-    uint32_t tamanio_string = 0;
-    char * linea = buffer_read_string(paquete->buffer, &tamanio_string);
-    buffer = buffer_create(sizeof(char) * (tamanio_string + 1));
-    buffer_add_string(buffer, linea);
+    char * instruiccion_y_argumentos = buffer_read_string(paquete->buffer, NULL);
 
     destruir_paquete(paquete);
+    close(socket);
 
-    *instruccion = buffer;
-    return true;
+    return instruiccion_y_argumentos;
 }
 
 uint32_t memoria_obtener_marco(uint32_t pid, const uint32_t * const entradas_tabla_pagina, size_t cantidad_entradas) {

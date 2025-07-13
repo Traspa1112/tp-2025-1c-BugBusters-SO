@@ -183,10 +183,11 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 break;
             }
             case CPU_SYSCALL_IO: {
-                uint32_t tiempo_io = buffer_read_uint32(paquete_respuesta_cpu->buffer);
                 char * nombre_dispositivo = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
+                uint32_t tiempo_io = buffer_read_uint32(paquete_respuesta_cpu->buffer);
 
                 usar_io(datos->proceso, nombre_dispositivo, tiempo_io);
+                free(nombre_dispositivo);
 
                 // Liberamos a la CPU
                 mutex_lock_or_error(&(datos->cpu->lock_estado));

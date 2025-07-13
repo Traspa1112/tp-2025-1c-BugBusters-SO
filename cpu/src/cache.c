@@ -1,4 +1,4 @@
-#include <memoria/cache.h>
+#include <cache.h>
 
 cache_t * cache = NULL;
 

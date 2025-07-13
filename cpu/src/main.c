@@ -1,13 +1,11 @@
 #include "cpu.h"
 #include <commons/config.h>
-#include <kernel/despachos.h>
-#include <kernel/inicializaciones.h>
-#include <kernel/interrupciones.h>
-#include <kernel/kernel.h>
-#include <memoria/memoria.h>
-#include <memoria/tlb.h>
+#include <inicializaciones.h>
+#include <kernel.h>
+#include <memoria.h>
 #include <stdlib.h>
 #include <string.h>
+#include <tlb.h>
 #include <utils/locks.h>
 #include <utils/logs.h>
 

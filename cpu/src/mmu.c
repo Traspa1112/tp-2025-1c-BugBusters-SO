@@ -1,7 +1,7 @@
-#include <memoria/cache.h>
-#include <memoria/memoria.h>
-#include <memoria/mmu.h>
-#include <memoria/tlb.h>
+#include <cache.h>
+#include <memoria.h>
+#include <mmu.h>
+#include <tlb.h>
 
 static uint32_t cantidad_niveles;
 static uint32_t tamanio_pagina;

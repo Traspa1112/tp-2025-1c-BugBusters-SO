@@ -1,16 +1,16 @@
 #ifndef __CPU_MEMORIA_CACHE
 #define __CPU_MEMORIA_CACHE
 
+#include <memoria.h>
 #include <stdbool.h>
 #include <stdint.h>
-#include <utils/logs.h>
 #include <utils/int.h>
-#include <memoria/memoria.h>
+#include <utils/logs.h>
 
 typedef enum {
-    CACHE_CLOCK, CACHE_CLOCK_M
+    CACHE_CLOCK,
+    CACHE_CLOCK_M
 } algoritmo_reemplazo_cache_t;
-
 
 typedef struct {
     uint32_t pid;

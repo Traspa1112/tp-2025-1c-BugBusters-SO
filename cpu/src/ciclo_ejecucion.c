@@ -1,44 +1,148 @@
 #include <ciclo_ejecucion.h>
 
-void check_interrupts() {
+uint32_t pid_actual = -1;
+uint32_t pc_actual = -1;
+
+t_paquete * check_interrupts() {
+    t_paquete * respuesta_interrupcion = NULL;
     mutex_lock_or_error(&lock_flag_interrupcion_pendiente);
     if (interrupcion_pendiente) {
-        // TODO: Atender interrupción
+        t_buffer * buffer_respuesta = buffer_create(sizeof(uint32_t));
+        buffer_add_uint32(buffer_respuesta, pid_actual);
+        respuesta_interrupcion = crear_paquete(CPU_INTERRUPCION, buffer_respuesta);
         sem_post_or_error(&sem_interrupcion_esperando_ser_atendida);
     }
     mutex_unlock_or_error(&lock_flag_interrupcion_pendiente);
+    return respuesta_interrupcion;
 }
 
-bool fetch()(instruccion_cpu_t * instruccion, t_list ** argumentos) {
-    t_buffer * buffer = NULL;
+t_list * fetch() {
+    log_info(logger, "## PID: %d - FETCH - Program Counter: %d", pid_actual, pc_actual);
 
-    /* Buscar operacion con el PC actual */
-    // Log obligatorio
-    log_info(logger, "## PID: %d - FETCH - Program Counter: %d", estado_cpu.pid, estado_cpu.pc);
+    char * instruccion_mas_argumentos = memoria_obtener_instruccion_y_argumentos(pid_actual, pc_actual);
+    t_list * lista_datos = list_create();
+    if (lista_datos == NULL) {
+        log_error_and_abort(logger, "[CPU-CICLO_EJECUCION] Error al crear la lista de datos para procesar la instrucción");
+    }
 
-    bool fetch_ok = memoria_obtener_instruccion(estado_cpu.pc, &buffer);
-    if (!fetch_ok) {
-        if (buffer != NULL) {
-            buffer_destroy(buffer);
+    char ** partes = string_split(instruccion_mas_argumentos, " ");
+    int cant_partes = string_array_size(partes);
+    for (int i = 0; i < cant_partes; i++) {
+        list_add(lista_datos, string_duplicate(partes[i]));
+    }
+    string_array_destroy(partes);
+    free(instruccion_mas_argumentos);
+    return lista_datos; // Lista conteniendo la instrucción en la primer posición y los argumentos en las siguientes
+}
+
+instruccion_decodificada_t * decode(t_list * datos_en_crudo) {
+    char * str_instruccion = list_remove(datos_en_crudo, 0); // El primer elemento de la lista es el str de la instrucción
+
+    instruccion_decodificada_t * instruccion_decodificada = malloc(sizeof(instruccion_decodificada_t));
+    if (instruccion_decodificada == NULL) {
+        log_error_and_abort(logger, "[CICLO_EJECUCION] No hay memoria suficiente para crear las estructuras necesarias");
+    }
+
+    instruccion_decodificada->instruccion = instruccion_desde_string(str_instruccion);
+    // Como ya le sacamos la posición 0 que contenía la instrucción, lo que resta son los argumentos
+    instruccion_decodificada->argumentos = datos_en_crudo;
+    return instruccion_decodificada;
+}
+
+/*
+    Ejecuta la instrucción recibida
+
+    @param instruccion Instrucción a ejecutar
+    @param pc_siguiente Puntero a la variable conteniendo el numero de la proxima instrucción. En caso de que se ejecute un JUMP, se actualizará el valor de pc_siguiente
+
+*/
+t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox_instruccion) {
+    // FIXME: Armar funcion para serializar el log obligatorio a partir de instruccion_decodificada_t para evitar repeticion de lógica
+    switch (instruccion->instruccion) {
+    case INSTR_NOOP:
+        log_info(logger, "## PID: %d - Ejecutando: NOOP", pid_actual);
+        return NULL;
+
+    case INSTR_GOTO:
+        log_info(logger, "## PID: %d - Ejecutando: GOTO - %s", pid_actual, list_get(instruccion->argumentos, 0));
+        *pc_prox_instruccion = (uint32_t)atol(list_get(instruccion->argumentos, 0));
+        return NULL;
+
+    case INSTR_IO:
+        log_info(logger, "## PID: %d - Ejecutando: IO - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 0));
+        // PID + PC + tamaño string en buffer + uint32 para el tiempo de ejecucion
+        t_buffer * buffer = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
+        buffer_add_uint32(buffer, pid_actual);
+        buffer_add_uint32(buffer, *pc_prox_instruccion);
+        buffer_add_string(buffer, list_get(instruccion->argumentos, 0));
+        buffer_add_uint32(buffer, (uint32_t)atol(list_get(instruccion->argumentos, 1)));
+        return crear_paquete(CPU_SYSCALL_IO, buffer);
+
+    case INSTR_INIT_PROC:
+        log_info(logger, "## PID: %d - Ejecutando: INIT_PROC - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 0));
+        // PID + PC + tamaño string en buffer + uint32 para el tamaño del proceso
+        t_buffer * buffer = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
+        buffer_add_uint32(buffer, pid_actual);
+        buffer_add_uint32(buffer, *pc_prox_instruccion);
+        buffer_add_string(buffer, list_get(instruccion->argumentos, 0));
+        buffer_add_uint32(buffer, (uint32_t)atol(list_get(instruccion->argumentos, 1)));
+        return crear_paquete(CPU_SYSCALL_INIT_PROC, buffer);
+
+    case INSTR_DUMP_MEMORY:
+        log_info(logger, "## PID: %d - Ejecutando: DUMP_MEMORY", pid_actual);
+        // PID + PC
+        t_buffer * buffer = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
+        buffer_add_uint32(buffer, pid_actual);
+        buffer_add_uint32(buffer, *pc_prox_instruccion);
+        return crear_paquete(CPU_SYSCALL_DM, buffer);
+
+    case INSTR_EXIT:
+        log_info(logger, "## PID: %d - Ejecutando: EXIT", pid_actual);
+        // PID + PC
+        t_buffer * buffer = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
+        buffer_add_uint32(buffer, pid_actual);
+        buffer_add_uint32(buffer, *pc_prox_instruccion);
+        return crear_paquete(CPU_FINALIZO_PROC, buffer);
+
+    case INSTR_READ:
+        // TODO: Implement
+        break;
+    case INSTR_WRITE:
+        // TODO: Implement
+        break;
+    }
+}
+
+void _destruir_instruccion_descodificada(instruccion_decodificada_t * instruccion) {
+    list_destroy_and_destroy_elements(instruccion->argumentos, free);
+    free(instruccion);
+}
+
+t_paquete * ejecutar_proceso(uint32_t pid, uint32_t pc) {
+    pid_actual = pid;
+    pc_actual = pc;
+
+    t_paquete * respuesta_kernel = NULL;
+    uint32_t pc_proxima_instruccion;
+    while (respuesta_kernel == NULL) {
+        pc_proxima_instruccion = pc + 1; // Inicialmente asumimos que la proxima instrucción será la inmeditamente siguiente
+
+        t_list * datos_en_crudo = fetch();
+        instruccion_decodificada_t * instruccion_decodificada = decode(datos_en_crudo);
+        respuesta_kernel = execute(instruccion_decodificada, &pc_proxima_instruccion);
+        _destruir_instruccion_descodificada(instruccion_decodificada);
+
+        // Actualizamos el PC según corresponda. Nota: la función execute puede modificar pc_proxima_instruccion si fuese necesario
+        pc_actual = pc_proxima_instruccion;
+
+        if (respuesta_kernel == NULL) {
+            respuesta_kernel = check_interrupts();
+        } else {
+            // En caso de que el CPU ya fuese a retornar pero se produjo un desalojo, la interrupción debe ser atendida pero sin tener efecto en el proceso
+            check_interrupts();
         }
-
-        log_error(logger, "Error al obtener instrucción en el PC: %d", estado_cpu.pc);
-        return false;
     }
 
-    /* Decodificar operacion */
-    *instruccion = decodificar_instruccion(buffer, argumentos);
-    if (buffer != NULL) {
-        buffer_destroy(buffer);
-    }
-
-    return true;
-}
-
-void ejecutar_proceso(uint32_t pid, uint32_t pc) {
-    /*
-    fetch();
-    decode();
-    execute();
-    check_interrupts();*/
+    // Limpiar TLB y Cache si corresponde
+    return respuesta_kernel;
 }

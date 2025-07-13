@@ -1,5 +1,4 @@
-#include <kernel/despachos.h>
-#include <kernel/interrupciones.h>
+#include <kernel.h>
 #include <utils/buffer.h>
 #include <utils/comunicaciones.h>
 
