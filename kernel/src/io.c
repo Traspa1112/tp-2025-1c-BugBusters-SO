@@ -134,6 +134,7 @@ void ejecutar_io_si_es_posible(void * _modulo) {
 
 void * manejar_conexion_inicial_io(void * _socket) {
     int socket = *((int *)_socket);
+    free(_socket);
     t_paquete * paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != CONEXION_IO) {
         log_error(logger, "[KERNEL-IO]: Se ha recibido un código de operación inválido [%d] en el socket para inicializar un módulo de IO", (int)paquete->codigo_operacion);

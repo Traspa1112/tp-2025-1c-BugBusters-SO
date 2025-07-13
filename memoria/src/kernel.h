@@ -6,6 +6,7 @@
 #include <memoria.h>
 #include <swap.h>
 #include <utils/comunicaciones.h>
+#include <utils/locks.h>
 
 void * manejar_kernel(void * client_socket_fd_ptr);
 void nuevo_proceso(t_paquete * paquete);
