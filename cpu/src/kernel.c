@@ -52,7 +52,7 @@ void procesar_interrupciones() {
             mutex_lock_or_error(&lock_flag_interrupcion_pendiente);
             interrupcion_pendiente = true;
             mutex_unlock_or_error(&lock_flag_interrupcion_pendiente);
-            sem_wait_or_error(&interrupcion_pendiente);
+            sem_wait_or_error(&sem_interrupcion_esperando_ser_atendida);
 
             // Informamos al kernel que la interrupción ya fue atendida
             t_buffer * buffer_respuesta = buffer_create(sizeof(uint32_t));

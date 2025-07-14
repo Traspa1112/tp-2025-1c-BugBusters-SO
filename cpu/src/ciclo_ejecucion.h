@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <utils/comunicaciones.h>
 #include <utils/locks.h>
+#include <memoria.h>
 
 typedef struct {
     instruccion_cpu_t instruccion;
