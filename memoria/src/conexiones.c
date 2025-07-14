@@ -6,8 +6,11 @@ int iniciar_servidor() {
     pthread_t hilo;
 
     int * _fd_permanente_socket = malloc(sizeof(int));
-    _fd_permanente_socket = server_socket_fd;
-    if (pthread_create(&hilo, NULL, aceptar_nuevas_conexiones, &_fd_permanente_socket) != 0) {
+    if (_fd_permanente_socket == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] No hay memoria suficiente para crear las estructuras necesarias");
+    }
+    *_fd_permanente_socket = server_socket_fd;
+    if (pthread_create(&hilo, NULL, aceptar_nuevas_conexiones, _fd_permanente_socket) != 0) {
         log_error_and_abort(logger, "[MEMORIA] - Error al inicializacion de escucha de nuevas conexiones");
         return 1;
     }
@@ -29,15 +32,21 @@ void finalizar_servidor(int server_socket_fd) {
 }
 
 void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
-    int server_socket_fd = *(int *)server_socket_fd_ptr;
+    int server_socket_fd = *((int *)server_socket_fd_ptr);
 
+    log_trace(logger, "[MEMORIA] Se asocio el socket %d al servidor de escucha", server_socket_fd);
     while (true) {
         int client_socket_fd = accept(server_socket_fd, NULL, NULL);
 
         if (client_socket_fd == -1) {
-            log_error(logger, "[MEMORIA] - Error al inicializar el socket de cliente");
-            continue;
+            log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el socket de cliente");
         }
+
+        int * _client_socket_fd = malloc(sizeof(int));
+        if (_client_socket_fd == NULL) {
+            log_error_and_abort(logger, "[MEMORIA-CONEXIONES] No hay memoria suficiente para crear las estructuras necesarias");
+        }
+        *_client_socket_fd = client_socket_fd;
 
         log_debug(logger, "[CONEXIONES] Se recibió una nueva conexión. Se le asignó el socket: %d", client_socket_fd);
 
@@ -58,7 +67,7 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
             destruir_paquete(respuesta_handshake);
 
             pthread_t thread_id;
-            pthread_create(&thread_id, NULL, (void *)manejar_kernel, &client_socket_fd);
+            pthread_create(&thread_id, NULL, (void *)manejar_kernel, _client_socket_fd);
             pthread_detach(thread_id);
             break;
         }
@@ -73,7 +82,7 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
             destruir_paquete(respuesta_handshake);
 
             pthread_t thread_id;
-            pthread_create(&thread_id, NULL, (void *)manejar_cpu, &client_socket_fd);
+            pthread_create(&thread_id, NULL, (void *)manejar_cpu, _client_socket_fd);
             pthread_detach(thread_id);
             break;
         }

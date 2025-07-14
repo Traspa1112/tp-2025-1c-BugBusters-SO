@@ -9,12 +9,12 @@
 #include <utils/comunicaciones.h>
 
 void * manejar_cpu(void * client_socket_fd_ptr);
-void obtener_instruccion(t_paquete * paquete);
-void acceso_tabla_paginas(t_paquete * paquete);
-void escritura_usuario(t_paquete * paquete);
-void lectura_usuario(t_paquete * paquete);
-void lectura_pagina_completa(t_paquete * paquete);
-void escritura_pagina_completa(t_paquete * paquete);
-void handshake_cpu(t_paquete * paquete);
+void obtener_instruccion(int socket, t_paquete * paquete);
+void acceso_tabla_paginas(int socket, t_paquete * paquete);
+void escritura_usuario(int socket, t_paquete * paquete);
+void lectura_usuario(int socket, t_paquete * paquete);
+void lectura_pagina_completa(int socket, t_paquete * paquete);
+void escritura_pagina_completa(int socket, t_paquete * paquete);
+void handshake_cpu(int socket, t_paquete * paquete);
 
 #endif
