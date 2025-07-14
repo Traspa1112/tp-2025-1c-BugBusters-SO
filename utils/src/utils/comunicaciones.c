@@ -138,7 +138,7 @@ enum codigo_operacion recibir_codigo_operacion(int socket) {
         // log_error_and_abort(logger, "Error o conexion cerrada");
         // TODO: Lo paso a log_error sin abort porque al momento de recibir el paquete aborta en vez de retornar el -1 en los bytes_recibidos
         log_error(logger, "[COMUNICACIONES] Error o conexion cerrada");
-        return 0;
+        return -1;
     }
     return operacion;
 }
@@ -196,10 +196,12 @@ t_paquete * recibir_paquete(int socket) {
     }
 
     paquete->buffer = buffer_create(tamanio_buffer);
-    bytes_recibidos = recv(socket, paquete->buffer->stream, tamanio_buffer, MSG_WAITALL);
-    if (bytes_recibidos != tamanio_buffer) {
-        destruir_paquete(paquete);
-        return NULL;
+    if (tamanio_buffer > 0) {
+        bytes_recibidos = recv(socket, paquete->buffer->stream, tamanio_buffer, MSG_WAITALL);
+        if (bytes_recibidos != tamanio_buffer) {
+            destruir_paquete(paquete);
+            return NULL;
+        }
     }
 
     return paquete;

@@ -52,13 +52,14 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
 
         t_paquete * solicitud_handshake = recibir_paquete(client_socket_fd);
 
-        t_buffer * buffer_respueta_handshake = buffer_create(0);
+        t_buffer * buffer_respueta_handshake = NULL;
         t_paquete * respuesta_handshake = NULL;
 
         switch (solicitud_handshake->codigo_operacion) {
         case CONEXION_KERNEL_MEMORIA: {
             log_info(logger, "## Kernel Conectado - FD del socket: %d", client_socket_fd);
 
+            buffer_respueta_handshake = buffer_create(0);
             respuesta_handshake = crear_paquete(RESPUESTA_CONEXION_KERNEL_MEMORIA, buffer_respueta_handshake);
             ssize_t bytes_enviados = enviar_paquete(client_socket_fd, respuesta_handshake, 0);
             if (bytes_enviados <= 0) {
@@ -74,6 +75,7 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
         case CONEXION_CPU_MEMORIA: {
             log_info(logger, "## CPU Conectado - FD del socket: %d", client_socket_fd);
 
+            buffer_respueta_handshake = buffer_create(0);
             respuesta_handshake = crear_paquete(RESPUESTA_CONEXION_CPU_MEMORIA, buffer_respueta_handshake);
             ssize_t bytes_enviados = enviar_paquete(client_socket_fd, respuesta_handshake, 0);
             if (bytes_enviados <= 0) {

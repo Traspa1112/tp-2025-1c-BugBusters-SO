@@ -10,15 +10,21 @@ t_buffer * buffer_create(uint32_t size) {
     }
     buffer->size = size;
     buffer->offset = 0;
-    buffer->stream = malloc(size);
-    if (buffer->stream == NULL) {
-        log_error_and_abort(logger, "No hay memoria suficiente para crear el stream necesario");
+    if (size > 0) {
+        buffer->stream = malloc(size);
+        if (buffer->stream == NULL) {
+            log_error_and_abort(logger, "No hay memoria suficiente para crear el stream necesario");
+        }
+    } else {
+        buffer->stream = NULL;
     }
     return buffer;
 }
 
 void buffer_destroy(t_buffer * buffer) {
-    free(buffer->stream);
+    if (buffer->size > 0) {
+        free(buffer->stream);
+    }
     free(buffer);
 }
 
