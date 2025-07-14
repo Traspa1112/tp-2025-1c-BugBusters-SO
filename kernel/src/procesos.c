@@ -58,8 +58,7 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
     proceso_nuevo->tiempo_real_ejecutado_anterior = -1;
     clock_gettime(CLOCK_REALTIME, &(proceso_nuevo->timestamp_inicio_estado_actual));
     proceso_nuevo->estimacion_actual = -1;
-    // TODO: Revisar si el PC empieza en 0 o 1
-    proceso_nuevo->pc = 1;
+    proceso_nuevo->pc = 0;
 
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
