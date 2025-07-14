@@ -26,11 +26,13 @@ int inicializar_conexion_memoria() {
         log_error_and_abort(logger, "Error al enviar el handshake a la memoria");
     }
 
+    log_trace(logger, "[CPU-MEMORIA] Se ha iniciado el handshake con memoria, esperando respuesta...");
     paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != RESPUESTA_CONEXION_CPU_MEMORIA) {
         log_error_and_abort("[CPU-MEMORIA] Error al realizar el handshake. Se esperaba %d, se recibió %d", RESPUESTA_CONEXION_CPU_MEMORIA, paquete->codigo_operacion);
     }
     destruir_paquete(paquete);
+    log_trace(logger, "[CPU-MEMORIA] Handshake con memoria completado!");
 
     return socket;
 }

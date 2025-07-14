@@ -176,11 +176,13 @@ int inicializar_conexion_memoria() {
         log_error_and_abort(logger, "[KERNEL-MEMORIA] Error al enviar el handshake a la memoria");
     }
 
+    log_trace(logger, "[KERNEL-MEMORIA] Se ha iniciado el handshake con memoria, esperando respuesta...");
     paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != RESPUESTA_CONEXION_KERNEL_MEMORIA) {
         log_error_and_abort("[KERNEL-MEMORIA] Error al realizar el handshake. Se esperaba %d, se recibió %d", RESPUESTA_CONEXION_KERNEL_MEMORIA, paquete->codigo_operacion);
     }
     destruir_paquete(paquete);
+    log_trace(logger, "[KERNEL-MEMORIA] Handshake con memoria completado!");
 
     return socket;
 }

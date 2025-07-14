@@ -1,4 +1,3 @@
-#include "cpu.h"
 #include <commons/config.h>
 #include <inicializaciones.h>
 #include <kernel.h>

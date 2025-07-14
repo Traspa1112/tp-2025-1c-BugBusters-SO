@@ -1,17 +1,12 @@
 #include <kernel.h>
 
-sem_t sem_interrupcion_esperando_ser_atendida;
-pthread_mutex_t lock_flag_interrupcion_pendiente;
-bool interrupcion_pendiente = false;
-
 sem_t sem_ejecucion_finalizada;
 
 int socket_despachos = -1;
 int socket_interrupciones = -1;
 
 void inicializar_semaforos_kernel() {
-    sem_init_or_error(&sem_interrupcion_esperando_ser_atendida, 0, 0);
-    mutex_init_or_error(&lock_flag_interrupcion_pendiente);
+    inicializar_semaforos_ciclo_ejecucion();
     sem_init_or_error(&sem_ejecucion_finalizada, 0, 0);
 }
 
@@ -26,6 +21,8 @@ void procesar_despachos() {
         uint32_t pid_solicitado = buffer_read_uint32(solicitud_ejecucion->buffer);
         uint32_t pc_solicitado = buffer_read_uint32(solicitud_ejecucion->buffer);
         destruir_paquete(solicitud_ejecucion);
+
+        log_debug(logger, "[CPU-KERNEL] Se recibió una solicitud de ejecucion. PID: %d PC: %d", pid_solicitado, pc_solicitado);
 
         t_paquete * respuesta_ejecucion = ejecutar_proceso(pid_solicitado, pc_solicitado);
         enviar_paquete(socket_despachos, respuesta_ejecucion, 0);
@@ -43,6 +40,10 @@ void procesar_interrupciones() {
         }
         int pid_solicitud = buffer_read_uint32(peticion->buffer);
         destruir_paquete(peticion);
+
+        log_info(logger, "## Llega interrupción al puerto Interrupt");
+
+        log_debug(logger, "[CPU-KERNEL] Se recibió una solicitud de ejecucion. PID: %d", pid_solicitud);
 
         int _pid_actual = pid_actual;
         if (pid_solicitud != _pid_actual) {

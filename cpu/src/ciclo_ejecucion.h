@@ -4,7 +4,6 @@
 #include <commons/collections/list.h>
 #include <commons/string.h>
 #include <instrucciones.h>
-#include <kernel.h>
 #include <stdint.h>
 #include <utils/comunicaciones.h>
 #include <utils/locks.h>
@@ -14,9 +13,14 @@ typedef struct {
     t_list * argumentos;
 } instruccion_decodificada_t;
 
+extern sem_t sem_interrupcion_esperando_ser_atendida;
+extern pthread_mutex_t lock_flag_interrupcion_pendiente;
+extern bool interrupcion_pendiente;
+
 extern uint32_t pid_actual;
 extern uint32_t pc_actual;
 
+void inicializar_semaforos_ciclo_ejecucion();
 t_paquete * ejecutar_proceso(uint32_t pid, uint32_t pc);
 
 #endif

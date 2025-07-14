@@ -1,7 +1,16 @@
 #include <ciclo_ejecucion.h>
 
+sem_t sem_interrupcion_esperando_ser_atendida;
+pthread_mutex_t lock_flag_interrupcion_pendiente;
+bool interrupcion_pendiente = false;
+
 uint32_t pid_actual = -1;
 uint32_t pc_actual = -1;
+
+void inicializar_semaforos_ciclo_ejecucion() {
+    sem_init_or_error(&sem_interrupcion_esperando_ser_atendida, 0, 0);
+    mutex_init_or_error(&lock_flag_interrupcion_pendiente);
+}
 
 t_paquete * check_interrupts() {
     t_paquete * respuesta_interrupcion = NULL;
@@ -58,6 +67,7 @@ instruccion_decodificada_t * decode(t_list * datos_en_crudo) {
 */
 t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox_instruccion) {
     // FIXME: Armar funcion para serializar el log obligatorio a partir de instruccion_decodificada_t para evitar repeticion de lógica
+    t_buffer * buffer_respuesta = NULL;
     switch (instruccion->instruccion) {
     case INSTR_NOOP:
         log_info(logger, "## PID: %d - Ejecutando: NOOP", pid_actual);
@@ -71,38 +81,38 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
     case INSTR_IO:
         log_info(logger, "## PID: %d - Ejecutando: IO - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 0));
         // PID + PC + tamaño string en buffer + uint32 para el tiempo de ejecucion
-        t_buffer * buffer = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
-        buffer_add_uint32(buffer, pid_actual);
-        buffer_add_uint32(buffer, *pc_prox_instruccion);
-        buffer_add_string(buffer, list_get(instruccion->argumentos, 0));
-        buffer_add_uint32(buffer, (uint32_t)atol(list_get(instruccion->argumentos, 1)));
-        return crear_paquete(CPU_SYSCALL_IO, buffer);
+        buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
+        buffer_add_uint32(buffer_respuesta, pid_actual);
+        buffer_add_uint32(buffer_respuesta, *pc_prox_instruccion);
+        buffer_add_string(buffer_respuesta, list_get(instruccion->argumentos, 0));
+        buffer_add_uint32(buffer_respuesta, (uint32_t)atol(list_get(instruccion->argumentos, 1)));
+        return crear_paquete(CPU_SYSCALL_IO, buffer_respuesta);
 
     case INSTR_INIT_PROC:
         log_info(logger, "## PID: %d - Ejecutando: INIT_PROC - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 0));
         // PID + PC + tamaño string en buffer + uint32 para el tamaño del proceso
-        t_buffer * buffer = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
-        buffer_add_uint32(buffer, pid_actual);
-        buffer_add_uint32(buffer, *pc_prox_instruccion);
-        buffer_add_string(buffer, list_get(instruccion->argumentos, 0));
-        buffer_add_uint32(buffer, (uint32_t)atol(list_get(instruccion->argumentos, 1)));
-        return crear_paquete(CPU_SYSCALL_INIT_PROC, buffer);
+        buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
+        buffer_add_uint32(buffer_respuesta, pid_actual);
+        buffer_add_uint32(buffer_respuesta, *pc_prox_instruccion);
+        buffer_add_string(buffer_respuesta, list_get(instruccion->argumentos, 0));
+        buffer_add_uint32(buffer_respuesta, (uint32_t)atol(list_get(instruccion->argumentos, 1)));
+        return crear_paquete(CPU_SYSCALL_INIT_PROC, buffer_respuesta);
 
     case INSTR_DUMP_MEMORY:
         log_info(logger, "## PID: %d - Ejecutando: DUMP_MEMORY", pid_actual);
         // PID + PC
-        t_buffer * buffer = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
-        buffer_add_uint32(buffer, pid_actual);
-        buffer_add_uint32(buffer, *pc_prox_instruccion);
-        return crear_paquete(CPU_SYSCALL_DM, buffer);
+        buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
+        buffer_add_uint32(buffer_respuesta, pid_actual);
+        buffer_add_uint32(buffer_respuesta, *pc_prox_instruccion);
+        return crear_paquete(CPU_SYSCALL_DM, buffer_respuesta);
 
     case INSTR_EXIT:
         log_info(logger, "## PID: %d - Ejecutando: EXIT", pid_actual);
         // PID + PC
-        t_buffer * buffer = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
-        buffer_add_uint32(buffer, pid_actual);
-        buffer_add_uint32(buffer, *pc_prox_instruccion);
-        return crear_paquete(CPU_FINALIZO_PROC, buffer);
+        buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
+        buffer_add_uint32(buffer_respuesta, pid_actual);
+        buffer_add_uint32(buffer_respuesta, *pc_prox_instruccion);
+        return crear_paquete(CPU_FINALIZO_PROC, buffer_respuesta);
 
     case INSTR_READ:
         // TODO: Implement
