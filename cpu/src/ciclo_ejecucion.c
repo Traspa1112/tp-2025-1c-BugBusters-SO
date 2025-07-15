@@ -79,7 +79,7 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return NULL;
 
     case INSTR_IO:
-        log_info(logger, "## PID: %d - Ejecutando: IO - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 0));
+        log_info(logger, "## PID: %d - Ejecutando: IO - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
         // PID + PC + tamaño string en buffer + uint32 para el tiempo de ejecucion
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -89,7 +89,7 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_SYSCALL_IO, buffer_respuesta);
 
     case INSTR_INIT_PROC:
-        log_info(logger, "## PID: %d - Ejecutando: INIT_PROC - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 0));
+        log_info(logger, "## PID: %d - Ejecutando: INIT_PROC - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
         // PID + PC + tamaño string en buffer + uint32 para el tamaño del proceso
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -135,7 +135,7 @@ t_paquete * ejecutar_proceso(uint32_t pid, uint32_t pc) {
     t_paquete * respuesta_kernel = NULL;
     uint32_t pc_proxima_instruccion;
     while (respuesta_kernel == NULL) {
-        pc_proxima_instruccion = pc + 1; // Inicialmente asumimos que la proxima instrucción será la inmeditamente siguiente
+        pc_proxima_instruccion = pc_actual + 1; // Inicialmente asumimos que la proxima instrucción será la inmeditamente siguiente
 
         t_list * datos_en_crudo = fetch();
         instruccion_decodificada_t * instruccion_decodificada = decode(datos_en_crudo);
