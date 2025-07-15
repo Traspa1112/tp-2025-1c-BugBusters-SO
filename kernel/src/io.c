@@ -76,9 +76,9 @@ void * ejecutar_io(void * _instancia) {
         return NULL;
     }
 
-    uint32_t * pid = buffer_read_uint32(paquete_respuesta_io->buffer);
+    uint32_t pid = buffer_read_uint32(paquete_respuesta_io->buffer);
     destruir_paquete(paquete_respuesta_io);
-    if (proceso->pid != *pid) {
+    if (proceso->pid != pid) {
         log_error_and_abort(
             logger,
             "[KERNEL-IO]: El PID del proceso [%d] no coincide con el recibido en la respuesta del modulo de IO [%d]. Asumimos error en la conexion. Se eliminara la instancia de IO [%s] y se enviara el proceso [%d] a EXIT",
