@@ -431,7 +431,7 @@ void _manejar_finalizacion_proceso(pcb_t * proceso) {
 
     pthread_mutex_lock(&lock_cantidad_procesos_pendientes);
     cantidad_procesos_pendientes--;
-    if(cantidad_procesos_pendientes == 0){
+    if (cantidad_procesos_pendientes == 0) {
         log_trace(logger, "[KERNEL-PROCESOS] No hay más procesos pendientes. Se processdera con la finaliización del sistema");
         sem_post_or_error(&hay_procesos_pendientes);
     }
@@ -596,11 +596,11 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     mutex_lock_or_error(&(pcb->lock_estado));
     if (pcb->estado == BLOCKED) {
         cambiar_estado(pcb, SUSP_BLOCKED);
-        mutex_unlock_or_error(&(pcb->lock_estado));
         if (!_comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb)) {
             // TODO: Verificar si debemos abortar
             log_error(logger, "[KERNEL-PROCESOS] La memoria no ha podido enviar el proceso a SWAP");
         }
+        mutex_unlock_or_error(&(pcb->lock_estado));
         (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
     } else {
         mutex_unlock_or_error(&(pcb->lock_estado));
