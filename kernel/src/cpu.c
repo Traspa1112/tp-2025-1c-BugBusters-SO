@@ -210,6 +210,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
                 mutex_unlock_or_error(&(datos->cpu->lock_estado));
+                ejecucion_finalizada = true;
 
                 planificador_mediano_plazo.manejar_proceso_bloqueado(datos->proceso);
                 int socket_memoria = inicializar_conexion_memoria();
@@ -259,8 +260,25 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 // TODO: Chequear qué hacemos con esto
                 bool operacion_exitosa = buffer_read_uint8(paquete_recibido->buffer);
                 destruir_paquete(paquete_recibido);
-                cambiar_estado_con_lock(datos->proceso, READY);
-                planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
+
+                if (!operacion_exitosa) {
+                    cambiar_estado_con_lock(datos->proceso, EXIT);
+                    planificador_largo_plazo.manejar_proceso_finalizado(datos->proceso);
+                } else {
+                    mutex_lock_or_error(&(datos->proceso->lock_estado));
+                    if (datos->proceso->estado == BLOCKED) {
+                        cambiar_estado(datos->proceso, READY);
+                        mutex_unlock_or_error(&(datos->proceso->lock_estado));
+                        log_info(logger, "## (%u) finalizó IO y pasa a READY", datos->proceso->pid);
+                        planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
+                    } else if (datos->proceso->estado == SUSP_BLOCKED) {
+                        // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
+                        cambiar_estado(datos->proceso, SUSP_READY);
+                        mutex_unlock_or_error(&(datos->proceso->lock_estado));
+                        log_info(logger, "## (%u) finalizó IO y pasa a SUSP_READY", datos->proceso->pid); // En los logs mínimos decía que debía decir "y pasa a READY", pero entendemos que no sería correcto
+                        (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(datos->proceso);
+                    }
+                }
             }
             }
         } else {
