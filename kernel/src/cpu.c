@@ -193,6 +193,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
                 mutex_unlock_or_error(&(datos->cpu->lock_estado));
+                ejecucion_finalizada = true;
                 break;
             }
             case CPU_SYSCALL_INIT_PROC: {

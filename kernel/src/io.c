@@ -94,7 +94,7 @@ void * ejecutar_io(void * _instancia) {
         mutex_unlock_or_error(&(proceso->lock_estado));
         log_info(logger, "## (%u) finalizó IO y pasa a READY", proceso->pid);
         planificador_corto_plazo.manejar_proceso_listo(proceso);
-    } else {
+    } else if(proceso->estado == SUSP_BLOCKED) {
         // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
         cambiar_estado(proceso, SUSP_READY);
         mutex_unlock_or_error(&(proceso->lock_estado));
