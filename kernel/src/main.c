@@ -41,5 +41,6 @@ int main(int argc, char * argv[]) {
     crear_proceso_nuevo(nombre_archivo_proceso_inicial, tamanio_proceso_inicial);
 
     // Utilizamos un semáforo para finalizar la ejecución del sistema cuando ya no existan procesos pendientes de ejecución
-    sem_wait_or_error(&procesos_pendientes);
+    sem_wait_or_error(&hay_procesos_pendientes);
+    //TODO: Finalizar de una forma más agraciada 
 }

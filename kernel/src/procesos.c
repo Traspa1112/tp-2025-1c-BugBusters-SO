@@ -17,7 +17,9 @@ planificador_mediano_plazo_t planificador_mediano_plazo;
 planificador_corto_plazo_t planificador_corto_plazo;
 
 atomic_int pid = 0;
-sem_t procesos_pendientes;
+sem_t hay_procesos_pendientes;
+pthread_mutex_t lock_cantidad_procesos_pendientes;
+uint32_t cantidad_procesos_pendientes = 0;
 
 double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_estado) {
     return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) * 1000.0 + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1000.0;
@@ -118,10 +120,11 @@ void init_planificadores() {
     planificador_mediano_plazo.inicializar_estructuras();
     planificador_corto_plazo.inicializar_estructuras();
 
-    if (sem_init(&(procesos_pendientes), 0, 1) != 0) {
+    if (sem_init(&(hay_procesos_pendientes), 0, 0) != 0) {
         // El no poder inicializar un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al inicializar el semaforo de procesos_pendientes que gestiona la finalizacion del sistema. Error: %s", strerror(errno));
     }
+    mutex_init_or_error(&lock_cantidad_procesos_pendientes);
 }
 
 void ingresar_procesos_si_es_posible() {
@@ -296,6 +299,7 @@ void _ingresar_procesos_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * loc
     } else {
         mutex_unlock_or_error(lock);
     }
+    ejecutar_procesos_si_es_posible();
 }
 
 void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
@@ -316,6 +320,7 @@ void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * loc
     } else {
         mutex_unlock_or_error(lock);
     }
+    ejecutar_procesos_si_es_posible();
 }
 
 /*
@@ -332,10 +337,9 @@ void _registrar_proceso_globalmente(pcb_t * proceso) {
     list_add(procesos, proceso);
     mutex_unlock_or_error(&lock_lista_procesos);
 
-    if (sem_wait(&procesos_pendientes) != 0) {
-        // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
-        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al registrar el nuevo proceso [%d] como pendiente en el semaforo.  Error: %s", proceso->pid, strerror(errno));
-    }
+    mutex_lock_or_error(&lock_cantidad_procesos_pendientes);
+    cantidad_procesos_pendientes++;
+    mutex_unlock_or_error(&lock_cantidad_procesos_pendientes);
 }
 
 void _destruir_estructuras_proceso(pcb_t * proceso) {
@@ -417,15 +421,21 @@ void _manejar_finalizacion_proceso(pcb_t * proceso) {
         proceso->me[6],
         proceso->mt[6]);
 
-    if (sem_post(&procesos_pendientes) != 0) {
-        // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
-        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al registrar la finalizacion del proceso [%d] en el semaforo global de procesos pendientes. Error: %s", proceso->pid, strerror(errno));
-    }
+    mutex_lock_or_error(&lock_lista_procesos);
     if (list_remove_element(procesos, proceso)) {
         _destruir_estructuras_proceso(proceso);
     } else {
         log_warning(logger, "[KERNEL-PROCESOS] No se ha encontrado el proceso [PID: %d] que debia ser eliminado en la lista global de procesos", proceso->pid);
     }
+    mutex_unlock_or_error(&lock_lista_procesos);
+
+    pthread_mutex_lock(&lock_cantidad_procesos_pendientes);
+    cantidad_procesos_pendientes--;
+    if(cantidad_procesos_pendientes == 0){
+        log_trace(logger, "[KERNEL-PROCESOS] No hay más procesos pendientes. Se processdera con la finaliización del sistema");
+        sem_post_or_error(&hay_procesos_pendientes);
+    }
+    pthread_mutex_unlock(&lock_cantidad_procesos_pendientes);
 }
 /*
  _____ ___ _____ ___

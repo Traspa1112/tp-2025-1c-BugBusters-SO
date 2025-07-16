@@ -129,31 +129,31 @@ typedef struct {
 void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
     datos_ejecucion_cpu_t * datos = (datos_ejecucion_cpu_t *)_datos;
 
-    t_buffer * buffer = buffer_create(sizeof(datos->proceso->pid) + sizeof(datos->proceso->pc));
-    buffer_add_uint32(buffer, datos->proceso->pid);
-    buffer_add_uint32(buffer, datos->proceso->pc);
-
-    t_paquete * paquete = crear_paquete(SOLICITUD_EJECUCION_CPU, buffer);
-
-    ssize_t bytes_enviados = enviar_paquete(datos->cpu->socket_dispatch, paquete, NULL);
-    destruir_paquete(paquete);
-
-    if (bytes_enviados <= 0) {
-        log_error(logger, "[KERNEL-CPU] Se ha producido un error al solicitar la ejecucion del proceso [%d] en la CPU [%s]", datos->proceso->pid, datos->cpu->identificador);
-        // TODO: Ver qué hacer en caso de que el mensaje se haya enviado mal
-        free(datos);
-        return NULL;
-    }
-    log_trace(logger, "[KERNEL-CPU] Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
-
     bool ejecucion_finalizada = false;
     while (!ejecucion_finalizada) {
+        t_buffer * buffer = buffer_create(sizeof(datos->proceso->pid) + sizeof(datos->proceso->pc));
+        buffer_add_uint32(buffer, datos->proceso->pid);
+        buffer_add_uint32(buffer, datos->proceso->pc);
+
+        t_paquete * paquete = crear_paquete(SOLICITUD_EJECUCION_CPU, buffer);
+
+        ssize_t bytes_enviados = enviar_paquete(datos->cpu->socket_dispatch, paquete, NULL);
+        destruir_paquete(paquete);
+
+        if (bytes_enviados <= 0) {
+            log_error(logger, "[KERNEL-CPU] Se ha producido un error al solicitar la ejecucion del proceso [%d] en la CPU [%s]", datos->proceso->pid, datos->cpu->identificador);
+            // TODO: Ver qué hacer en caso de que el mensaje se haya enviado mal
+            free(datos);
+            return NULL;
+        }
+        log_trace(logger, "[KERNEL-CPU] Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
+
         t_paquete * paquete_respuesta_cpu = recibir_paquete(datos->cpu->socket_dispatch);
 
         if (paquete_respuesta_cpu->codigo_operacion == CPU_INTERRUPCION || paquete_respuesta_cpu->codigo_operacion == CPU_FINALIZO_PROC || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL_IO || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL_INIT_PROC || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL_DM) {
 
-            uint32_t pid = buffer_read_uint32(paquete_respuesta_cpu->buffer);
-            if (datos->proceso->pid != pid) {
+            uint32_t pid_recibido = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+            if (datos->proceso->pid != pid_recibido) {
                 log_error_and_abort(logger, "[KERNEL-CPU] El PID del proceso no coincide con el enviado");
             }
             datos->proceso->pc = buffer_read_uint32(paquete_respuesta_cpu->buffer);
@@ -196,8 +196,8 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 break;
             }
             case CPU_SYSCALL_INIT_PROC: {
-                uint32_t tamanio = buffer_read_uint32(paquete_respuesta_cpu->buffer);
                 char * archivo_instrucciones = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
+                uint32_t tamanio = buffer_read_uint32(paquete_respuesta_cpu->buffer);
                 crear_proceso_nuevo(archivo_instrucciones, tamanio);
                 break;
             }
@@ -242,13 +242,13 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                     return false;
                 }
 
-                uint32_t pid = buffer_read_uint32(paquete_recibido->buffer);
-                if (datos->proceso->pid != pid) {
+                uint32_t pid_recibido_memoria = buffer_read_uint32(paquete_recibido->buffer);
+                if (datos->proceso->pid != pid_recibido_memoria) {
                     log_error(
                         logger,
                         "[KERNEL-MEMORIA] El PID del proceso [%d] no coincide con el recibido de la memoria [%d]",
                         datos->proceso->pid,
-                        pid);
+                        pid_recibido_memoria);
                     cambiar_estado_con_lock(datos->proceso, EXIT);
                     planificador_largo_plazo.manejar_proceso_finalizado(datos->proceso);
                     // TODO: Revisar si deberiamos abortar ya que parece ser un error grave
