@@ -32,4 +32,5 @@ bool hay_cpus_libres();
 cpu_t * obtener_cpu_disponible();
 
 void ejecutar_proceso_en_cpu(struct pcb * proceso, cpu_t * cpu);
+void ejecutar_procesos_si_es_posible();
 #endif

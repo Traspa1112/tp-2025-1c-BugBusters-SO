@@ -76,9 +76,9 @@ void * ejecutar_io(void * _instancia) {
         return NULL;
     }
 
-    uint32_t * pid = buffer_read_uint32(paquete_respuesta_io->buffer);
+    uint32_t pid = buffer_read_uint32(paquete_respuesta_io->buffer);
     destruir_paquete(paquete_respuesta_io);
-    if (proceso->pid != *pid) {
+    if (proceso->pid != pid) {
         log_error_and_abort(
             logger,
             "[KERNEL-IO]: El PID del proceso [%d] no coincide con el recibido en la respuesta del modulo de IO [%d]. Asumimos error en la conexion. Se eliminara la instancia de IO [%s] y se enviara el proceso [%d] a EXIT",
@@ -94,7 +94,7 @@ void * ejecutar_io(void * _instancia) {
         mutex_unlock_or_error(&(proceso->lock_estado));
         log_info(logger, "## (%u) finalizó IO y pasa a READY", proceso->pid);
         planificador_corto_plazo.manejar_proceso_listo(proceso);
-    } else {
+    } else if (proceso->estado == SUSP_BLOCKED) {
         // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
         cambiar_estado(proceso, SUSP_READY);
         mutex_unlock_or_error(&(proceso->lock_estado));
@@ -134,6 +134,7 @@ void ejecutar_io_si_es_posible(void * _modulo) {
 
 void * manejar_conexion_inicial_io(void * _socket) {
     int socket = *((int *)_socket);
+    free(_socket);
     t_paquete * paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != CONEXION_IO) {
         log_error(logger, "[KERNEL-IO]: Se ha recibido un código de operación inválido [%d] en el socket para inicializar un módulo de IO", (int)paquete->codigo_operacion);

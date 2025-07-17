@@ -138,7 +138,7 @@ enum codigo_operacion recibir_codigo_operacion(int socket) {
         // log_error_and_abort(logger, "Error o conexion cerrada");
         // TODO: Lo paso a log_error sin abort porque al momento de recibir el paquete aborta en vez de retornar el -1 en los bytes_recibidos
         log_error(logger, "[COMUNICACIONES] Error o conexion cerrada");
-        return 0;
+        return -1;
     }
     return operacion;
 }
@@ -156,6 +156,17 @@ t_paquete * crear_paquete(enum codigo_operacion codigo_operacion, t_buffer * buf
 void destruir_paquete(t_paquete * paquete) {
     buffer_destroy(paquete->buffer);
     free(paquete);
+}
+
+//Enviar paquete simplificado para handshakes, crea y destruye el paquete dentro de la misma funcion
+ssize_t enviar_handshake(int socket, enum codigo_operacion opCode) {
+    t_buffer * buffer_respueta_handshake = buffer_create(0);
+    t_paquete * respuesta_handshake = crear_paquete(opCode, buffer_respueta_handshake);
+
+    ssize_t bytes_enviados = enviar_paquete(socket, respuesta_handshake, 0);
+    destruir_paquete(respuesta_handshake);
+
+    return bytes_enviados;
 }
 
 ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags) {
@@ -196,10 +207,12 @@ t_paquete * recibir_paquete(int socket) {
     }
 
     paquete->buffer = buffer_create(tamanio_buffer);
-    bytes_recibidos = recv(socket, paquete->buffer->stream, tamanio_buffer, MSG_WAITALL);
-    if (bytes_recibidos != tamanio_buffer) {
-        destruir_paquete(paquete);
-        return NULL;
+    if (tamanio_buffer > 0) {
+        bytes_recibidos = recv(socket, paquete->buffer->stream, tamanio_buffer, MSG_WAITALL);
+        if (bytes_recibidos != tamanio_buffer) {
+            destruir_paquete(paquete);
+            return NULL;
+        }
     }
 
     return paquete;
