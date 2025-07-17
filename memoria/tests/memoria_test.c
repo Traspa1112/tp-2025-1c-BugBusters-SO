@@ -4,6 +4,7 @@
 #include <cspecs/cspec.h>
 #include <stdio.h>
 #include <string.h>
+#include <utils/int.h>
 
 context (memory_tests) {
     describe("kernel") {
@@ -30,7 +31,7 @@ context (memory_tests) {
         it("Crear proceso y destruirlo") {
             should_int(crear_proceso(0U, "pepe.txt", 4U)) be equal to(1);
             should_int(frames_disponibles) be equal to(63);
-            liberar_proceso(0U);
+            liberar_proceso(int_a_cadena(0U), liberar_proceso_memoria);
             should_ptr(dictionary_get(procesos, "0")) be equal to(NULL);
             should_int(frames_disponibles) be equal to(64);
         } end
@@ -47,7 +48,7 @@ context (memory_tests) {
             should_int(crear_proceso(0U, "pepe.txt", 4)) be equal to(1);
             enviar_proceso_a_swap(0U);
             should_int(((t_proceso *) dictionary_get(procesos, "0"))->esta_en_memoria) be equal to(0);
-            liberar_proceso(0U);
+            liberar_proceso(int_a_cadena(0U), liberar_proceso_swap);
             should_ptr(dictionary_get(procesos, "0")) be equal to(NULL);
             should_int(frames_disponibles) be equal to(64);
         } end
@@ -154,11 +155,11 @@ context (memory_tests) {
             should_ptr(dictionary_get(procesos, "0")) not be equal to(NULL);
 
             //Liberacion
-            liberar_proceso(0U);
+            liberar_proceso(int_a_cadena(0U), liberar_proceso_memoria);
             should_ptr(dictionary_get(procesos, "0")) be equal to(NULL);
             should_int(frames_disponibles) be equal to(63);
 
-            liberar_proceso(1U);
+            liberar_proceso(int_a_cadena(1U), liberar_proceso_memoria);
             should_ptr(dictionary_get(procesos, "1")) be equal to(NULL);
             should_int(frames_disponibles) be equal to(64);
         } end

@@ -59,22 +59,32 @@ void inicializar_memoria() {
 
     bitmap_frames = bitarray_create_with_mode(bitarray, tamanio_bitarray, LSB_FIRST);
 
-    if (pthread_mutex_init(&mtx_reserva_frames, NULL)) {
+    if (pthread_mutex_init(&mtx_reserva_frames, NULL) != 0) {
         log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el mutex de reserva de frames");
         return;
     }
-    if (pthread_mutex_init(&mtx_bitmap_frames, NULL)) {
+    if (pthread_mutex_init(&mtx_bitmap_frames, NULL) != 0) {
         log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el mutex de bitmap de frames");
         return;
     }
-    if (pthread_mutex_init(&mtx_diccionario_procesos, NULL)) {
+    if (pthread_mutex_init(&mtx_diccionario_procesos, NULL) != 0) {
         log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el mutex de diccionario de procesos");
         return;
     }
 }
 
 void finalizar_memoria() {
-    dictionary_destroy_and_destroy_elements(procesos, liberar_estructura_proceso);
+    t_list * aux = dictionary_elements(procesos);
+    t_list_iterator * it = list_iterator_create(aux);
+    while (list_iterator_has_next(it)) {
+        t_proceso * proceso = list_iterator_next(it);
+        // Como se destruyen los bitmaps y demas, no hace falta actualizarlos dependiendo en memoria o swap
+        liberar_estructura_proceso(proceso, liberar_proceso_memoria);
+    }
+    list_iterator_destroy(it);
+    list_destroy(aux);
+    dictionary_destroy(procesos);
+
     bitarray_destroy(bitmap_frames);
     pthread_mutex_destroy(&mtx_bitmap_frames);
     pthread_mutex_destroy(&mtx_diccionario_procesos);
@@ -100,17 +110,22 @@ char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
+    pthread_mutex_lock(&(proceso->mtx_proceso));
+
     if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento leer en espacio de memoria más alla del frame solicitado");
         return NULL;
     }
 
     if (proceso == NULL) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento leer el espacio de usuario de un proceso que no se creo");
         return NULL;
     }
 
     if (!proceso->esta_en_memoria) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento leer el espacio de usuario de un proceso que no esta en memoria");
         return NULL;
     }
@@ -121,6 +136,7 @@ char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
     char * aux = malloc(longitud_contenido + 1);
     *aux = '\0';
     strncat(aux, memoria_a_leer, longitud_contenido);
+    pthread_mutex_unlock(&(proceso->mtx_proceso));
 
     espero_retardo_memoria();
 
@@ -133,17 +149,22 @@ void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
+    pthread_mutex_lock(&(proceso->mtx_proceso));
+
     if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento escribir en espacio de memoria más alla del frame solicitado");
         return;
     }
 
     if (proceso == NULL) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no se creo");
         return;
     }
 
     if (!proceso->esta_en_memoria) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no esta en memoria");
         return;
     }
@@ -154,6 +175,8 @@ void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
 
     strncpy(memoria_a_escribir, contenido, longitud_contenido);
 
+    pthread_mutex_unlock(&(proceso->mtx_proceso));
+
     espero_retardo_memoria();
 }
 
@@ -163,12 +186,16 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
+    pthread_mutex_lock(&(proceso->mtx_proceso));
+
     if (proceso == NULL) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de un proceso que no se creo");
         return UINT32_MAX;
     }
 
     if (!proceso->esta_en_memoria) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de un proceso que no esta en memoria");
         return UINT32_MAX;
     }
@@ -180,6 +207,7 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
         espero_retardo_memoria();
         proceso->metricas->accesos_tablas++;
         if (tabla_actual->elementos == NULL) {
+            pthread_mutex_unlock(&(proceso->mtx_proceso));
             log_error_and_abort(logger, "[MEMORIA] - Se intento acceder a una tabla de paginas sin entradas");
             return UINT32_MAX;
         }
@@ -191,6 +219,8 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
     uint32_t ** paginas = (uint32_t **)(tabla_actual->elementos);
     proceso->metricas->accesos_tablas++;
 
+    pthread_mutex_unlock(&(proceso->mtx_proceso));
+
     return *paginas[entradas_tablas[i]];
 }
 
@@ -201,12 +231,16 @@ char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
+    pthread_mutex_lock(&(proceso->mtx_proceso));
+
     if (proceso == NULL) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la instruccion de un proceso que no se creo");
         return NULL;
     }
 
     if (!proceso->esta_en_memoria) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar una instruccion de un proceso que no esta en memoria");
         return NULL;
     }
@@ -214,9 +248,13 @@ char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
     proceso->metricas->instrucciones_solicitadas++;
 
     if (pc >= proceso->cantidad_instrucciones) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - El PC es mayor a las instrucciones disponibles del proceso %u, PC: %u", pid_original, pc);
         return NULL;
     }
+
+    pthread_mutex_unlock(&(proceso->mtx_proceso));
+
     espero_retardo_memoria();
     return proceso->instrucciones[pc];
 }
@@ -300,14 +338,20 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, uint32_t tamanio) {
     // Flag de que el proceso tiene asignado frames en la memoria principal
     proceso->esta_en_memoria = true;
 
+    if (pthread_mutex_init(&(proceso->mtx_proceso), NULL) != 0) {
+        log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el mutex del proceso %u", pid_original);
+        return (uint8_t)0U;
+    }
+
     // Agrego el proceso al diccionario de procesos
     pthread_mutex_lock(&mtx_diccionario_procesos);
     dictionary_put(procesos, pid, proceso);
     pthread_mutex_unlock(&mtx_diccionario_procesos);
 
+    free(pid);
+
     espero_retardo_memoria();
 
-    free(pid);
     return (uint8_t)1U;
 }
 
@@ -432,44 +476,31 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
 
 */
 
-void liberar_proceso(uint32_t pid_original) {
-    // Lo convierto a char* para poder usarlo en el diccionario comodamente
-    char * pid = int_a_cadena(pid_original);
+void liberar_proceso(char * pid, t_destructor_proceso destructor) {
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
 
     if (proceso == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento liberar un proceso que no se creo");
+        log_error_and_abort(logger, "[MEMORIA] - Se intento liberar un proceso que no está creado");
         return;
     }
 
     // Logueo las metricas
-    log_info(logger, "## PID: %u - Proceso Destruido - Métricas - Acc.T.Pag: %u; Inst.Sol.: %u; SWAP: %u; Mem.Prin.: %u; Lec.Mem.: %u; Esc.Mem.: %u", pid_original, proceso->metricas->accesos_tablas, proceso->metricas->instrucciones_solicitadas, proceso->metricas->bajadas_swap, proceso->metricas->subidas_memoria, proceso->metricas->lecturas_memoria, proceso->metricas->escrituras_memoria);
+    log_info(logger, "## PID: %s - Proceso Destruido - Métricas - Acc.T.Pag: %u; Inst.Sol.: %u; SWAP: %u; Mem.Prin.: %u; Lec.Mem.: %u; Esc.Mem.: %u", pid, proceso->metricas->accesos_tablas, proceso->metricas->instrucciones_solicitadas, proceso->metricas->bajadas_swap, proceso->metricas->subidas_memoria, proceso->metricas->lecturas_memoria, proceso->metricas->escrituras_memoria);
 
     // Remuevo el proceso del diccionario, pasandole la funcion que destruye el proceso
     pthread_mutex_lock(&mtx_diccionario_procesos);
-    dictionary_remove_and_destroy(procesos, pid, liberar_estructura_proceso);
+    dictionary_remove(procesos, pid);
     pthread_mutex_unlock(&mtx_diccionario_procesos);
 
-    free(pid);
+    liberar_estructura_proceso(proceso, destructor);
 
     espero_retardo_memoria();
 }
 
-void liberar_estructura_proceso(void * proceso_void) {
-    t_proceso * proceso = (t_proceso *)proceso_void;
+// El destructor elimina las tablas del proceso y libera la memoria o el espacio de swap dependiendo si esta suspendido o no
+void liberar_estructura_proceso(t_proceso * proceso, t_destructor_proceso destructor) {
 
-    if (proceso->esta_en_memoria) {
-        // Libero los frames del bitmap y el las tablas de niveles inferiores
-        destruir_tablas_y_liberar_frames(proceso->tabla_inicial, (uint32_t)1U, liberar_frame);
-
-        // Vuelvo a poner los frames como disponibles
-        disponibilizar_frames(proceso->cantidad_paginas);
-    } else {
-        // Libero los espacion en swap del bitmap y el las tablas de niveles inferiores
-        destruir_tablas_y_liberar_frames(proceso->tabla_inicial, (uint32_t)1U, liberar_bitmap_swap);
-
-        disponibilizar_swap(proceso->cantidad_paginas);
-    }
+    destructor(proceso);
 
     // Libero la tabla inicial
     free(proceso->tabla_inicial);
@@ -483,6 +514,10 @@ void liberar_estructura_proceso(void * proceso_void) {
     }
     free(proceso->instrucciones);
 
+    // Destruyo el mutex del proceso
+    pthread_mutex_unlock(&(proceso->mtx_proceso));
+    pthread_mutex_destroy(&(proceso->mtx_proceso));
+
     // Libero el proceso en si
     free(proceso);
 }
@@ -491,7 +526,7 @@ void liberar_estructura_proceso(void * proceso_void) {
  * Libera la memoria principal y destruye todas las tablas.
  * Las tablas padres destruyen a sus hijas por lo que la tabla inicial no es liberada, eso debe hacerse despues de llamar este metodo en la destruccion del proceso
  */
-void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla, t_liberador liberador) {
+void destruir_tablas_y_liberar(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla, t_liberador liberador) {
     // Si la tabla no tiene elementos, retorno directamente
     if (tabla_actual->elementos == NULL) {
         return;
@@ -513,7 +548,7 @@ void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, uint32_t n
         uint32_t i = 0;
         t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
         while (i < memconfig.entradas_por_tabla && tablas_hijas[i] != NULL) {
-            destruir_tablas_y_liberar_frames(tablas_hijas[i], nivel_tabla + 1, liberador);
+            destruir_tablas_y_liberar(tablas_hijas[i], nivel_tabla + 1, liberador);
             free(tablas_hijas[i]);
             i++;
         }
@@ -521,6 +556,14 @@ void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, uint32_t n
         // Por ultimo, libero la estructura de punteros de las tablas
         free(tabla_actual->elementos);
     }
+}
+
+void liberar_proceso_memoria(t_proceso * proceso) {
+    // Libero los frames del bitmap y el las tablas de niveles inferiores
+    destruir_tablas_y_liberar(proceso->tabla_inicial, (uint32_t)1U, liberar_frame);
+
+    // Vuelvo a poner los frames como disponibles
+    disponibilizar_frames(proceso->cantidad_paginas);
 }
 
 /*
@@ -538,7 +581,10 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
     char * pid = int_a_cadena(pid_original);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
 
+    pthread_mutex_lock(&(proceso->mtx_proceso));
+
     if (proceso == NULL) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento hacer memoory dump de un proceso que no se creo");
         return;
     }
@@ -547,6 +593,7 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
     char * timestamp = obtener_timestamp();
     char * nombre_archivo = malloc((strlen(pid) + strlen(timestamp) + 6));
     if (nombre_archivo == NULL) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - No hay suficiente memoria para asignar el nombre del archivo");
         return;
     }
@@ -565,12 +612,14 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
     // Se crea el archivo donde se va a hacer el dump
     FILE * archivo = fopen(ruta_archivo, "w");
     if (archivo == NULL) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Error al crear el archivo de dump para el proceso PID: %u", pid_original);
         return;
     }
 
     t_operacion_tabla_argumentos * operacion = (t_operacion_tabla_argumentos *)malloc(sizeof(t_operacion_tabla_argumentos));
     if (operacion == NULL) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - No hay suficiente memoria para la estructura de la operacion");
         return;
     }
@@ -587,6 +636,8 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
     free(timestamp);
     free(nombre_archivo);
     free(ruta_archivo);
+
+    pthread_mutex_unlock(&(proceso->mtx_proceso));
 
     espero_retardo_memoria();
 }
