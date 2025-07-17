@@ -1,5 +1,6 @@
 #include <math.h>
 #include <memoria.h>
+#include <mmu.h>
 #include <utils/comunicaciones.h>
 
 static int fd_memoria;
@@ -57,44 +58,47 @@ char * memoria_obtener_instruccion_y_argumentos(uint32_t pid, uint32_t pc) {
         log_error_and_abort(logger, "[CPU-MEMORIA] Código de operación desconocido al recibir la nueva instrucción. Se esperaba %d, se recibió %d - PID=%d PC=%d.", RESPUESTA_NUEVA_INSTRUCCION, paquete->codigo_operacion, pid, pc);
     }
 
-    char * instruiccion_y_argumentos = buffer_read_string(paquete->buffer, NULL);
+    char * instruccion_y_argumentos = buffer_read_string(paquete->buffer, NULL);
 
     destruir_paquete(paquete);
     close(socket);
 
-    return instruiccion_y_argumentos;
+    return instruccion_y_argumentos;
 }
 
-uint32_t memoria_obtener_marco(uint32_t pid, const uint32_t * const entradas_tabla_pagina, size_t cantidad_entradas) {
+bool conexion_memoria_obtener_marco(uint32_t pid, const uint32_t * const entradas_tabla_pagina, size_t cantidad_entradas, uint32_t * nro_marco) {
     t_buffer * buffer = buffer_create(sizeof(uint32_t) * (1 + cantidad_entradas));
-    buffer_add_uint32(buffer, pid);
 
+    buffer_add_uint32(buffer, pid);
     for (size_t nivel = 0; nivel < cantidad_entradas; nivel++) {
         buffer_add_uint32(buffer, entradas_tabla_pagina[nivel]);
     }
 
     t_paquete * paquete = crear_paquete(SOLICITUD_ACCESO_TABLA_PAGINAS, buffer);
     ssize_t enviados = enviar_paquete(fd_memoria, paquete, 0);
-    /* destruir_paquete(1) ya destruye el buffer internamente */
-    destruir_paquete(paquete);
-    paquete = NULL;
-    buffer = NULL;
     if (enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar solicitud de acceso a tabla de paginas");
+        log_error(logger, "[CPU-MEMORIA] Error al enviar la solicitud a la memoria para acceder a la tabla de páginas. Se informará al Kernel lo que podría resultar en la finalización del proceso. PID: %d", pid);
+        return false;
     }
+    destruir_paquete(paquete);
 
     paquete = recibir_paquete(fd_memoria);
     if (paquete == NULL) {
-        log_error_and_abort(logger, "Error al recibir el frame solicitado. PID=%d", pid);
+        log_error(logger, "[CPU-MEMORIA] Error al recibir la solicitud a la memoria para acceder a la tabla de páginas. Se informará al Kernel lo que podría resultar en la finalización del proceso. PID: %d", pid);
+        return false;
     }
 
     if (paquete->codigo_operacion != RESPUESTA_ACCESO_TABLA_PAGINAS) {
-        log_error_and_abort(logger, "Código de operación desconocido. PID=%d", pid);
+        log_error(logger, "[CPU-MEMORIA] Se recibió un codigo de operación inesperado al acceder a la tabla de páginas en memoria. Se esperaba %d, se obtuvo %d. Se informará al Kernel lo que podría resultar en la finalización del proceso. PID: %d", RESPUESTA_ACCESO_TABLA_PAGINAS, paquete->codigo_operacion, pid);
+        return false;
     }
 
-    uint32_t frame = buffer_read_uint32(paquete->buffer);
+    uint32_t nro_marco_recibido = buffer_read_uint32(paquete->buffer);
+    // TODO: Verificar si la memoria nos puede indicar que ocurrió un error para ser más resilientes.
     destruir_paquete(paquete);
-    return frame;
+
+    *nro_marco = nro_marco_recibido;
+    return true;
 }
 
 size_t memoria_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, const char * const data) {
@@ -258,54 +262,32 @@ size_t memoria_leer_marco(uint32_t pid, uint32_t marco, char * data) {
     return tamanio_leido;
 }
 
-void inicializar_memoria(const char * ip, const char * puerto, uint32_t * cant_niveles, uint32_t * tam_pagina, uint32_t * ent_tabla) {
-    fd_memoria = crear_conexion((char *)ip, (char *)puerto);
-    // No es necesario revisar el socket porque crear_conexion() asegura que
-    // el socket está conectado.
+void inicializar_memoria() {
+    int socket_memoria = inicializar_conexion_memoria()
 
-    t_buffer * buffer = buffer_create(0);
-
-    t_paquete * paquete = crear_paquete(CONEXION_CPU_MEMORIA, buffer);
-    ssize_t bytes_enviados = enviar_paquete(fd_memoria, paquete, 0);
-    destruir_paquete(paquete);
-
-    if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar el handshake a la memoria");
-    }
-
-    buffer = buffer_create(0);
+        t_buffer * buffer = buffer_create(0);
 
     paquete = crear_paquete(SOLICITUD_DATOS_MEMORIA, buffer);
-    bytes_enviados = enviar_paquete(fd_memoria, paquete, 0);
+    bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
-        log_error_and_abort(logger, "Error al enviar el handshake a la memoria");
+        log_error_and_abort(logger, "[CPU-MEMORIA] Error al solicitar los datos de la memoria");
     }
 
     paquete = recibir_paquete(fd_memoria);
     if (paquete == NULL) {
-        log_error_and_abort(logger, "Error al recibir la respuesta de la memoria");
+        log_error_and_abort(logger, "[CPU-MEMORIA] Error al recibi los datos de la memoria");
     }
 
     if (paquete->codigo_operacion != RESPUESTA_DATOS_MEMORIA) {
-        log_error_and_abort(logger, "Código de operación desconocido.");
+        log_error_and_abort(logger, "[CPU-MEMORIA] Código de operación desconocido. Se esperaba %d. Se obtuvo %d", RESPUESTA_DATOS_MEMORIA, paquete->codigo_operacion);
     }
 
-    cantidad_niveles = buffer_read_uint32(paquete->buffer);
-    if (cant_niveles != NULL) {
-        *cant_niveles = cantidad_niveles;
-    }
+    uint32_t cantidad_niveles = buffer_read_uint32(paquete->buffer);
+    uint32_t tamanio_marco = buffer_read_uint32(paquete->buffer);
+    uint32_t entradas_por_tabla = buffer_read_uint32(paquete->buffer);
 
-    tamanio_marco = buffer_read_uint32(paquete->buffer);
-    if (tam_pagina != NULL) {
-        *tam_pagina = tamanio_marco;
-    }
-
-    entradas_por_tabla = buffer_read_uint32(paquete->buffer);
-    if (ent_tabla != NULL) {
-        *ent_tabla = entradas_por_tabla;
-    }
-
-    destruir_paquete(paquete);
+    inicializar_mmu(cantidad_niveles, tamanio_marco, entradas_por_tabla);
+    destruir_paquete();
 }

@@ -31,7 +31,7 @@ t_list * fetch() {
     char * instruccion_mas_argumentos = memoria_obtener_instruccion_y_argumentos(pid_actual, pc_actual);
     t_list * lista_datos = list_create();
     if (lista_datos == NULL) {
-        log_error_and_abort(logger, "[CPU-CICLO_EJECUCION] Error al crear la lista de datos para procesar la instrucción");
+        log_error_and_abort(logger, "[CPU-CICLO_EJECUCION] Error al crear la lista de datos_leidos para procesar la instrucción");
     }
 
     char ** partes = string_split(instruccion_mas_argumentos, " ");
@@ -115,9 +115,15 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_FINALIZO_PROC, buffer_respuesta);
 
     case INSTR_READ:
-        // TODO: Implement
+        log_info(logger, "## PID: %d - Ejecutando: READ - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
+
+        // TODO: Implentar!
+
+        log_info(logger, "PID: %d - Acción: LEER - Dirección Física: %d:%d - Valor: %s", pid, nro_marco_original, desplazamiento_original, datos_leidos);
         break;
     case INSTR_WRITE:
+        log_info(logger, "## PID: %d - Ejecutando: WRITE - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
+
         // TODO: Implement
         break;
     }

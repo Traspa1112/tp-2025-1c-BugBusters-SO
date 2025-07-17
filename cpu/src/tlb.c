@@ -11,10 +11,10 @@ typedef struct {
     long ultimo_acceso;
 } tlb_entry_t;
 
-static t_dictionary * tlb = NULL;
+t_dictionary * tlb = NULL;
 
-static size_t cantidad_entradas;
-static algoritmo_reemplazo_tlb_t algoritmo_reemplazo_entradas;
+size_t cantidad_entradas;
+algoritmo_reemplazo_tlb_t algoritmo_reemplazo_entradas;
 
 void inicializar_tlb() {
     cantidad_entradas = config_obtener_int_o_abortar("ENTRADAS_TLB");
@@ -35,16 +35,17 @@ void inicializar_tlb() {
 
     tlb = dictionary_create();
     if (tlb == NULL) {
-        log_error_and_abort(logger, "CPU-TLB] Error al obtener memoria para la TLB");
+        log_error_and_abort(logger, "[CPU-TLB] Error al obtener memoria para la TLB");
     }
 }
 
-static bool tlb_habilitada(void) {
+bool tlb_habilitada(void) {
     return cantidad_entradas > 0;
 }
 
-static char * obtener_id_entrada(uint32_t pagina, char * id) {
+char * obtener_id_entrada(uint32_t pagina, char * id) {
     if (id != NULL) {
+        // FIIXME: El cálculo del string maximo está mal
         snprintf(id, sizeof(uint32_t) + 1, "%X", pagina);
     }
 

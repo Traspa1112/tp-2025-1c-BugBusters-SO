@@ -3,59 +3,54 @@
 #include <mmu.h>
 #include <tlb.h>
 
-static uint32_t cantidad_niveles;
-static uint32_t tamanio_pagina;
-static uint32_t entradas_tabla;
+uint32_t cantidad_niveles;
+uint32_t tamanio_pagina;
+uint32_t entradas_tabla;
 
-static uint32_t obtener_numero_de_pagina(uint32_t direccion_logica) {
+uint32_t obtener_numero_de_pagina(uint32_t direccion_logica) {
     return (uint32_t)floor(direccion_logica / tamanio_pagina);
 }
 
-static uint32_t obtener_desplazamiento(uint32_t direccion_logica) {
+uint32_t obtener_desplazamiento(uint32_t direccion_logica) {
     return (uint32_t)(direccion_logica % tamanio_pagina);
 }
 
-static uint32_t entrada_tabla_nivel(char nivel, uint32_t pagina, size_t niveles, size_t entradas_tabla, size_t tamanio_pagina) {
+uint32_t entrada_tabla_nivel(char nivel, uint32_t nro_pagina, size_t niveles, size_t entradas_tabla, size_t tamanio_pagina) {
     uint32_t exponente = niveles - nivel;
-    float base = pagina / tamanio_pagina;
-
+    float base = nro_pagina / tamanio_pagina;
+    // FIXME: El calculo está mal
     return (uint32_t)((uint32_t)floor(pow(base, exponente)) % entradas_tabla);
 }
 
-static uint32_t obtener_marco_memoria(uint32_t pid, uint32_t pagina, uint32_t direccion_logica) {
+bool obtener_nro_marco_memoria(uint32_t pid, uint32_t nro_pagina, uint32_t * nro_marco) {
     uint32_t * entradas = (uint32_t *)calloc(cantidad_niveles, sizeof(uint32_t));
 
     for (size_t nivel = 0; nivel < cantidad_niveles; nivel++) {
-        entradas[nivel] = entrada_tabla_nivel(nivel, pagina, cantidad_niveles, entradas_tabla, tamanio_pagina);
+        entradas[nivel] = entrada_tabla_nivel(nivel, nro_pagina, cantidad_niveles, entradas_tabla, tamanio_pagina);
     }
 
-    uint32_t marco = memoria_obtener_marco(pid, entradas, cantidad_niveles);
-
+    bool operacion_exitosa = conexion_memoria_obtener_marco(pid, entradas, cantidad_niveles, nro_marco);
     free(entradas);
 
-    return marco;
+    return operacion_exitosa;
 }
 
-uint32_t obtener_marco(uint32_t pid, uint32_t direccion_logica, uint32_t * desplazamiento) {
-    if (desplazamiento != NULL) {
-        *desplazamiento = obtener_desplazamiento(direccion_logica);
+bool obtener_nro_marco(uint32_t pid, uint32_t nro_pagina, uint32_t * nro_marco) {
+    if (nro_marco == NULL) {
+        return false;
     }
 
-    uint32_t pagina = obtener_numero_de_pagina(direccion_logica);
-
-    uint32_t marco;
-    if (!cache_obtener_marco(pid, pagina, &marco)) {
-        if (!tlb_obtener_marco(pid, pagina, &marco)) {
-            marco = obtener_marco_memoria(pid, pagina, direccion_logica);
-            tlb_guardar_marco(pagina, marco);
+    if (!tlb_obtener_marco(pid, nro_pagina, nro_marco)) {
+        bool operacion_exitosa = obtener_nro_marco_memoria(pid, nro_pagina, nro_marco);
+        if (!operacion_exitosa) {
+            return false;
         }
-
-        cache_guardar_marco(pid, pagina, marco);
+        tlb_guardar_marco(nro_pagina, nro_marco);
     }
 
-    log_info(logger, "PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid, pagina, marco);
+    log_info(logger, "PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid, nro_pagina, *nro_marco);
 
-    return marco;
+    return true;
 }
 
 void inicializar_mmu(uint32_t cantidad_de_niveles, uint32_t tamanio_de_pagina, uint32_t entradas_por_tabla) {
