@@ -29,7 +29,7 @@ bool obtener_nro_marco_memoria(uint32_t pid, uint32_t nro_pagina, uint32_t * nro
         entradas[nivel] = entrada_tabla_nivel(nivel, nro_pagina, cantidad_niveles, entradas_tabla, tamanio_pagina);
     }
 
-    bool operacion_exitosa = conexion_memoria_obtener_marco(pid, entradas, cantidad_niveles, nro_marco);
+    bool operacion_exitosa = conexion_memoria_obtener_nro_marco(pid, entradas, cantidad_niveles, nro_marco);
     free(entradas);
 
     return operacion_exitosa;

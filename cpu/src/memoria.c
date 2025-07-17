@@ -66,7 +66,7 @@ char * memoria_obtener_instruccion_y_argumentos(uint32_t pid, uint32_t pc) {
     return instruccion_y_argumentos;
 }
 
-bool conexion_memoria_obtener_marco(uint32_t pid, const uint32_t * const entradas_tabla_pagina, size_t cantidad_entradas, uint32_t * nro_marco) {
+bool conexion_memoria_obtener_nro_marco(uint32_t pid, const uint32_t * const entradas_tabla_pagina, size_t cantidad_entradas, uint32_t * nro_marco) {
     t_buffer * buffer = buffer_create(sizeof(uint32_t) * (1 + cantidad_entradas));
 
     buffer_add_uint32(buffer, pid);

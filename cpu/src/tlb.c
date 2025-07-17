@@ -45,8 +45,8 @@ bool tlb_habilitada(void) {
 
 char * obtener_id_entrada(uint32_t pagina, char * id) {
     if (id != NULL) {
-        // FIIXME: El cálculo del string maximo está mal
-        snprintf(id, sizeof(uint32_t) + 1, "%X", pagina);
+        // Necesita 8 dígitos hexadecimales para representar los 32bits y uno más para el nullbyte
+        snprintf(id, 9, "%X", pagina);
     }
 
     return id;
@@ -56,10 +56,14 @@ bool tlb_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
     if (!tlb_habilitada()) {
         return false;
     }
+    if (marco == NULL) {
+        log_warning(logger, "[CPU-TLB] Se recibió un puntero NULL para guardar el marco correspondiente a la página %d del PID %d. La solicitud será ignorada.", pagina, pid);
+        return false;
+    }
 
     /* El ID tiene 5 bytes de largo porque se almacena en hexadecimal:
      * Máximo 4 F (FFFF) + \0 */
-    char id[5] = {0};
+    char id[9] = {0};
 
     tlb_entry_t * entrada = (tlb_entry_t *)dictionary_get(tlb, obtener_id_entrada(pagina, id));
     if (entrada == NULL) {
@@ -68,18 +72,17 @@ bool tlb_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
     }
 
     entrada->ultimo_acceso = (long)time(NULL);
-    if (marco != NULL) {
-        *marco = entrada->marco;
-    }
+
+    *marco = entrada->marco;
 
     log_info(logger, "PID: %d - TLB HIT - Pagina: %d", pid, pagina);
     return true;
 }
 
-static void guardar_marco(uint32_t pagina, uint32_t marco) {
-    /* El ID tiene 5 bytes de largo porque se almacena en hexadecimal:
-     * Máximo 4 F (FFFF) + \0 */
-    char id[5] = {0};
+void guardar_marco(uint32_t pagina, uint32_t marco) {
+    /* El ID tiene 9 bytes de largo porque se almacena en hexadecimal:
+     * Máximo 8 F (FFFFFFFF) + \0 */
+    char id[9] = {0};
 
     tlb_entry_t * entrada = (tlb_entry_t *)malloc(sizeof(tlb_entry_t));
     if (entrada == NULL) {
@@ -93,7 +96,7 @@ static void guardar_marco(uint32_t pagina, uint32_t marco) {
     dictionary_put(tlb, obtener_id_entrada(pagina, id), entrada);
 }
 
-static void * entrada_mas_antigua(void * ent1, void * ent2) {
+void * entrada_mas_antigua(void * ent1, void * ent2) {
     tlb_entry_t * entrada1 = (tlb_entry_t *)dictionary_get(tlb, (char *)ent1);
     tlb_entry_t * entrada2 = (tlb_entry_t *)dictionary_get(tlb, (char *)ent2);
     if (entrada1->creacion >= entrada2->creacion) {
@@ -103,27 +106,27 @@ static void * entrada_mas_antigua(void * ent1, void * ent2) {
     return ent2;
 }
 
-static char * elegir_victima_fifo() {
+char * elegir_victima_fifo() {
     t_list * lista_id_paginas = dictionary_keys(tlb);
     return (char *)list_get_minimum(lista_id_paginas, entrada_mas_antigua);
 }
 
-static void * entrada_menos_usada(void * ent1, void * ent2) {
+void * entrada_menos_usada(void * ent1, void * ent2) {
     tlb_entry_t * entrada1 = (tlb_entry_t *)dictionary_get(tlb, (char *)ent1);
     tlb_entry_t * entrada2 = (tlb_entry_t *)dictionary_get(tlb, (char *)ent2);
-    if (entrada1->ultimo_acceso >= entrada2->ultimo_acceso) {
+    if (entrada1->ultimo_acceso < entrada2->ultimo_acceso) {
         return ent1;
     }
 
     return ent2;
 }
 
-static char * elegir_victima_lru() {
+char * elegir_victima_lru() {
     t_list * lista_id_paginas = dictionary_keys(tlb);
     return (char *)list_get_minimum(lista_id_paginas, entrada_menos_usada);
 }
 
-static char * elegir_victima(void) {
+char * elegir_victima(void) {
     switch (algoritmo_reemplazo_entradas) {
     case TLB_FIFO:
         return elegir_victima_fifo();
@@ -135,7 +138,7 @@ static char * elegir_victima(void) {
     return elegir_victima_fifo();
 }
 
-static void remover_victima(const char * id) {
+void remover_victima(char * id) {
     dictionary_remove_and_destroy(tlb, (char *)id, free);
 }
 
