@@ -1,5 +1,5 @@
-#include <utils/init.h>
 #include <utils/config.h>
+#include <utils/init.h>
 
 #define NOMBRE_ARCHIVO_CONFIG "config.cfg"
 
@@ -14,8 +14,7 @@ t_config * iniciar_config(void) {
     t_config * nuevo_config = config_create(NOMBRE_ARCHIVO_CONFIG);
 
     if (nuevo_config == NULL) {
-        // TODO: Ver cómo loguear esto porque todavía no está inicializado el logger
-        // log_error(logger, "Error obteniendo las configuraciones de %s", NOMBRE_ARCHIVO_CONFIG);
+        printf("[INIT] Error obteniendo las configuraciones de %s", NOMBRE_ARCHIVO_CONFIG);
         abort();
     }
 

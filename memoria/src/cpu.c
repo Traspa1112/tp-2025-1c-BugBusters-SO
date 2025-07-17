@@ -5,39 +5,44 @@
 int client_socket_fd_cpu;
 
 void * manejar_cpu(void * client_socket_fd_ptr) {
-    client_socket_fd_cpu = *((int *)client_socket_fd_ptr);
+    while (true) {
+        client_socket_fd_cpu = *((int *)client_socket_fd_ptr);
 
-    t_paquete * paquete = recibir_paquete(client_socket_fd_cpu);
-    // Cada operacion tiene que destruir el paquete luego de utilizarlo
-    switch (paquete->codigo_operacion) {
-    case SOLICITUD_NUEVA_INSTRUCCION: {
-        obtener_instruccion(paquete);
-        break;
-    }
-    case SOLICITUD_ACCESO_TABLA_PAGINAS: {
-        acceso_tabla_paginas(paquete);
-        break;
-    }
-    case SOLICITUD_ESCRITURA_USUARIO: {
-        escritura_usuario(paquete);
-        break;
-    }
-    case SOLICITUD_LECTURA_USUARIO: {
-        lectura_usuario(paquete);
-        break;
-    }
-    case SOLICITUD_LECTURA_PAGINA_COMPLETA: {
-        lectura_pagina_completa(paquete);
-        break;
-    }
-    case SOLICITUD_ESCRITURA_PAGINA_COMPLETA: {
-        escritura_pagina_completa(paquete);
-        break;
-    }
-    default: {
-        log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
-        return NULL;
-    }
+        t_paquete * paquete = recibir_paquete(client_socket_fd_cpu);
+        // Cada operacion tiene que destruir el paquete luego de utilizarlo
+        switch (paquete->codigo_operacion) {
+        case SOLICITUD_NUEVA_INSTRUCCION: {
+            obtener_instruccion(paquete);
+            break;
+        }
+        case SOLICITUD_ACCESO_TABLA_PAGINAS: {
+            acceso_tabla_paginas(paquete);
+            break;
+        }
+        case SOLICITUD_ESCRITURA_USUARIO: {
+            escritura_usuario(paquete);
+            break;
+        }
+        case SOLICITUD_LECTURA_USUARIO: {
+            lectura_usuario(paquete);
+            break;
+        }
+        case SOLICITUD_LECTURA_PAGINA_COMPLETA: {
+            lectura_pagina_completa(paquete);
+            break;
+        }
+        case SOLICITUD_ESCRITURA_PAGINA_COMPLETA: {
+            escritura_pagina_completa(paquete);
+            break;
+        }
+        case SOLICITUD_DATOS_MEMORIA: {
+            handshake_cpu(paquete);
+            break;
+        }
+        default: {
+            log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %u", paquete->codigo_operacion);
+        }
+        }
     }
 
     close(client_socket_fd_cpu);
@@ -209,4 +214,21 @@ void escritura_pagina_completa(t_paquete * paquete) {
 
     free(data);
     destruir_paquete(paquete_respuesta);
+}
+
+void handshake_cpu(t_paquete * paquete) {
+    t_buffer * buffer = buffer_create(sizeof(memconfig.cantidad_niveles) + sizeof(memconfig.tamanio_pagina) + sizeof(memconfig.entradas_por_tabla));
+    buffer_add_uint32(buffer, memconfig.cantidad_niveles);
+    buffer_add_uint32(buffer, memconfig.tamanio_pagina);
+    buffer_add_uint32(buffer, memconfig.entradas_por_tabla);
+
+    t_paquete * paquete_respuesta = crear_paquete(RESPUESTA_DATOS_MEMORIA, buffer);
+    ssize_t bytes_enviados = enviar_paquete(client_socket_fd_cpu, paquete_respuesta, 0);
+
+    if (bytes_enviados <= 0) {
+        log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta al cpu");
+        return;
+    }
+
+    destruir_paquete(paquete);
 }

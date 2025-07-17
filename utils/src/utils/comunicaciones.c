@@ -1,5 +1,5 @@
-#include <utils/comunicaciones.h>
 #include <errno.h>
+#include <utils/comunicaciones.h>
 
 int crear_conexion(char * ip, char * puerto) {
     struct addrinfo hints;
@@ -98,7 +98,9 @@ void * escuchar_nuevas_conexiones(void * _argumentos) {
         if (socket_cliente != -1) {
             log_debug(logger, "[COMUNICACIONES] Nueva conexion aceptada [FD server: %d]", argumentos->socket_escucha);
             pthread_t hilo_conexion_inicial;
-            pthread_create(&hilo_conexion_inicial, NULL, argumentos->manejador_conexion_inicial, &socket_cliente);
+            int * socket_cliente_permanente = malloc(sizeof(socket_cliente));
+            *socket_cliente_permanente = socket_cliente;
+            pthread_create(&hilo_conexion_inicial, NULL, argumentos->manejador_conexion_inicial, socket_cliente_permanente);
             pthread_detach(hilo_conexion_inicial);
             log_trace(logger, "[COMUNICACIONES] Se creo un hilo para manejar la nueva conexion aceptada en [FD server: %d]", argumentos->socket_escucha);
         } else {
@@ -139,22 +141,6 @@ enum codigo_operacion recibir_codigo_operacion(int socket) {
         return 0;
     }
     return operacion;
-}
-
-// TODO: La función se encuentra deprecada. Eliminar cuando ya no se use
-char * recibir_string(int socket) {
-    uint32_t largo_string;
-    // TODO Ver si usamos un sizeof del uint o de la variable por si cambiamos el tipo de dato
-    size_t bytes = recv(socket, &largo_string, sizeof(uint32_t), MSG_WAITALL);
-    if (bytes <= 0) {
-        log_error_and_abort(logger, "[COMUNICACIONES] Error recibiendo el largo del string");
-    }
-    char * string = malloc(largo_string);
-    bytes = recv(socket, &string, largo_string, MSG_WAITALL);
-    if (bytes <= 0) {
-        log_error_and_abort(logger, "[COMUNICACIONES] Error recibiendo el string");
-    }
-    return string;
 }
 
 t_paquete * crear_paquete(enum codigo_operacion codigo_operacion, t_buffer * buffer) {

@@ -26,4 +26,22 @@ typedef enum {
  */
 instruccion_cpu_t decodificar_instruccion(t_buffer* buffer, t_list** args);
 
+/**
+ * Obtiene el nombre de la instruccion
+ * 
+ * @param   instruccion     Instruccion a obtener el nombre.
+ * 
+ * @return  Puntero constante al nombre de la instrucción.
+ */
+char* obtener_nombre_instruccion(instruccion_cpu_t instruccion);
+
+/**
+ * Obtiene la lista de instrucciones. El puntero devuelto debe liberarse.
+ * 
+ * @param   arguments       Lista de argumentos.
+ * 
+ * @return  Puntero a los argumentos. Debe liberarse.
+ */
+char* obtener_lista_argumentos(t_list* argumentos);
+
 #endif // #ifndef __CPU_INSTRUCCIONES

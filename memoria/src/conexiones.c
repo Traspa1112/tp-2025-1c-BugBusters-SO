@@ -12,7 +12,7 @@ int iniciar_servidor() {
 
     log_trace(logger, "[MEMORIA] - Iniciando escucha de conexiones nuevas");
 
-    if (pthread_join(hilo, NULL) != 0) {
+    if (pthread_detach(hilo) != 0) {
         log_error_and_abort(logger, "[MEMORIA] - Error al inicializacion de escucha de nuevas conexiones");
         return 1;
     }

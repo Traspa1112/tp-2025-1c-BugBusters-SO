@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <utils/buffer.h>
 #include <utils/config.h>
+#include <utils/locks.h>
 #include <utils/logs.h>
 
 extern t_config * config;

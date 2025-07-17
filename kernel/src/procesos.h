@@ -10,6 +10,7 @@
 #include <sys/time.h>
 #include <utils/config.h>
 #include <utils/init.h>
+#include <utils/locks.h>
 
 enum estado_proceso {
     NEW = 0,
@@ -37,7 +38,7 @@ typedef struct pcb {
     enum estado_proceso estado;
     uint32_t espacio_memoria;
     double tiempo_real_ejecutado_anterior; // TODO: Inicializar en -1 para el correcto cálculo de estimaciones
-    struct timeval timestamp_inicio_rafaga_actual;
+    struct timeval timestamp_inicio_estado_actual;
     double estimacion_actual;
     uint32_t pc;
     uint16_t me[7];
