@@ -1,7 +1,7 @@
 #ifndef __CPU_MEMORIA_CACHE
 #define __CPU_MEMORIA_CACHE
 
-#include <memoria.h>
+#include <memoria_fisica.h>
 #include <mmu.h>
 #include <stdbool.h>
 #include <stdint.h>

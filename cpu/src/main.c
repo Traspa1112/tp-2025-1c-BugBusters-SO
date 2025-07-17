@@ -1,7 +1,7 @@
 #include <commons/config.h>
 #include <inicializaciones.h>
 #include <kernel.h>
-#include <memoria.h>
+#include <memoria_fisica.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tlb.h>

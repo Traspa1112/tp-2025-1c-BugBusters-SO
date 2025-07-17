@@ -1,5 +1,5 @@
 #include <math.h>
-#include <memoria.h>
+#include <memoria_fisica.h>
 #include <mmu.h>
 #include <utils/comunicaciones.h>
 
@@ -7,10 +7,6 @@ static int fd_memoria;
 uint32_t cantidad_niveles;
 uint32_t tamanio_marco;
 uint32_t entradas_por_tabla;
-
-size_t memoria_tamanio_marco(void) {
-    return tamanio_marco;
-}
 
 int inicializar_conexion_memoria() {
     char * ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
@@ -101,7 +97,7 @@ bool conexion_memoria_obtener_nro_marco(uint32_t pid, const uint32_t * const ent
     return true;
 }
 
-size_t memoria_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, const char * const data) {
+size_t memoria_fisica_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, const char * const data) {
     size_t tamanio_datos = strlen(data) + 1;
 
     if (desplazamiento >= tamanio_marco) {
@@ -147,7 +143,7 @@ size_t memoria_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, c
     return tamanio_datos;
 }
 
-size_t memoria_escribir_marco(uint32_t pid, uint32_t marco, const char * const data) {
+size_t memoria_fisica_escribir_marco(uint32_t pid, uint32_t marco, const char * const data) {
     size_t tamanio_datos = strlen(data) + 1;
     if (tamanio_datos > tamanio_marco) {
         tamanio_datos = tamanio_marco;
@@ -186,7 +182,7 @@ size_t memoria_escribir_marco(uint32_t pid, uint32_t marco, const char * const d
     return tamanio_datos;
 }
 
-size_t memoria_leer(uint32_t pid, uint32_t marco, uint32_t desplazamiento, size_t tamanio, char * const data) {
+size_t memoria_fisica_leer(uint32_t pid, uint32_t marco, uint32_t desplazamiento, size_t tamanio, char * const data) {
     if (desplazamiento + tamanio > tamanio_marco) {
         tamanio = (tamanio_marco - desplazamiento);
     }
@@ -227,7 +223,7 @@ size_t memoria_leer(uint32_t pid, uint32_t marco, uint32_t desplazamiento, size_
     return tamanio_leido;
 }
 
-size_t memoria_leer_marco(uint32_t pid, uint32_t marco, char * data) {
+size_t memoria_fisica_leer_marco(uint32_t pid, uint32_t marco, char * data) {
     t_buffer * buffer = buffer_create(sizeof(uint32_t) * 2); // PID, Frame
     buffer_add_uint32(buffer, pid);
     buffer_add_uint32(buffer, marco);
@@ -262,7 +258,7 @@ size_t memoria_leer_marco(uint32_t pid, uint32_t marco, char * data) {
     return tamanio_leido;
 }
 
-void inicializar_memoria() {
+void inicializar_memoria_fisica() {
     int socket_memoria = inicializar_conexion_memoria()
 
         t_buffer * buffer = buffer_create(0);

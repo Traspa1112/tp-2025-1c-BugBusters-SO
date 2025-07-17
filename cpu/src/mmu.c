@@ -1,5 +1,5 @@
 #include <cache.h>
-#include <memoria.h>
+#include <memoria_fisica.h>
 #include <mmu.h>
 #include <tlb.h>
 
