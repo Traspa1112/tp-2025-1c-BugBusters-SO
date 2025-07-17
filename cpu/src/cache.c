@@ -46,17 +46,15 @@ entrada_cache_t * cache_buscar_victima_clock() {
     int vueltas = 0;
 
     while (vueltas < (2 * cache->cantidad_entradas)) {
-        int puntero_actual = cache->puntero_clock;
+        entrada_cache_t * entrada = &cache->entradas[cache->puntero_clock];
         cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
-
-        entrada_cache_t * entrada = &cache->entradas[puntero_actual];
 
         if (!entrada->bit_uso) {
             return entrada;
+        } else {
+            entrada->bit_uso = false;
+            vueltas++;
         }
-
-        entrada->bit_uso = false;
-        vueltas++;
     }
 
     log_error_and_abort(logger, "[CPU] - El algoritmo de CLOCK no encontro una victima disponible.");
@@ -71,35 +69,25 @@ entrada_cache_t * cache_buscar_victima_clock_modificado() {
         // Primera pasada: buscando (0, 0)
         for (int i = 0; i < cache->cantidad_entradas; i++) {
             entrada_cache_t * entrada = &cache->entradas[cache->puntero_clock];
-
-            // TODO Agus: Para mí no va porque ya validó antes este mismo bit
-            if (!entrada->bit_presencia) {
-                return entrada;
-            }
+            cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
 
             if (!entrada->bit_uso && !entrada->bit_modificado) {
-                cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
                 return entrada;
             }
-
-            cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
         }
 
         // Segunda pasada: buscando (0, 1)
         for (int i = 0; i < cache->cantidad_entradas; i++) {
             entrada_cache_t * entrada = &cache->entradas[cache->puntero_clock];
+            cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
 
             if (!entrada->bit_uso && entrada->bit_modificado) {
-                cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
                 return entrada;
+            } else {
+                // Se reinicia el bit de uso como parte del algoritmo
+                entrada->bit_uso = false;
             }
-
-            // Se reinicia el bit de uso como parte del algoritmo
-            entrada->bit_uso = false;
-
-            cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
         }
-
         vueltas++;
     }
 
@@ -107,8 +95,9 @@ entrada_cache_t * cache_buscar_victima_clock_modificado() {
     return NULL;
 }
 
-bool cache_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
+char * cache_obtener_marco(uint32_t pid, uint32_t pagina) {
     if (!cache->habilitada)
+
         return false;
 
     for (int i = 0; i < cache->cantidad_entradas; i++) {
@@ -143,7 +132,7 @@ void cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marco) {
         // TODO Agus: Para mí no va porque en cache_buscar_espacio_libre ya validó el bit de presencia
         if (victima->bit_presencia && victima->bit_modificado) {
             // TODO: Obtener el número de frame
-            int escrito = memoria_escribir_marco(victima->pid, nro_marco, marco);
+            int escrito = memoria_fisica_escribir_marco(victima->pid, nro_marco, marco);
 
             if (escrito <= 0) {
                 log_error_and_abort(logger, "[CPU] - Error al escribir. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
