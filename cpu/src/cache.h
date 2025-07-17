@@ -2,6 +2,7 @@
 #define __CPU_MEMORIA_CACHE
 
 #include <memoria.h>
+#include <mmu.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <utils/int.h>
@@ -15,7 +16,7 @@ typedef enum {
 typedef struct {
     uint32_t pid;
     uint32_t pagina;
-    uint32_t contenido;
+    void * contenido;
     bool bit_uso;
     bool bit_modificado;
     bool bit_presencia;
@@ -37,5 +38,6 @@ int cache_buscar_victima_clock_modificado();
 bool cache_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t * contenido);
 void cache_guardar_marco(uint32_t pid, uint32_t pagina, uint32_t contenido);
 void espero_retardo_cache();
+void eliminar_entradas_cache();
 
 #endif // #ifndef __CPU_MEMORIA_CACHE

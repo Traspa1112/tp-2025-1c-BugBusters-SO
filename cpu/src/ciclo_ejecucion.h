@@ -1,13 +1,14 @@
 #ifndef __CICLO_EJECUCION_H
 #define __CICLO_EJECUCION_H
 
+#include <cache.h>
 #include <commons/collections/list.h>
 #include <commons/string.h>
 #include <instrucciones.h>
+#include <memoria.h>
 #include <stdint.h>
 #include <utils/comunicaciones.h>
 #include <utils/locks.h>
-#include <memoria.h>
 
 typedef struct {
     instruccion_cpu_t instruccion;
