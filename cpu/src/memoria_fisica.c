@@ -97,7 +97,7 @@ bool conexion_memoria_obtener_nro_marco(uint32_t pid, const uint32_t * const ent
     return true;
 }
 
-size_t memoria_fisica_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, const char * const data) {
+size_t memoria_fisica_escribir(uint32_t pid, uint32_t marco, uint32_t desplazamiento, char * data) {
     size_t tamanio_datos = strlen(data) + 1;
 
     if (desplazamiento >= tamanio_marco) {
@@ -143,7 +143,7 @@ size_t memoria_fisica_escribir(uint32_t pid, uint32_t marco, uint32_t desplazami
     return tamanio_datos;
 }
 
-size_t memoria_fisica_escribir_marco(uint32_t pid, uint32_t marco, const char * const data) {
+size_t memoria_fisica_escribir_marco(uint32_t pid, uint32_t marco, char * data) {
     size_t tamanio_datos = strlen(data) + 1;
     if (tamanio_datos > tamanio_marco) {
         tamanio_datos = tamanio_marco;
@@ -182,7 +182,7 @@ size_t memoria_fisica_escribir_marco(uint32_t pid, uint32_t marco, const char * 
     return tamanio_datos;
 }
 
-size_t memoria_fisica_leer(uint32_t pid, uint32_t marco, uint32_t desplazamiento, size_t tamanio, char * const data) {
+size_t memoria_fisica_leer(uint32_t pid, uint32_t marco, uint32_t desplazamiento, size_t tamanio, char * data) {
     if (desplazamiento + tamanio > tamanio_marco) {
         tamanio = (tamanio_marco - desplazamiento);
     }

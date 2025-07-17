@@ -5,6 +5,7 @@
 #include <commons/collections/list.h>
 #include <commons/string.h>
 #include <instrucciones.h>
+#include <memoria.h>
 #include <memoria_fisica.h>
 #include <stdint.h>
 #include <utils/comunicaciones.h>

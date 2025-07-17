@@ -99,7 +99,7 @@ char * cache_obtener_marco(uint32_t pid, uint32_t pagina) {
     if (!cache->habilitada)
 
         return false;
-
+    // FIXME: Arreglar, la implementación nunca trae el marco de la ram en caso de no existir.
     for (int i = 0; i < cache->cantidad_entradas; i++) {
         entrada_cache_t * entrada = &cache->entradas[i];
 
@@ -153,6 +153,120 @@ void cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marco) {
     log_info(logger, "PID: %d - Cache Add - Pagina: %d", pid, pagina);
 
     espero_retardo_cache();
+}
+
+bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t desplazamiento, char * fuente_datos, uint32_t cantidad_datos) {
+    if (!cache) {
+        uint32_t * nro_marco;
+        bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
+        if (!operacion_exitosa) {
+            return false;
+        }
+        char * datos_a_escribir = strndup(fuente_datos, cantidad_datos);
+        operacion_exitosa = memoria_fisica_escribir(pid, nro_marco, desplazamiento, datos_a_escribir);
+        free(datos_a_escribir);
+        return operacion_exitosa;
+    } else {
+        char * marco = cache_obtener_marco(pid, nro_pagina);
+        if (marco == NULL) {
+            log_error(logger, "[CPU-CACHE] Error obteniendo el marco requerido");
+            return false;
+        }
+        // Sabemos que existe strncpy pero nos pareció más expresivo esto
+        for (int i = 0; i < cantidad_datos; i++) {
+            marco[desplazamiento + i] = fuente_datos[i];
+        }
+        return true;
+    }
+}
+
+bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, char * fuente_datos) {
+    if (len(fuente_datos) < tamanio_pagina) {
+        log_warning(logger, "[CPU-CACHE] Se ha intentado escribir una página completa con menos datos que el tamaño de página. PID: %u", pid);
+        return false;
+    }
+    if (!cache) {
+        uint32_t * nro_marco;
+        bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
+        if (!operacion_exitosa) {
+            return false;
+        }
+        char * datos_a_escribir = strndup(fuente_datos, tamanio_pagina);
+        operacion_exitosa = memoria_fisica_escribir_marco(pid, nro_marco, datos_a_escribir);
+        free(datos_a_escribir);
+        return operacion_exitosa;
+    } else {
+        char * marco = cache_obtener_marco(pid, nro_pagina);
+        if (marco == NULL) {
+            log_error(logger, "[CPU-CACHE] Error obteniendo el marco requerido");
+            return false;
+        }
+        // Sabemos que existe strncpy pero nos pareció más expresivo esto
+        for (int i = 0; i < tamanio_pagina; i++) {
+            marco[desplazamiento + i] = fuente_datos[i];
+        }
+        return true;
+    }
+}
+
+/*
+
+    @return puntero al stream de datos. Debe ser liberado con free!!!
+*/
+char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t desplazamiento, uint32_t cantidad_datos) {
+    if ((desplazamiento + cantidad_datos) > tamanio_pagina) {
+        log_warning(logger, "[CPU-CACHE] Se están intentando leer más bytes de los que entran en una página. PID: %u", pid);
+        return NULL;
+    }
+    if (!cache) {
+        uint32_t * nro_marco;
+        bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
+        if (!operacion_exitosa) {
+            return NULL;
+        }
+        char * datos_leidos = malloc(cantidad_datos + 1);
+        if (datos_leidos == NULL) {
+            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+        }
+        operacion_exitosa = memoria_fisica_leer(pid, nro_marco, desplazamiento, cantidad_datos, datos_leidos);
+        if (!operacion_exitosa) {
+            return NULL;
+        }
+        return datos_leidos;
+    } else {
+        char * marco = cache_obtener_marco(pid, nro_pagina);
+        if (marco == NULL) {
+            log_error(logger, "[CPU-CACHE] Error obteniendo el marco requerido");
+            return NULL
+        }
+        return strndup(marco + desplazamiento, cantidad_datos);
+    }
+}
+
+char * leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina) {
+    if (!cache) {
+        uint32_t * nro_marco;
+        bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
+        if (!operacion_exitosa) {
+            return false;
+        }
+        char * datos_leidos = malloc(tamanio_pagina + 1);
+        if (datos_leidos == NULL) {
+            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+        }
+        operacion_exitosa = memoria_fisica_leer_marco(pid, nro_marco, datos_leidos);
+        if (!operacion_exitosa) {
+            return NULL;
+        }
+        return datos_leidos;
+    } else {
+        char * marco = cache_obtener_marco(pid, nro_pagina);
+        if (marco == NULL) {
+            log_error(logger, "[CPU-CACHE] Error obteniendo el marco requerido");
+            return NULL
+        }
+        return string_duplicate(marco);
+    }
 }
 
 void espero_retardo_cache() {

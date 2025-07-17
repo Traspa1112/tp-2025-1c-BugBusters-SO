@@ -117,14 +117,15 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
     case INSTR_READ:
         log_info(logger, "## PID: %d - Ejecutando: READ - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
 
-        // TODO: Implentar!
-
+        leer_de_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), (uint32_t)atol(list_get(instruccion->argumentos, 1)));
+        // FIXME: Loguear los datos leidos según corresponda
         log_info(logger, "PID: %d - Acción: LEER - Dirección Física: %d:%d - Valor: %s", pid, nro_marco_original, desplazamiento_original, datos_leidos);
         break;
     case INSTR_WRITE:
         log_info(logger, "## PID: %d - Ejecutando: WRITE - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
 
-        // TODO: Implement
+        escribir_en_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), list_get(instruccion->argumentos, 1));
+        // FIXME: Falta implementar los logs correspondientes
         break;
     }
 }
