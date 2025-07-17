@@ -4,6 +4,9 @@ cache_t * cache = NULL;
 
 void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t algoritmo_reemplazo, uint32_t retardo) {
     cache = malloc(sizeof(cache_t));
+    if (cache == NULL) {
+        log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar la caché")
+    }
     cache->puntero_clock = 0;
     cache->cantidad_entradas = cantidad_entradas;
     cache->habilitada = cantidad_entradas > 0;
@@ -12,15 +15,15 @@ void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t a
 
     cache->entradas = calloc(cantidad_entradas, sizeof(entrada_cache_t));
 
-    if (cache == NULL) {
-        log_error_and_abort(logger, "Error al obtener memoria para la cache");
+    if (cache->entradas == NULL) {
+        log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar las entradas de la caché")
     }
 }
 
 entrada_cache_t * cache_buscar_espacio_libre() {
     for (int i = 0; i < cache->cantidad_entradas; i++) {
         if (!cache->entradas[i].bit_presencia) {
-            return cache->entradas[i];
+            return &(cache->entradas[i]);
         }
     }
 
@@ -35,29 +38,24 @@ entrada_cache_t * cache_buscar_victima() {
         return cache_buscar_victima_clock_modificado();
     default:
         log_error_and_abort(logger, "[CPU] - El algoritmo de reemplazo indicado es invalido.");
-        return -1;
+        return NULL;
     }
 }
 
 entrada_cache_t * cache_buscar_victima_clock() {
     int vueltas = 0;
 
-    while (vueltas < 2 * cache->cantidad_entradas) {
-        entrada_cache_t * entrada = &cache->entradas[cache->puntero_clock];
+    while (vueltas < (2 * cache->cantidad_entradas)) {
+        int puntero_actual = cache->puntero_clock;
+        cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
 
-        // TODO Agus: Para mí no va porque ya validó antes este mismo bit
-        if (!entrada->bit_presencia) {
-            return entrada;
-        }
+        entrada_cache_t * entrada = &cache->entradas[puntero_actual];
 
         if (!entrada->bit_uso) {
-            cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
             return entrada;
         }
 
         entrada->bit_uso = false;
-
-        cache->puntero_clock = (cache->puntero_clock + 1) % cache->cantidad_entradas;
         vueltas++;
     }
 
