@@ -435,7 +435,7 @@ void _manejar_finalizacion_proceso(pcb_t * proceso) {
     pthread_mutex_lock(&lock_cantidad_procesos_pendientes);
     cantidad_procesos_pendientes--;
     if (cantidad_procesos_pendientes == 0) {
-        log_trace(logger, "[KERNEL-PROCESOS] No hay más procesos pendientes. Se processdera con la finaliización del sistema");
+        log_trace(logger, "[KERNEL-PROCESOS] No hay más procesos pendientes. Se procedera con la finalización del sistema");
         sem_post_or_error(&hay_procesos_pendientes);
     }
     pthread_mutex_unlock(&lock_cantidad_procesos_pendientes);
