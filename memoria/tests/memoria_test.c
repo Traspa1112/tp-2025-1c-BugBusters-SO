@@ -159,6 +159,8 @@ context (memory_tests) {
             //Dump
             hacer_memory_dump_proceso(0U);
             should_ptr(dictionary_get(procesos, "0")) not be equal to(NULL);
+            hacer_memory_dump_proceso(1U);
+            should_ptr(dictionary_get(procesos, "1")) not be equal to(NULL);
 
             //Liberacion
             liberar_proceso(int_a_cadena(0U), liberar_proceso_memoria);

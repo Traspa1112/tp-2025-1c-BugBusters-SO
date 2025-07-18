@@ -216,8 +216,8 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
     }
 
     // Recupero los frames y retorno el requerido
-    uint32_t ** paginas = (uint32_t **)(tabla_actual->elementos);
     proceso->metricas->accesos_tablas++;
+    uint32_t ** paginas = (uint32_t **)(tabla_actual->elementos);
 
     pthread_mutex_unlock(&(proceso->mtx_proceso));
 

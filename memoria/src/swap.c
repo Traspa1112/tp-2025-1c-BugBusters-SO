@@ -97,7 +97,7 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
     operacion->op = traer_de_swap;
 
     pthread_mutex_lock(&mtx_swapfile);
-    recorrer_tablas_y_realizar_operacion(proceso->tabla_inicial, (uint32_t)1, operacion);
+    recorrer_tablas_y_realizar_operacion(proceso->tabla_inicial, (uint32_t)1U, operacion);
     msync(mapeo_swap, memconfig.tamanio_swap, MS_SYNC);
     pthread_mutex_unlock(&mtx_swapfile);
 
@@ -145,7 +145,7 @@ uint8_t enviar_proceso_a_swap(uint32_t pid_original) {
     operacion->op = llevar_a_swap;
 
     pthread_mutex_lock(&mtx_swapfile);
-    recorrer_tablas_y_realizar_operacion(proceso->tabla_inicial, (uint32_t)1, operacion);
+    recorrer_tablas_y_realizar_operacion(proceso->tabla_inicial, (uint32_t)1U, operacion);
     msync(mapeo_swap, memconfig.tamanio_swap, MS_SYNC);
     pthread_mutex_unlock(&mtx_swapfile);
 

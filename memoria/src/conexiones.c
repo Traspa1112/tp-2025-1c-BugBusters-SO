@@ -85,4 +85,5 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
 
         destruir_paquete(solicitud_handshake);
     }
+    free(server_socket_fd_ptr);
 }
