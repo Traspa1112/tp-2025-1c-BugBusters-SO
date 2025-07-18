@@ -95,44 +95,66 @@ entrada_cache_t * cache_buscar_victima_clock_modificado() {
     return NULL;
 }
 
-char * cache_obtener_marco(uint32_t pid, uint32_t pagina) {
-    if (!cache->habilitada)
-
-        return false;
-    // FIXME: Arreglar, la implementación nunca trae el marco de la ram en caso de no existir.
+entrada_cache_t * cache_buscar_entrada(uint32_t pid, uint32_t pagina) {
     for (int i = 0; i < cache->cantidad_entradas; i++) {
         entrada_cache_t * entrada = &cache->entradas[i];
-
         if (entrada->bit_presencia && entrada->pid == pid && entrada->pagina == pagina) {
-            entrada->bit_uso = true;
-            *marco = entrada->contenido;
-
-            log_info(logger, "PID: %d - Cache Hit - Pagina: %d", pid, pagina);
-            espero_retardo_cache();
-
-            return true;
+            return entrada;
         }
     }
 
-    log_info(logger, "PID: %d - Cache Miss - Pagina: %d", pid, pagina);
+    return NULL;
+}
+
+char * cache_obtener_marco(uint32_t pid, uint32_t pagina) {
+    if (!cache->habilitada)
+        return NULL;
     espero_retardo_cache();
 
-    return false;
+    entrada_cache_t * entrada = cache_buscar_entrada(pid, pagina);
+    if (entrada != NULL) {
+        entrada->bit_uso = true;
+        log_info(logger, "PID: %d - Cache Hit - Pagina: %d", pid, pagina);
+        return entrada->contenido;
+    }
+
+    log_info(logger, "PID: %d - Cache Miss - Pagina: %d", pid, pagina);
+
+    uint32_t * nro_marco;
+    bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
+    if (!operacion_exitosa) {
+        return NULL;
+    }
+    char * datos_leidos = malloc(tamanio_pagina + 1);
+    if (datos_leidos == NULL) {
+        log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+    }
+    operacion_exitosa = memoria_fisica_leer_marco(pid, nro_marco, datos_leidos);
+    if (!operacion_exitosa) {
+        return NULL;
+    }
+
+    cache_guardar_marco(pid, pagina, datos_leidos);
+
+    return datos_leidos;
 }
 
 void cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marco) {
     if (!cache->habilitada)
         return;
 
+    espero_retardo_cache();
+
     entrada_cache_t * victima = cache_buscar_espacio_libre();
 
     if (victima == NULL) {
         victima = cache_buscar_victima();
 
-        // TODO Agus: Para mí no va porque en cache_buscar_espacio_libre ya validó el bit de presencia
-        if (victima->bit_presencia && victima->bit_modificado) {
-            // TODO: Obtener el número de frame
-            int escrito = memoria_fisica_escribir_marco(victima->pid, nro_marco, marco);
+        if (victima->bit_modificado) {
+            uint32_t nro_marco;
+            //TODO: Tal vez esté bueno que esto devuelva un bool indicando si fue exitoso o no.
+            obtener_nro_marco_memoria(pid, pagina, &nro_marco);
+            int escrito = memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
 
             if (escrito <= 0) {
                 log_error_and_abort(logger, "[CPU] - Error al escribir. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
@@ -144,15 +166,12 @@ void cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marco) {
 
     victima->pid = pid;
     victima->pagina = pagina;
-    // TODO: Chequear memcpy
     victima->contenido = marco;
     victima->bit_uso = true;
     victima->bit_modificado = false;
     victima->bit_presencia = true;
 
     log_info(logger, "PID: %d - Cache Add - Pagina: %d", pid, pagina);
-
-    espero_retardo_cache();
 }
 
 bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t desplazamiento, char * fuente_datos, uint32_t cantidad_datos) {
@@ -176,8 +195,21 @@ bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_
         for (int i = 0; i < cantidad_datos; i++) {
             marco[desplazamiento + i] = fuente_datos[i];
         }
+        return informar_escritura(pid, nro_pagina);
+    }
+}
+
+bool informar_escritura(uint32_t pid, uint32_t nro_pagina) {
+    if (!cache) {
         return true;
     }
+
+    entrada_cache_t * entrada = cache_buscar_entrada(pid, nro_pagina);
+    if (entrada == NULL) {
+        return false;
+    }
+    entrada->bit_modificado = true;
+    return true;
 }
 
 bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, char * fuente_datos) {
@@ -205,7 +237,7 @@ bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro
         for (int i = 0; i < tamanio_pagina; i++) {
             marco[desplazamiento + i] = fuente_datos[i];
         }
-        return true;
+        return informar_escritura(pid, nro_pagina);
     }
 }
 
