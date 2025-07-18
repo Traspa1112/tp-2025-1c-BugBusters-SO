@@ -158,6 +158,17 @@ void destruir_paquete(t_paquete * paquete) {
     free(paquete);
 }
 
+//Enviar paquete simplificado para handshakes, crea y destruye el paquete dentro de la misma funcion
+ssize_t enviar_handshake(int socket, enum codigo_operacion opCode) {
+    t_buffer * buffer_respueta_handshake = buffer_create(0);
+    t_paquete * respuesta_handshake = crear_paquete(opCode, buffer_respueta_handshake);
+
+    ssize_t bytes_enviados = enviar_paquete(socket, respuesta_handshake, 0);
+    destruir_paquete(respuesta_handshake);
+
+    return bytes_enviados;
+}
+
 ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags) {
     // Codigo Operación + tamaño buffer + buffer
     uint32_t tamanio_a_enviar = sizeof(uint16_t) + sizeof(uint32_t) + paquete->buffer->size;
