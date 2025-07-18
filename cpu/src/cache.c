@@ -121,11 +121,17 @@ entrada_cache_t * cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marc
             log_info(logger, "PID: %d - Memory Update - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
             uint32_t nro_marco;
             // TODO: Tal vez esté bueno que esto devuelva un bool indicando si fue exitoso o no.
-            obtener_nro_marco_memoria(pid, pagina, &nro_marco);
-            int escrito = memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
+            bool operacion_exitosa = obtener_nro_marco_memoria(pid, pagina, &nro_marco);
+            if (!operacion_exitosa) {
+                log_error(logger, "[CPU] - Error al obtener el número de marco para escribir en memoria física al reemplazar una entrada de la caché. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+                return NULL;
+            }
+            operacion_exitosa = memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
 
-            if (escrito <= 0) {
-                log_error_and_abort(logger, "[CPU] - Error al escribir. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+            if (!operacion_exitosa) {
+                log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+                // TODO: Validar si hay que liberar al frame
+                return NULL;
             }
         }
     }
@@ -172,6 +178,7 @@ entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
     }
 
     entrada = cache_guardar_marco(pid, nro_pagina, datos_leidos);
+    // TODO: Validar si hay que verificar que la entrada no sea NULL
 
     return entrada;
 }

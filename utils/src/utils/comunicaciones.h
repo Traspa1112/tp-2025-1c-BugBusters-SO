@@ -69,4 +69,5 @@ t_paquete * crear_paquete(enum codigo_operacion codigo_operacion, t_buffer * buf
 void destruir_paquete(t_paquete * paquete);
 ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags);
 t_paquete * recibir_paquete(int socket);
+void cerrar_conexion(int fd);
 #endif
