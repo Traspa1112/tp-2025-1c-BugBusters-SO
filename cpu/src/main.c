@@ -24,6 +24,7 @@ int main(int argc, char * argv[]) {
     validar_argumentos(argc, argv);
     char * id_cpu = argv[1];
     log_debug(logger, "[CPU-MAIN] Iniciando instancia: %s", id_cpu);
+    inicializar_memoria_fisica();
     inicializar_tlb();
     inicializar_semaforos_kernel();
     inicializar_conexiones_kernel(id_cpu);
