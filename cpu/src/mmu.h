@@ -1,7 +1,9 @@
 #ifndef __CPU_MEMORIA_MMU_H
 #define __CPU_MEMORIA_MMU_H
 
+#include <cache.h>
 #include <math.h>
+#include <memoria_fisica.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <tlb.h>

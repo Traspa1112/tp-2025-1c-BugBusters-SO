@@ -32,15 +32,14 @@ typedef struct {
 } cache_t;
 
 void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t algoritmo_reemplazo, uint32_t retardo);
-int cache_buscar_victima();
-int cache_buscar_victima_clock();
-int cache_buscar_victima_clock_modificado();
-bool cache_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t * contenido);
-void cache_guardar_marco(uint32_t pid, uint32_t pagina, uint32_t contenido);
+entrada_cache_t * cache_buscar_victima();
+entrada_cache_t * cache_buscar_victima_clock();
+entrada_cache_t * cache_buscar_victima_clock_modificado();
+entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t pagina);
 void espero_retardo_cache();
 void eliminar_entradas_cache();
 bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t desplazamiento, char * fuente_datos, uint32_t cantidad_datos);
 bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, char * fuente_datos);
 char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t desplazamiento, uint32_t cantidad_datos);
-bool leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina);
+char * leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina);
 #endif // #ifndef __CPU_MEMORIA_CACHE

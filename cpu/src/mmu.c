@@ -1,7 +1,4 @@
-#include <cache.h>
-#include <memoria_fisica.h>
 #include <mmu.h>
-#include <tlb.h>
 
 uint32_t cantidad_niveles;
 uint32_t tamanio_pagina;
@@ -40,7 +37,7 @@ bool obtener_nro_marco(uint32_t pid, uint32_t nro_pagina, uint32_t * nro_marco) 
         return false;
     }
 
-    if (!tlb_obtener_marco(pid, nro_pagina, nro_marco)) {
+    if (!tlb_obtener_nro_marco(pid, nro_pagina, nro_marco)) {
         bool operacion_exitosa = obtener_nro_marco_memoria(pid, nro_pagina, nro_marco);
         if (!operacion_exitosa) {
             return false;

@@ -52,7 +52,7 @@ char * obtener_id_entrada(uint32_t pagina, char * id) {
     return id;
 }
 
-bool tlb_obtener_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
+bool tlb_obtener_nro_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
     if (!tlb_habilitada()) {
         return false;
     }

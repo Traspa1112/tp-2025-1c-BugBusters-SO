@@ -5,7 +5,7 @@ cache_t * cache = NULL;
 void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t algoritmo_reemplazo, uint32_t retardo) {
     cache = malloc(sizeof(cache_t));
     if (cache == NULL) {
-        log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar la caché")
+        log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar la caché");
     }
     cache->puntero_clock = 0;
     cache->cantidad_entradas = cantidad_entradas;
@@ -16,7 +16,7 @@ void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t a
     cache->entradas = calloc(cantidad_entradas, sizeof(entrada_cache_t));
 
     if (cache->entradas == NULL) {
-        log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar las entradas de la caché")
+        log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar las entradas de la caché");
     }
 }
 
@@ -106,19 +106,56 @@ entrada_cache_t * cache_buscar_entrada(uint32_t pid, uint32_t pagina) {
     return NULL;
 }
 
-char * cache_obtener_marco(uint32_t pid, uint32_t pagina) {
+entrada_cache_t * cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marco) {
+    if (!cache->habilitada)
+        return NULL;
+
+    espero_retardo_cache();
+
+    entrada_cache_t * victima = cache_buscar_espacio_libre();
+
+    if (victima == NULL) {
+        victima = cache_buscar_victima();
+
+        if (victima->bit_modificado) {
+            log_info(logger, "PID: %d - Memory Update - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+            uint32_t nro_marco;
+            // TODO: Tal vez esté bueno que esto devuelva un bool indicando si fue exitoso o no.
+            obtener_nro_marco_memoria(pid, pagina, &nro_marco);
+            int escrito = memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
+
+            if (escrito <= 0) {
+                log_error_and_abort(logger, "[CPU] - Error al escribir. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+            }
+        }
+    }
+
+    free(victima->contenido);
+
+    victima->pid = pid;
+    victima->pagina = pagina;
+    victima->contenido = marco;
+    victima->bit_uso = true;
+    victima->bit_modificado = false;
+    victima->bit_presencia = true;
+
+    log_info(logger, "PID: %d - Cache Add - Pagina: %d", pid, pagina);
+    return victima;
+}
+
+entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
     if (!cache->habilitada)
         return NULL;
     espero_retardo_cache();
 
-    entrada_cache_t * entrada = cache_buscar_entrada(pid, pagina);
+    entrada_cache_t * entrada = cache_buscar_entrada(pid, nro_pagina);
     if (entrada != NULL) {
         entrada->bit_uso = true;
-        log_info(logger, "PID: %d - Cache Hit - Pagina: %d", pid, pagina);
+        log_info(logger, "PID: %d - Cache Hit - Pagina: %d", pid, nro_pagina);
         return entrada->contenido;
     }
 
-    log_info(logger, "PID: %d - Cache Miss - Pagina: %d", pid, pagina);
+    log_info(logger, "PID: %d - Cache Miss - Pagina: %d", pid, nro_pagina);
 
     uint32_t * nro_marco;
     bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
@@ -134,44 +171,9 @@ char * cache_obtener_marco(uint32_t pid, uint32_t pagina) {
         return NULL;
     }
 
-    cache_guardar_marco(pid, pagina, datos_leidos);
+    entrada = cache_guardar_marco(pid, nro_pagina, datos_leidos);
 
-    return datos_leidos;
-}
-
-void cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marco) {
-    if (!cache->habilitada)
-        return;
-
-    espero_retardo_cache();
-
-    entrada_cache_t * victima = cache_buscar_espacio_libre();
-
-    if (victima == NULL) {
-        victima = cache_buscar_victima();
-
-        if (victima->bit_modificado) {
-            uint32_t nro_marco;
-            //TODO: Tal vez esté bueno que esto devuelva un bool indicando si fue exitoso o no.
-            obtener_nro_marco_memoria(pid, pagina, &nro_marco);
-            int escrito = memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
-
-            if (escrito <= 0) {
-                log_error_and_abort(logger, "[CPU] - Error al escribir. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
-            }
-
-            log_info(logger, "PID: %d - Memory Update - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
-        }
-    }
-
-    victima->pid = pid;
-    victima->pagina = pagina;
-    victima->contenido = marco;
-    victima->bit_uso = true;
-    victima->bit_modificado = false;
-    victima->bit_presencia = true;
-
-    log_info(logger, "PID: %d - Cache Add - Pagina: %d", pid, pagina);
+    return entrada;
 }
 
 bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t desplazamiento, char * fuente_datos, uint32_t cantidad_datos) {
@@ -186,16 +188,19 @@ bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_
         free(datos_a_escribir);
         return operacion_exitosa;
     } else {
-        char * marco = cache_obtener_marco(pid, nro_pagina);
-        if (marco == NULL) {
-            log_error(logger, "[CPU-CACHE] Error obteniendo el marco requerido");
+        entrada_cache_t * entrada = cache_obtener_entrada(pid, nro_pagina);
+        if (entrada == NULL) {
+            log_error(logger, "[CPU-CACHE] Error obteniendo la entrada requerida");
             return false;
         }
+        char * marco = entrada->contenido;
         // Sabemos que existe strncpy pero nos pareció más expresivo esto
         for (int i = 0; i < cantidad_datos; i++) {
             marco[desplazamiento + i] = fuente_datos[i];
         }
-        return informar_escritura(pid, nro_pagina);
+        entrada->bit_modificado = true;
+        log_trace(logger, "[CPU-CACHE] Se ha escrito en la cache. PID: %u, Pagina: %u, Desplazamiento: %u, Datos: %s", pid, nro_pagina, desplazamiento, fuente_datos);
+        return true;
     }
 }
 
@@ -213,7 +218,7 @@ bool informar_escritura(uint32_t pid, uint32_t nro_pagina) {
 }
 
 bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, char * fuente_datos) {
-    if (len(fuente_datos) < tamanio_pagina) {
+    if (string_length(fuente_datos) < tamanio_pagina) {
         log_warning(logger, "[CPU-CACHE] Se ha intentado escribir una página completa con menos datos que el tamaño de página. PID: %u", pid);
         return false;
     }
@@ -228,16 +233,20 @@ bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro
         free(datos_a_escribir);
         return operacion_exitosa;
     } else {
-        char * marco = cache_obtener_marco(pid, nro_pagina);
-        if (marco == NULL) {
-            log_error(logger, "[CPU-CACHE] Error obteniendo el marco requerido");
+        entrada_cache_t * entrada = cache_obtener_entrada(pid, nro_pagina);
+        if (entrada == NULL) {
+            log_error(logger, "[CPU-CACHE] Error obteniendo la entrada requerida");
             return false;
         }
+        char * marco = entrada->contenido;
         // Sabemos que existe strncpy pero nos pareció más expresivo esto
         for (int i = 0; i < tamanio_pagina; i++) {
-            marco[desplazamiento + i] = fuente_datos[i];
+            marco[i] = fuente_datos[i];
         }
-        return informar_escritura(pid, nro_pagina);
+
+        entrada->bit_modificado = true;
+        log_trace(logger, "[CPU-CACHE] Se ha escrito en la cache. PID: %u, Pagina: %u, Datos: %s", pid, nro_pagina, fuente_datos);
+        return true;
     }
 }
 
@@ -266,11 +275,12 @@ char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t 
         }
         return datos_leidos;
     } else {
-        char * marco = cache_obtener_marco(pid, nro_pagina);
-        if (marco == NULL) {
-            log_error(logger, "[CPU-CACHE] Error obteniendo el marco requerido");
-            return NULL
+        entrada_cache_t * entrada = cache_obtener_entrada(pid, nro_pagina);
+        if (entrada == NULL) {
+            log_error(logger, "[CPU-CACHE] Error obteniendo la entrada requerida");
+            return NULL;
         }
+        char * marco = entrada->contenido;
         return strndup(marco + desplazamiento, cantidad_datos);
     }
 }
@@ -292,11 +302,12 @@ char * leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_p
         }
         return datos_leidos;
     } else {
-        char * marco = cache_obtener_marco(pid, nro_pagina);
-        if (marco == NULL) {
-            log_error(logger, "[CPU-CACHE] Error obteniendo el marco requerido");
-            return NULL
+        entrada_cache_t * entrada = cache_obtener_entrada(pid, nro_pagina);
+        if (entrada == NULL) {
+            log_error(logger, "[CPU-CACHE] Error obteniendo la entrada requerida");
+            return NULL;
         }
+        char * marco = entrada->contenido;
         return string_duplicate(marco);
     }
 }
