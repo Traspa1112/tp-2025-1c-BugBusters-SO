@@ -2,18 +2,29 @@
 
 cache_t * cache = NULL;
 
-void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t algoritmo_reemplazo, uint32_t retardo) {
+void inicializar_cache() {
     cache = malloc(sizeof(cache_t));
     if (cache == NULL) {
         log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar la caché");
     }
-    cache->puntero_clock = 0;
-    cache->cantidad_entradas = cantidad_entradas;
-    cache->habilitada = cantidad_entradas > 0;
-    cache->algoritmo_reemplazo = algoritmo_reemplazo;
-    cache->retardo = retardo;
 
-    cache->entradas = calloc(cantidad_entradas, sizeof(entrada_cache_t));
+    char * algoritmo_reemplazo = config_obtener_string_o_abortar("REEMPLAZO_CACHE");
+    if (strcmp(algoritmo_reemplazo, "CLOCK") == 0) {
+        cache->algoritmo_reemplazo = CACHE_CLOCK;
+    } else if (strcmp(algoritmo_reemplazo, "CLOCK-M") == 0) {
+        cache->algoritmo_reemplazo = CACHE_CLOCK_M;
+    } else {
+        log_error_and_abort(logger, "[MEMORIA-CACHE] Algoritmo de reemplazo de caché inválido: %s", algoritmo_reemplazo);
+    }
+
+    free(algoritmo_reemplazo);
+
+    cache->puntero_clock = 0;
+    cache->cantidad_entradas = config_obtener_int_o_abortar("ENTRADAS_CACHE");
+    cache->habilitada = cache->cantidad_entradas > 0;
+    cache->retardo = (uint32_t)config_obtener_int_o_abortar("RETARDO_CACHE");
+
+    cache->entradas = calloc(cache->cantidad_entradas, sizeof(entrada_cache_t));
 
     if (cache->entradas == NULL) {
         log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar las entradas de la caché");
