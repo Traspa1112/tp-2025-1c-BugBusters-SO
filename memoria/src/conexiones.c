@@ -31,10 +31,11 @@ void finalizar_servidor(int server_socket_fd) {
 }
 
 void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
+    bool shutdown = false;
     int server_socket_fd = *((int *)server_socket_fd_ptr);
 
     log_trace(logger, "[MEMORIA] Se asocio el socket %d al servidor de escucha", server_socket_fd);
-    while (true) {
+    while (!shutdown) {
         int client_socket_fd = accept(server_socket_fd, NULL, NULL);
 
         if (client_socket_fd == -1) {
@@ -78,6 +79,11 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
             pthread_detach(thread_id);
             break;
         }
+        case SHUTDOWN_MEMORIA: {
+            log_trace(logger, "## KERNEL Informo el fin de la ejecucion - FD del socket: %d", client_socket_fd);
+            shutdown = true;
+            break;
+        }
         default: {
             log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %d", solicitud_handshake->codigo_operacion);
         }
@@ -86,4 +92,5 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
         destruir_paquete(solicitud_handshake);
     }
     free(server_socket_fd_ptr);
+    return NULL;
 }

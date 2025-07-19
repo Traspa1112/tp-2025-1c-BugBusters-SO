@@ -21,6 +21,9 @@ sem_t hay_procesos_pendientes;
 pthread_mutex_t lock_cantidad_procesos_pendientes;
 uint32_t cantidad_procesos_pendientes = 0;
 
+char * ip_memoria;
+char * puerto_memoria;
+
 double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_estado) {
     return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1e6;
 }
@@ -163,10 +166,12 @@ void ejecutar_procesos_si_es_posible() {
     }
 }
 
-int inicializar_conexion_memoria() {
-    char * ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
-    char * puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
+void leer_configuracion_memoria() {
+    ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
+    puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
+}
 
+int inicializar_conexion_memoria() {
     int socket = crear_conexion(ip_memoria, puerto_memoria);
     t_buffer * buffer = buffer_create(0);
 
@@ -187,6 +192,14 @@ int inicializar_conexion_memoria() {
     log_trace(logger, "[KERNEL-MEMORIA] Handshake con memoria completado!");
 
     return socket;
+}
+
+void finalizar_sistema_memoria(){
+    int socket = crear_conexion(ip_memoria, puerto_memoria);
+    if(!enviar_handshake(socket, SHUTDOWN_MEMORIA)){
+        log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a memoria con FD socket %d", socket);
+    }
+    cerrar_conexion(socket);
 }
 
 bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {

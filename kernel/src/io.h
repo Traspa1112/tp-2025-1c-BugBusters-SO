@@ -46,4 +46,8 @@ extern pthread_mutex_t lock_modulos_io;
 void init_io();
 void * manejar_conexion_inicial_io(void * socket);
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo);
+void finalizar_sistema_io();
+void enviar_fin_sistema_io_modulos(void * io_void);
+void enviar_fin_sistema_io_instancias(void * instancia_io_void);
+
 #endif

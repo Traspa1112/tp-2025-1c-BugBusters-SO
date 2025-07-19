@@ -89,7 +89,6 @@ void finalizar_memoria() {
     pthread_mutex_destroy(&mtx_bitmap_frames);
     pthread_mutex_destroy(&mtx_diccionario_procesos);
     pthread_mutex_destroy(&mtx_reserva_frames);
-    remove(memconfig.direccion_archivo_swap);
     free(memoria_principal);
 }
 

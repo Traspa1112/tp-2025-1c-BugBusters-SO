@@ -312,3 +312,20 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
         mutex_unlock_or_error(&lock_modulos_io);
     }
 }
+
+void finalizar_sistema_io(){
+    dictionary_destroy_and_destroy_elements(modulos_io, enviar_fin_sistema_io_modulos);
+}
+
+void enviar_fin_sistema_io_modulos(void * io_void){
+    io_t * io = (io_t *) io_void;
+    list_destroy_and_destroy_elements(io->instancias, enviar_fin_sistema_io_instancias);
+}
+
+void enviar_fin_sistema_io_instancias(void * instancia_io_void){
+    instancia_io_t * instancia_io = (instancia_io_t *) instancia_io_void;
+    if(!enviar_handshake(instancia_io->socket, SHUTDOWN_IO)){
+        log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a io con FD socket %d", instancia_io->socket);
+    }
+    cerrar_conexion(instancia_io->socket);
+}

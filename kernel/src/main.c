@@ -28,6 +28,7 @@ int main(int argc, char * argv[]) {
     init_planificadores();
     init_io();
     init_cpu();
+    leer_configuracion_memoria();
     validar_argumentos(argc, argv);
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_DISPATCH", manejar_conexion_inicial_cpu_dispatch);
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_INTERRUPT", manejar_conexion_inicial_cpu_interrupt);
@@ -42,5 +43,7 @@ int main(int argc, char * argv[]) {
 
     // Utilizamos un semáforo para finalizar la ejecución del sistema cuando ya no existan procesos pendientes de ejecución
     sem_wait_or_error(&hay_procesos_pendientes);
-    //TODO: Finalizar de una forma más agraciada 
+    finalizar_sistema_io();
+    finalizar_sistema_memoria();
+    //TODO: Agregar finalizacion de CPU
 }
