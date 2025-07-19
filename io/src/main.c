@@ -3,6 +3,7 @@
 #include <commons/string.h>
 #include <utils/comunicaciones.h>
 #include <utils/init.h>
+#include <signal.h>
 
 char * ip_kernel;
 char * puerto_kernel;
@@ -13,6 +14,13 @@ typedef struct {
 } t_operacion_io;
 
 int conexion_kernel;
+
+static volatile int continuar_ejecutando = 1;
+
+void manejar_interrupcion(int _) {
+    log_debug(logger, "[IO] Se ha solicitado la finalización del modulo por consola");
+    continuar_ejecutando = 0;
+}
 
 int main(int argc, char * argv[]) {
     inicializar();
@@ -42,7 +50,9 @@ int main(int argc, char * argv[]) {
         log_error(logger, "Error al enviar el handshake al kernel");
     }
 
-    while (1) {
+    signal(SIGINT, manejar_interrupcion);
+
+    while (continuar_ejecutando) {
         t_paquete * paquete_recibido = recibir_paquete(conexion_kernel);
         t_operacion_io operacion;
 
