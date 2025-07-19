@@ -614,8 +614,9 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     }
     int tiempo_suspension = config_get_int_value(config, config_tiempo_suspension);
 
-    // Esperamos el tiempo configurado y luego reevaluamos el estado del proceso. Si sigue bloqueado, lo suspendemos
     usleep(tiempo_suspension * 1000);
+    
+    bool pcb_fue_suspendido = false;
 
     mutex_lock_or_error(&lock_lista_procesos);
 
@@ -628,17 +629,19 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
         if (pcb->estado == BLOCKED) {
             cambiar_estado(pcb, SUSP_BLOCKED);
             if (!_comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb)) {
-                // TODO: Verificar si debemos abortar
                 log_error(logger, "[KERNEL-PROCESOS] La memoria no ha podido enviar el proceso a SWAP");
             }
-            mutex_unlock_or_error(&(pcb->lock_estado));
-            (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
-        } else {
-            mutex_unlock_or_error(&(pcb->lock_estado));
+            pcb_fue_suspendido = true;
         }
+        mutex_unlock_or_error(&(pcb->lock_estado));
     }
 
     mutex_unlock_or_error(&lock_lista_procesos);
+
+    if (pcb_fue_suspendido) {
+        (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
+    }
+    
     return NULL;
 }
 
