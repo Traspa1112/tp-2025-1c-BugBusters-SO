@@ -255,7 +255,7 @@ bool memoria_fisica_leer(uint32_t pid, uint32_t nro_marco, uint32_t desplazamien
         return false;
     }
 
-    strncpy(data, contenido_marco, tamanio);
+    memcpy(data, contenido_marco, tamanio);
     log_info(logger, "PID: %u - Acción: LEER - Dirección Física: %u:%u - Valor: %s", pid, nro_marco, desplazamiento, contenido_marco);
     free(contenido_marco);
 
@@ -302,6 +302,7 @@ bool memoria_fisica_leer_marco(uint32_t pid, uint32_t nro_marco, char * data) {
 
     uint32_t tamanio_leido;
     char * contenido_marco = buffer_read_string(paquete->buffer, &tamanio_leido);
+
     if (tamanio_leido != tamanio_pagina) {
         log_error(logger, "[MEMORIA-FISICA] La memoria ha devuelto un tamaño de datos diferente al esperado. PID: %u, Dirección Física: %u:0, Tamaño esperado: %u, Tamaño recibido: %u", pid, nro_marco, tamanio_pagina, tamanio_leido);
         free(contenido_marco);
@@ -309,7 +310,7 @@ bool memoria_fisica_leer_marco(uint32_t pid, uint32_t nro_marco, char * data) {
         return false;
     }
 
-    strncpy(data, contenido_marco, tamanio_pagina);
+    memcpy(data, contenido_marco, tamanio_pagina);
     log_info(logger, "PID: %u - Acción: LEER - Dirección Física: %u:0 - Valor: %s", pid, nro_marco, contenido_marco);
     free(contenido_marco);
     destruir_paquete(paquete);
