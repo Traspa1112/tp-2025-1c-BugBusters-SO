@@ -66,7 +66,7 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
             break;
         }
         case CONEXION_CPU_MEMORIA: {
-            log_info(logger, "## CPU Conectado - FD del socket: %d", client_socket_fd);
+            log_trace(logger, "## CPU Conectado - FD del socket: %d", client_socket_fd);
 
             ssize_t bytes_enviados = enviar_handshake(client_socket_fd, RESPUESTA_CONEXION_CPU_MEMORIA);
             if (bytes_enviados <= 0) {

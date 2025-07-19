@@ -26,7 +26,7 @@ t_paquete * check_interrupts() {
 }
 
 t_list * fetch() {
-    log_info(logger, "## PID: %d - FETCH - Program Counter: %d", pid_actual, pc_actual);
+    log_info(logger, "## PID: %u - FETCH - Program Counter: %u", pid_actual, pc_actual);
 
     char * instruccion_mas_argumentos = memoria_obtener_instruccion_y_argumentos(pid_actual, pc_actual);
     t_list * lista_datos = list_create();
@@ -71,16 +71,16 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
     t_buffer * buffer_respuesta = NULL;
     switch (instruccion->instruccion) {
     case INSTR_NOOP:
-        log_info(logger, "## PID: %d - Ejecutando: NOOP", pid_actual);
+        log_info(logger, "## PID: %u - Ejecutando: NOOP", pid_actual);
         return NULL;
 
     case INSTR_GOTO:
-        log_info(logger, "## PID: %d - Ejecutando: GOTO - %s", pid_actual, list_get(instruccion->argumentos, 0));
+        log_info(logger, "## PID: %u - Ejecutando: GOTO - %s", pid_actual, list_get(instruccion->argumentos, 0));
         *pc_prox_instruccion = (uint32_t)atol(list_get(instruccion->argumentos, 0));
         return NULL;
 
     case INSTR_IO:
-        log_info(logger, "## PID: %d - Ejecutando: IO - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
+        log_info(logger, "## PID: %u - Ejecutando: IO - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
         // PID + PC + tamaño string en buffer + uint32 para el tiempo de ejecucion
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -90,7 +90,7 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_SYSCALL_IO, buffer_respuesta);
 
     case INSTR_INIT_PROC:
-        log_info(logger, "## PID: %d - Ejecutando: INIT_PROC - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
+        log_info(logger, "## PID: %u - Ejecutando: INIT_PROC - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
         // PID + PC + tamaño string en buffer + uint32 para el tamaño del proceso
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -100,7 +100,7 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_SYSCALL_INIT_PROC, buffer_respuesta);
 
     case INSTR_DUMP_MEMORY:
-        log_info(logger, "## PID: %d - Ejecutando: DUMP_MEMORY", pid_actual);
+        log_info(logger, "## PID: %u - Ejecutando: DUMP_MEMORY", pid_actual);
         // PID + PC
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -108,7 +108,7 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_SYSCALL_DM, buffer_respuesta);
 
     case INSTR_EXIT:
-        log_info(logger, "## PID: %d - Ejecutando: EXIT", pid_actual);
+        log_info(logger, "## PID: %u - Ejecutando: EXIT", pid_actual);
         // PID + PC
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -116,12 +116,12 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_FINALIZO_PROC, buffer_respuesta);
 
     case INSTR_READ:
-        log_info(logger, "## PID: %d - Ejecutando: READ - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
+        log_info(logger, "## PID: %u - Ejecutando: READ - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
 
         leer_de_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), (uint32_t)atol(list_get(instruccion->argumentos, 1)));
         break;
     case INSTR_WRITE:
-        log_info(logger, "## PID: %d - Ejecutando: WRITE - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
+        log_info(logger, "## PID: %u - Ejecutando: WRITE - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
 
         escribir_en_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), list_get(instruccion->argumentos, 1));
         // FIXME: Falta implementar los logs correspondientes

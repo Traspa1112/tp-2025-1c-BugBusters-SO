@@ -26,7 +26,7 @@ double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct t
 }
 
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
-    log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
+    log_info(logger, "## (%u) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
     struct timeval tiempo_actual;
     clock_gettime(CLOCK_REALTIME, &tiempo_actual);
     proceso->mt[proceso->estado] += _obtener_tiempo_en_estado_actual(&proceso->timestamp_inicio_estado_actual, &tiempo_actual);
@@ -66,7 +66,7 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
     proceso_nuevo->me[NEW] = 1;
 
-    log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
+    log_info(logger, "## (%u) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
 
     planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
 }
@@ -860,7 +860,10 @@ void desalojar_proceso(pcb_t * proceso) {
     t_buffer * buffer = buffer_create(sizeof(uint32_t));
     buffer_add_uint32(buffer, proceso->pid);
     t_paquete * paquete = crear_paquete(SOLICITUD_DESALOJO_PROCESO, buffer);
-    enviar_paquete(proceso->cpu->socket_interrupt, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(proceso->cpu->socket_interrupt, paquete, NULL);
+    if (bytes_enviados <= 0) {
+        log_error_and_abort(logger, "[KERNEL-PROCESOS] Se ha producido un error al enviar la solicitud de desalojo del proceso [%u] a la CPU", proceso->pid);
+    }
     destruir_paquete(paquete);
     paquete = recibir_paquete(proceso->cpu->socket_interrupt);
     if (paquete->codigo_operacion != RESPUESTA_DESALOJO_PROCESO) {
@@ -874,6 +877,7 @@ void desalojar_proceso(pcb_t * proceso) {
     if (desalojo_ok != 1) {
         log_error_and_abort(logger, "[KERNEL-PROCESOS] Se ha producido un error al desalojar el proceso [%d]", proceso->pid);
     }
+    log_info(logger, "## (%u) - Desalojado por algoritmo SJF/SRT", proceso->pid);
     destruir_paquete(paquete);
 }
 

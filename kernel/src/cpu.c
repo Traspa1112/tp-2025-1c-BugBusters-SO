@@ -175,6 +175,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 break;
             }
             case CPU_FINALIZO_PROC: {
+                log_info(logger, "## (%u) - Solicitó syscall: EXIT", datos->proceso->pid);
                 // Liberamos a la CPU
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
@@ -186,6 +187,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 break;
             }
             case CPU_SYSCALL_IO: {
+                log_info(logger, "## (%u) - Solicitó syscall: IO", datos->proceso->pid);
                 char * nombre_dispositivo = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
                 uint32_t tiempo_io = buffer_read_uint32(paquete_respuesta_cpu->buffer);
 
@@ -200,14 +202,16 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 break;
             }
             case CPU_SYSCALL_INIT_PROC: {
+                log_info(logger, "## (%u) - Solicitó syscall: INIT_PROC", datos->proceso->pid);
                 char * archivo_instrucciones = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
                 uint32_t tamanio = buffer_read_uint32(paquete_respuesta_cpu->buffer);
                 crear_proceso_nuevo(archivo_instrucciones, tamanio);
                 break;
             }
             case CPU_SYSCALL_DM: {
+                log_info(logger, "## (%u) - Solicitó syscall: DUMP_MEMORY", datos->proceso->pid);
                 cambiar_estado_con_lock(datos->proceso, BLOCKED);
-                log_info("## (%u) - Bloqueado por DUMP_MEMORY", datos->proceso->pid);
+                log_trace("## (%u) - Bloqueado por DUMP_MEMORY", datos->proceso->pid);
 
                 // Liberamos a la CPU
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
@@ -274,13 +278,11 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                     if (datos->proceso->estado == BLOCKED) {
                         cambiar_estado(datos->proceso, READY);
                         mutex_unlock_or_error(&(datos->proceso->lock_estado));
-                        log_info(logger, "## (%u) finalizó IO y pasa a READY", datos->proceso->pid);
                         planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
                     } else if (datos->proceso->estado == SUSP_BLOCKED) {
                         // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
                         cambiar_estado(datos->proceso, SUSP_READY);
                         mutex_unlock_or_error(&(datos->proceso->lock_estado));
-                        log_info(logger, "## (%u) finalizó IO y pasa a SUSP_READY", datos->proceso->pid); // En los logs mínimos decía que debía decir "y pasa a READY", pero entendemos que no sería correcto
                         (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(datos->proceso);
                     }
                 }
