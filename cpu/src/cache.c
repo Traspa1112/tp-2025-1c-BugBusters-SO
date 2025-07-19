@@ -356,7 +356,7 @@ void espero_retardo_cache() {
 void eliminar_entradas_cache() {
     for (int i = 0; i < cache->cantidad_entradas; i++) {
         entrada_cache_t * entrada = &cache->entradas[i];
-        if (entrada->bit_modificado) {
+        if (entrada->bit_presencia && entrada->bit_modificado) {
             if (!bajar_a_memoria(entrada->pid, entrada->pagina, entrada->contenido)) {
                 // TODO Solo log_error o tambien abortar?
                 log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", entrada->pid, entrada->pagina);
