@@ -7,8 +7,11 @@
 enum codigo_operacion {
     CONEXION_IO,
     CONEXION_CPU_DISPATCH,
+    RESPUESTA_CONEXION_CPU_DISPATCH,
     CONEXION_CPU_INTERRUPT,
-    CONEXION_CPU_MEMORIA, // TODO: Revisar si esto es correcto, debería haber un OPCode por operación
+    RESPUESTA_CONEXION_CPU_INTERRUPT,
+    CONEXION_CPU_MEMORIA,
+    RESPUESTA_CONEXION_CPU_MEMORIA,
     SOLICITUD_NUEVA_INSTRUCCION,
     RESPUESTA_NUEVA_INSTRUCCION,
     SOLICITUD_ACCESO_TABLA_PAGINAS,
@@ -22,6 +25,7 @@ enum codigo_operacion {
     SOLICITUD_ESCRITURA_PAGINA_COMPLETA,
     RESPUESTA_ESCRITURA_PAGINA_COMPLETA,
     CONEXION_KERNEL_MEMORIA,
+    RESPUESTA_CONEXION_KERNEL_MEMORIA,
     SOLICITUD_IO,
     RESPUESTA_IO,
     SOLICITUD_EJECUCION_CPU,
@@ -65,4 +69,5 @@ t_paquete * crear_paquete(enum codigo_operacion codigo_operacion, t_buffer * buf
 void destruir_paquete(t_paquete * paquete);
 ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags);
 t_paquete * recibir_paquete(int socket);
+void cerrar_conexion(int fd);
 #endif

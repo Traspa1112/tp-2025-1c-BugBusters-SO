@@ -10,15 +10,21 @@ t_buffer * buffer_create(uint32_t size) {
     }
     buffer->size = size;
     buffer->offset = 0;
-    buffer->stream = malloc(size);
-    if (buffer->stream == NULL) {
-        log_error_and_abort(logger, "No hay memoria suficiente para crear el stream necesario");
+    if (size > 0) {
+        buffer->stream = malloc(size);
+        if (buffer->stream == NULL) {
+            log_error_and_abort(logger, "No hay memoria suficiente para crear el stream necesario");
+        }
+    } else {
+        buffer->stream = NULL;
     }
     return buffer;
 }
 
 void buffer_destroy(t_buffer * buffer) {
-    free(buffer->stream);
+    if (buffer->size > 0) {
+        free(buffer->stream);
+    }
     free(buffer);
 }
 
@@ -77,6 +83,9 @@ char * buffer_read_string(t_buffer * buffer, uint32_t * length_output) {
         *length_output = length;
     }
     char * string = malloc(length);
+    if (string == NULL) {
+        log_error_and_abort(logger, "[UTILS-BUFFER] No hay suficiente memoria para crear el string");
+    }
     buffer_read(buffer, string, length);
     return string;
 }

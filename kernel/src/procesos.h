@@ -85,7 +85,9 @@ extern planificador_corto_plazo_t planificador_corto_plazo_sjf;
 extern planificador_corto_plazo_t planificador_corto_plazo_srt;
 extern atomic_int pid;
 
-extern sem_t procesos_pendientes;
+extern sem_t hay_procesos_pendientes;
+extern pthread_mutex_t lock_cantidad_procesos_pendientes;
+extern uint32_t cantidad_procesos_pendientes;
 
 void init_planificadores();
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo);

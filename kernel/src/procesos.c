@@ -17,7 +17,9 @@ planificador_mediano_plazo_t planificador_mediano_plazo;
 planificador_corto_plazo_t planificador_corto_plazo;
 
 atomic_int pid = 0;
-sem_t procesos_pendientes;
+sem_t hay_procesos_pendientes;
+pthread_mutex_t lock_cantidad_procesos_pendientes;
+uint32_t cantidad_procesos_pendientes = 0;
 
 double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_estado) {
     return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) * 1000.0 + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1000.0;
@@ -58,8 +60,7 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
     proceso_nuevo->tiempo_real_ejecutado_anterior = -1;
     clock_gettime(CLOCK_REALTIME, &(proceso_nuevo->timestamp_inicio_estado_actual));
     proceso_nuevo->estimacion_actual = -1;
-    // TODO: Revisar si el PC empieza en 0 o 1
-    proceso_nuevo->pc = 1;
+    proceso_nuevo->pc = 0;
 
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
@@ -119,10 +120,11 @@ void init_planificadores() {
     planificador_mediano_plazo.inicializar_estructuras();
     planificador_corto_plazo.inicializar_estructuras();
 
-    if (sem_init(&(procesos_pendientes), 0, 1) != 0) {
+    if (sem_init(&(hay_procesos_pendientes), 0, 0) != 0) {
         // El no poder inicializar un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al inicializar el semaforo de procesos_pendientes que gestiona la finalizacion del sistema. Error: %s", strerror(errno));
     }
+    mutex_init_or_error(&lock_cantidad_procesos_pendientes);
 }
 
 void ingresar_procesos_si_es_posible() {
@@ -173,9 +175,17 @@ int inicializar_conexion_memoria() {
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
-        // TODO Ver si hay que abortar
-        log_error(logger, "Error al enviar el handshake a la memoria");
+        log_error_and_abort(logger, "[KERNEL-MEMORIA] Error al enviar el handshake a la memoria");
     }
+
+    log_trace(logger, "[KERNEL-MEMORIA] Se ha iniciado el handshake con memoria, esperando respuesta...");
+    paquete = recibir_paquete(socket);
+    if (paquete->codigo_operacion != RESPUESTA_CONEXION_KERNEL_MEMORIA) {
+        log_error_and_abort("[KERNEL-MEMORIA] Error al realizar el handshake. Se esperaba %d, se recibió %d", RESPUESTA_CONEXION_KERNEL_MEMORIA, paquete->codigo_operacion);
+    }
+    destruir_paquete(paquete);
+    log_trace(logger, "[KERNEL-MEMORIA] Handshake con memoria completado!");
+
     return socket;
 }
 
@@ -198,6 +208,7 @@ bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_CREACION_PROCESO_EN_MEMORIA) {
         log_error(
@@ -243,6 +254,7 @@ bool _comunicacion_con_memoria_para_rehidratar_proceso(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL) {
         log_error(
@@ -289,6 +301,7 @@ void _ingresar_procesos_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * loc
     } else {
         mutex_unlock_or_error(lock);
     }
+    ejecutar_procesos_si_es_posible();
 }
 
 void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
@@ -309,6 +322,7 @@ void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * loc
     } else {
         mutex_unlock_or_error(lock);
     }
+    ejecutar_procesos_si_es_posible();
 }
 
 /*
@@ -325,10 +339,9 @@ void _registrar_proceso_globalmente(pcb_t * proceso) {
     list_add(procesos, proceso);
     mutex_unlock_or_error(&lock_lista_procesos);
 
-    if (sem_wait(&procesos_pendientes) != 0) {
-        // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
-        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al registrar el nuevo proceso [%d] como pendiente en el semaforo.  Error: %s", proceso->pid, strerror(errno));
-    }
+    mutex_lock_or_error(&lock_cantidad_procesos_pendientes);
+    cantidad_procesos_pendientes++;
+    mutex_unlock_or_error(&lock_cantidad_procesos_pendientes);
 }
 
 void _destruir_estructuras_proceso(pcb_t * proceso) {
@@ -357,6 +370,7 @@ bool _solicitar_a_memoria_destruccion_proceso(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_DESTRUCCION_PROCESO) {
         log_error(
@@ -410,15 +424,21 @@ void _manejar_finalizacion_proceso(pcb_t * proceso) {
         proceso->me[6],
         proceso->mt[6]);
 
-    if (sem_post(&procesos_pendientes) != 0) {
-        // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
-        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al registrar la finalizacion del proceso [%d] en el semaforo global de procesos pendientes. Error: %s", proceso->pid, strerror(errno));
-    }
+    mutex_lock_or_error(&lock_lista_procesos);
     if (list_remove_element(procesos, proceso)) {
         _destruir_estructuras_proceso(proceso);
     } else {
         log_warning(logger, "[KERNEL-PROCESOS] No se ha encontrado el proceso [PID: %d] que debia ser eliminado en la lista global de procesos", proceso->pid);
     }
+    mutex_unlock_or_error(&lock_lista_procesos);
+
+    pthread_mutex_lock(&lock_cantidad_procesos_pendientes);
+    cantidad_procesos_pendientes--;
+    if (cantidad_procesos_pendientes == 0) {
+        log_trace(logger, "[KERNEL-PROCESOS] No hay más procesos pendientes. Se procedera con la finalización del sistema");
+        sem_post_or_error(&hay_procesos_pendientes);
+    }
+    pthread_mutex_unlock(&lock_cantidad_procesos_pendientes);
 }
 /*
  _____ ___ _____ ___
@@ -537,6 +557,7 @@ bool _comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_ENVIO_PROCESO_A_SWAP) {
         log_error(
@@ -579,11 +600,11 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     mutex_lock_or_error(&(pcb->lock_estado));
     if (pcb->estado == BLOCKED) {
         cambiar_estado(pcb, SUSP_BLOCKED);
-        mutex_unlock_or_error(&(pcb->lock_estado));
         if (!_comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb)) {
             // TODO: Verificar si debemos abortar
             log_error(logger, "[KERNEL-PROCESOS] La memoria no ha podido enviar el proceso a SWAP");
         }
+        mutex_unlock_or_error(&(pcb->lock_estado));
         (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
     } else {
         mutex_unlock_or_error(&(pcb->lock_estado));
