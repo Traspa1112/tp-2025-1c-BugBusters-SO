@@ -109,17 +109,16 @@ void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
+    if (proceso == NULL) {
+        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %u, se presume rezagado y se ignora", pid_original);
+        pthread_exit(NULL);
+    }
+
     pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento leer en espacio de memoria más alla del frame solicitado");
-        return NULL;
-    }
-
-    if (proceso == NULL) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento leer el espacio de usuario de un proceso que no se creo");
         return NULL;
     }
 
@@ -147,17 +146,16 @@ void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
+    if (proceso == NULL) {
+        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %u, se presume rezagado y se ignora", pid_original);
+        pthread_exit(NULL);
+    }
+
     pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento escribir en espacio de memoria más alla del frame solicitado");
-        return;
-    }
-
-    if (proceso == NULL) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no se creo");
         return;
     }
 
@@ -184,13 +182,12 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
-
     if (proceso == NULL) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de un proceso que no se creo");
-        return UINT32_MAX;
+        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %u, se presume rezagado y se ignora", pid_original);
+        pthread_exit(NULL);
     }
+
+    pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if (!proceso->esta_en_memoria) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
@@ -229,13 +226,12 @@ char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
-
     if (proceso == NULL) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la instruccion de un proceso que no se creo");
-        return NULL;
+        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %u, se presume rezagado y se ignora", pid_original);
+        pthread_exit(NULL);
     }
+
+    pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if (!proceso->esta_en_memoria) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
@@ -478,8 +474,8 @@ void liberar_proceso(char * pid, t_destructor_proceso destructor) {
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
 
     if (proceso == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento liberar un proceso que no está creado");
-        return;
+        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %s, se presume rezagado y se ignora", pid);
+        pthread_exit(NULL);
     }
 
     // Logueo las metricas
@@ -579,13 +575,12 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
     char * pid = int_a_cadena(pid_original);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
-
     if (proceso == NULL) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento hacer memoory dump de un proceso que no se creo");
-        return;
+        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %u, se presume rezagado y se ignora", pid_original);
+        pthread_exit(NULL);
     }
+
+    pthread_mutex_lock(&(proceso->mtx_proceso));
 
     // Obtengo la timestamp y creo el nombre del archivo
     char * timestamp = obtener_timestamp();
