@@ -36,7 +36,7 @@ int main(int argc, char * argv[]) {
     }
 
     char * nombre = argv[1];
-    log_info(logger, "Se recibio el nombre: %s", nombre);
+    log_trace(logger, "Se recibio el nombre: %s", nombre);
 
     t_buffer * buffer = buffer_create(sizeof(uint32_t) + string_length(nombre) + 1);
     buffer_add_string(buffer, nombre);
@@ -71,7 +71,7 @@ int main(int argc, char * argv[]) {
         operacion.tiempo = buffer_read_uint32(paquete_recibido->buffer);
         destruir_paquete(paquete_recibido);
 
-        log_info(logger, "## PID: %d - Inicio de IO - Tiempo: %d", operacion.pid, operacion.tiempo);
+        log_info(logger, "## PID: %u - Inicio de IO - Tiempo: %u", operacion.pid, operacion.tiempo);
         usleep(operacion.tiempo);
 
         t_buffer * buffer = buffer_create(sizeof(uint32_t));
@@ -87,7 +87,7 @@ int main(int argc, char * argv[]) {
 
         destruir_paquete(paquete_enviado);
 
-        log_info(logger, "## PID: %d - Fin de IO", operacion.pid);
+        log_info(logger, "## PID: %u - Fin de IO", operacion.pid);
     }
 
     liberar();

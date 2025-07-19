@@ -201,7 +201,7 @@ void * manejar_conexion_inicial_io(void * _socket) {
         log_error_and_abort(logger, "[KERNEL-IO]: Se ha producido un error al registrar la instancia del modulo de IO %s como disponible en el semaforo. Error: %s", nombre_modulo, strerror(errno));
     }
 
-    log_info(logger, "Dispositivo IO conectado: %s", nombre_modulo);
+    log_trace(logger, "Dispositivo IO conectado: %s", nombre_modulo);
     free(nombre_modulo);
     return NULL;
 }

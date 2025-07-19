@@ -42,10 +42,11 @@ bool obtener_nro_marco(uint32_t pid, uint32_t nro_pagina, uint32_t * nro_marco) 
         if (!operacion_exitosa) {
             return false;
         }
-        tlb_guardar_marco(nro_pagina, nro_marco);
+
+        tlb_guardar_marco(nro_pagina, *nro_marco);
     }
 
-    log_info(logger, "PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid, nro_pagina, *nro_marco);
+    log_info(logger, "PID: %u - OBTENER MARCO - Página: %u - Marco: %u", pid, nro_pagina, *nro_marco);
 
     return true;
 }

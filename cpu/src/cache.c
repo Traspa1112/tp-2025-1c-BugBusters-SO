@@ -129,9 +129,9 @@ entrada_cache_t * cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marc
         victima = cache_buscar_victima();
 
         if (victima->bit_modificado) {
-            log_info(logger, "PID: %d - Memory Update - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+            log_info(logger, "PID: %u - Memory Update - Pagina: %u - Frame: %u", victima->pid, victima->pagina, victima->contenido);
             uint32_t nro_marco;
-            // TODO: Tal vez esté bueno que esto devuelva un bool indicando si fue exitoso o no.
+
             bool operacion_exitosa = obtener_nro_marco_memoria(pid, pagina, &nro_marco);
             if (!operacion_exitosa) {
                 log_error(logger, "[CPU] - Error al obtener el número de marco para escribir en memoria física al reemplazar una entrada de la caché. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
@@ -156,7 +156,7 @@ entrada_cache_t * cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marc
     victima->bit_modificado = false;
     victima->bit_presencia = true;
 
-    log_info(logger, "PID: %d - Cache Add - Pagina: %d", pid, pagina);
+    log_info(logger, "PID: %u - Cache Add - Pagina: %u", pid, pagina);
     return victima;
 }
 
@@ -168,11 +168,11 @@ entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
     entrada_cache_t * entrada = cache_buscar_entrada(pid, nro_pagina);
     if (entrada != NULL) {
         entrada->bit_uso = true;
-        log_info(logger, "PID: %d - Cache Hit - Pagina: %d", pid, nro_pagina);
+        log_info(logger, "PID: %u - Cache Hit - Pagina: %u", pid, nro_pagina);
         return entrada->contenido;
     }
 
-    log_info(logger, "PID: %d - Cache Miss - Pagina: %d", pid, nro_pagina);
+    log_info(logger, "PID: %u - Cache Miss - Pagina: %u", pid, nro_pagina);
 
     uint32_t * nro_marco;
     bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);

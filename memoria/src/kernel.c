@@ -52,7 +52,7 @@ void nuevo_proceso(int socket, t_paquete * paquete) {
     if (exito) {
         log_info(logger, "## PID: %u - Proceso Creado - Tamaño: %u", pid, tamanio);
     } else {
-        log_info(logger, "## PID: %u - No se pudo crear proceso - Tamaño: %u", pid, tamanio);
+        log_trace(logger, "## PID: %u - No se pudo crear proceso - Tamaño: %u", pid, tamanio);
     }
 }
 
@@ -92,9 +92,9 @@ void suspender_proceso(int socket, t_paquete * paquete) {
     enviar_paquete_confirmacion_kernel(socket, pid, exito, RESPUESTA_ENVIO_PROCESO_A_SWAP);
 
     if (exito) {
-        log_info(logger, "## PID: %u - Proceso suspendido", pid);
+        log_trace(logger, "## PID: %u - Proceso suspendido", pid);
     } else {
-        log_info(logger, "## PID: %u - No se pudo suspender el proceso", pid);
+        log_trace(logger, "## PID: %u - No se pudo suspender el proceso", pid);
     }
 }
 
@@ -107,9 +107,9 @@ void dessuspender_proceso(int socket, t_paquete * paquete) {
     enviar_paquete_confirmacion_kernel(socket, pid, exito, RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL);
 
     if (exito) {
-        log_info(logger, "## PID: %u - Proceso des-suspendido", pid);
+        log_trace(logger, "## PID: %u - Proceso des-suspendido", pid);
     } else {
-        log_info(logger, "## PID: %u - No se pudo des-suspender el proceso", pid);
+        log_trace(logger, "## PID: %u - No se pudo des-suspender el proceso", pid);
     }
 }
 

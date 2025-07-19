@@ -67,7 +67,7 @@ bool tlb_obtener_nro_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
 
     tlb_entry_t * entrada = (tlb_entry_t *)dictionary_get(tlb, obtener_id_entrada(pagina, id));
     if (entrada == NULL) {
-        log_info(logger, "PID: %d - TLB MISS - Pagina: %d", pid, pagina);
+        log_info(logger, "PID: %u - TLB MISS - Pagina: %u", pid, pagina);
         return false;
     }
 
@@ -75,7 +75,7 @@ bool tlb_obtener_nro_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
 
     *marco = entrada->marco;
 
-    log_info(logger, "PID: %d - TLB HIT - Pagina: %d", pid, pagina);
+    log_info(logger, "PID: %u - TLB HIT - Pagina: %u", pid, pagina);
     return true;
 }
 

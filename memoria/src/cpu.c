@@ -91,7 +91,7 @@ void acceso_tabla_paginas(int socket, t_paquete * paquete) {
 
     buffer_add_uint32(buffer, frame);
 
-    log_info(logger, "## PID: %u - Lectura de tabla de paginas", pid);
+    log_trace(logger, "## PID: %u - Lectura de tabla de paginas", pid);
 
     t_paquete * paquete_respuesta = crear_paquete(RESPUESTA_ACCESO_TABLA_PAGINAS, buffer);
     ssize_t bytes_enviados = enviar_paquete(socket, paquete_respuesta, 0);
