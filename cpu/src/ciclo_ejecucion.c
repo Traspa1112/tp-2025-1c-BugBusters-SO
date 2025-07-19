@@ -131,7 +131,6 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         log_info(logger, "## PID: %d - Ejecutando: WRITE - %s, %s", pid_actual, list_get(instruccion->argumentos, 0), list_get(instruccion->argumentos, 1));
 
         escribir_en_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), list_get(instruccion->argumentos, 1));
-        // FIXME: Falta implementar los logs correspondientes
         break;
     }
 }
