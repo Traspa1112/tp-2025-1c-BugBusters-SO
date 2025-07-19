@@ -194,9 +194,9 @@ int inicializar_conexion_memoria() {
     return socket;
 }
 
-void finalizar_sistema_memoria(){
+void finalizar_sistema_memoria() {
     int socket = crear_conexion(ip_memoria, puerto_memoria);
-    if(!enviar_handshake(socket, SHUTDOWN_MEMORIA)){
+    if (!enviar_handshake(socket, SHUTDOWN_MEMORIA)) {
         log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a memoria con FD socket %d", socket);
     }
     cerrar_conexion(socket);
@@ -608,7 +608,7 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     int tiempo_suspension = config_get_int_value(config, config_tiempo_suspension);
 
     // Esperamos el tiempo configurado y luego reevaluamos el estado del proceso. Si sigue bloqueado, lo suspendemos
-    usleep(tiempo_suspension);
+    usleep(tiempo_suspension * 1000);
 
     mutex_lock_or_error(&(pcb->lock_estado));
     if (pcb->estado == BLOCKED) {
