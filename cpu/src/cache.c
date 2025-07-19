@@ -118,15 +118,15 @@ entrada_cache_t * cache_buscar_entrada(uint32_t pid, uint32_t pagina) {
 }
 
 bool bajar_a_memoria(uint32_t pid, uint32_t pagina, void * contenido) {
-    log_info(logger, "PID: %u - Memory Update - Pagina: %u", victima->pid, victima->pagina);
+    log_info(logger, "PID: %u - Memory Update - Pagina: %u", pid, pagina);
     uint32_t nro_marco;
 
-    bool operacion_exitosa = obtener_nro_marco_memoria(pid, pagina, &nro_marco);
+    bool operacion_exitosa = obtener_nro_marco(pid, pagina, &nro_marco);
     if (!operacion_exitosa) {
-        log_error(logger, "[CPU] - Error al obtener el número de marco para escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", victima->pid, victima->pagina);
+        log_error(logger, "[CPU] - Error al obtener el número de marco para escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", pid, pagina);
         return NULL;
     }
-    return memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
+    return memoria_fisica_escribir_marco(pid, nro_marco, contenido);
 }
 
 entrada_cache_t * cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marco) {
@@ -177,7 +177,7 @@ entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
 
     log_info(logger, "PID: %u - Cache Miss - Pagina: %u", pid, nro_pagina);
 
-    uint32_t * nro_marco;
+    uint32_t nro_marco;
     bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
     if (!operacion_exitosa) {
         return NULL;
@@ -199,7 +199,7 @@ entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
 
 bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t desplazamiento, char * fuente_datos, uint32_t cantidad_datos) {
     if (!cache) {
-        uint32_t * nro_marco;
+        uint32_t nro_marco;
         bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
         if (!operacion_exitosa) {
             return false;
@@ -244,7 +244,7 @@ bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro
         return false;
     }
     if (!cache) {
-        uint32_t * nro_marco;
+        uint32_t nro_marco;
         bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
         if (!operacion_exitosa) {
             return false;
@@ -281,7 +281,7 @@ char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t 
         return NULL;
     }
     if (!cache) {
-        uint32_t * nro_marco;
+        uint32_t nro_marco;
         bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
         if (!operacion_exitosa) {
             return NULL;
@@ -308,7 +308,7 @@ char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t 
 
 char * leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina) {
     if (!cache) {
-        uint32_t * nro_marco;
+        uint32_t nro_marco;
         bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
         if (!operacion_exitosa) {
             return false;
@@ -342,8 +342,8 @@ void eliminar_entradas_cache() {
         entrada_cache_t * entrada = &cache->entradas[i];
         if (entrada->bit_modificado) {
             if (!bajar_a_memoria(entrada->pid, entrada->pagina, entrada->contenido)) {
+                //TODO Solo log_error o tambien abortar?
                 log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", entrada->pid, entrada->pagina);
-                return NULL;
             }
         }
         entrada->bit_presencia = false;

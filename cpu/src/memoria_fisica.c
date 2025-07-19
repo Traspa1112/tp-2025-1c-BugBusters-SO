@@ -228,7 +228,7 @@ bool memoria_fisica_leer(uint32_t pid, uint32_t nro_marco, uint32_t desplazamien
     destruir_paquete(paquete);
 
     if (enviados <= 0) {
-        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de lectura de datos:  PID %u - Direccion: %u:%u (leyendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio);
+        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de lectura de datos:  PID %u - Direccion: %u:%u (leyendo %u bytes)", pid, nro_marco, desplazamiento, tamanio);
         cerrar_conexion(socket);
         return false;
     }
@@ -236,12 +236,12 @@ bool memoria_fisica_leer(uint32_t pid, uint32_t nro_marco, uint32_t desplazamien
     paquete = recibir_paquete(socket);
     cerrar_conexion(socket);
     if (paquete == NULL) {
-        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de lectura. PID %u - Direccion: %u:%u (leyendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio);
+        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de lectura. PID %u - Direccion: %u:%u (leyendo %u bytes)", pid, nro_marco, desplazamiento, tamanio);
         return false;
     }
 
     if (paquete->codigo_operacion != RESPUESTA_LECTURA_USUARIO) {
-        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %u - Direccion: %u:%u (leyendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio);
+        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %u - Direccion: %u:%u (leyendo %u bytes)", pid, nro_marco, desplazamiento, tamanio);
         destruir_paquete(paquete);
         return false;
     }
@@ -281,7 +281,7 @@ bool memoria_fisica_leer_marco(uint32_t pid, uint32_t nro_marco, char * data) {
     destruir_paquete(paquete);
 
     if (enviados <= 0) {
-        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de lectura de datos:  PID %u - Direccion: %u:0 (leyendo %ld bytes)", pid, nro_marco, tamanio_pagina);
+        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de lectura de datos:  PID %u - Direccion: %u:0 (leyendo %u bytes)", pid, nro_marco, tamanio_pagina);
         cerrar_conexion(socket);
         return false;
     }
@@ -290,12 +290,12 @@ bool memoria_fisica_leer_marco(uint32_t pid, uint32_t nro_marco, char * data) {
     cerrar_conexion(socket);
 
     if (paquete == NULL) {
-        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de lectura. PID %u - Direccion: %u:0 (leyendo %ld bytes)", pid, nro_marco, tamanio_pagina);
+        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de lectura. PID %u - Direccion: %u:0 (leyendo %u bytes)", pid, nro_marco, tamanio_pagina);
         return false;
     }
 
     if (paquete->codigo_operacion != RESPUESTA_LECTURA_PAGINA_COMPLETA) {
-        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %u - Direccion: %u:0 (leyendo %ld bytes)", pid, nro_marco, tamanio_pagina);
+        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %u - Direccion: %u:0 (leyendo %u bytes)", pid, nro_marco, tamanio_pagina);
         destruir_paquete(paquete);
         return false;
     }
