@@ -333,9 +333,9 @@ void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * loc
 
     if (proceso_aceptado != NULL && solicitud_a_memoria(proceso_aceptado)) {
         list_remove(lista, 0);
-        mutex_unlock_or_error(lock);
 
         cambiar_estado_con_lock(proceso_aceptado, READY);
+        mutex_unlock_or_error(lock);
         planificador_corto_plazo.manejar_proceso_listo(proceso_aceptado);
 
         _ingresar_procesos_si_es_posible_pmcp(lista, lock, solicitud_a_memoria);
@@ -855,8 +855,12 @@ planificador_corto_plazo_t planificador_corto_plazo_sjf = {
 |____/|_| \_\|_|
 */
 
-bool _esta_en_ejecucion(void * proceso) {
-    return ((pcb_t *)proceso)->estado == EXEC;
+bool _esta_en_ejecucion(void * _proceso) {
+    pcb_t * proceso = (pcb_t *)_proceso;
+    mutex_lock_or_error(&(proceso->lock_estado));
+    bool resultado = proceso->estado == EXEC;
+    mutex_unlock_or_error(&(proceso->lock_estado));
+    return resultado;
 }
 
 double _obtener_estimacion_restante(pcb_t * proceso, struct timeval * tiempo_actual) {
