@@ -182,7 +182,7 @@ entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
     if (!operacion_exitosa) {
         return NULL;
     }
-    char * datos_leidos = malloc(tamanio_pagina + 1);
+    char * datos_leidos = malloc(tamanio_pagina);
     if (datos_leidos == NULL) {
         log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
     }
@@ -286,7 +286,7 @@ char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t 
         if (!operacion_exitosa) {
             return NULL;
         }
-        char * datos_leidos = malloc(cantidad_datos + 1);
+        char * datos_leidos = malloc(cantidad_datos);
         if (datos_leidos == NULL) {
             log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
         }
@@ -302,7 +302,11 @@ char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t 
             return NULL;
         }
         char * marco = entrada->contenido;
-        return strndup(marco + desplazamiento, cantidad_datos);
+        char * datos_leidos = malloc(cantidad_datos);
+        if (datos_leidos == NULL) {
+            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+        }
+        return memcpy(datos_leidos, marco + desplazamiento, cantidad_datos);
     }
 }
 
@@ -313,7 +317,7 @@ char * leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_p
         if (!operacion_exitosa) {
             return false;
         }
-        char * datos_leidos = malloc(tamanio_pagina + 1);
+        char * datos_leidos = malloc(tamanio_pagina);
         if (datos_leidos == NULL) {
             log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
         }
@@ -329,7 +333,11 @@ char * leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_p
             return NULL;
         }
         char * marco = entrada->contenido;
-        return string_duplicate(marco);
+        char * datos_leidos = malloc(tamanio_pagina);
+        if (datos_leidos == NULL) {
+            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+        }
+        return memcpy(datos_leidos, marco, tamanio_pagina);
     }
 }
 

@@ -45,7 +45,7 @@ char * leer_de_memoria(uint32_t pid, uint32_t direccion_logica, uint32_t longitu
             return NULL;
         }
         // Appendeamos el bloque de datos obtenido al total de datos_leidos
-        strcat(datos_leidos, buffer);
+        memcpy(datos_leidos + cant_datos_leidos, buffer, tamanio_pagina - desplazamiento);
         free(buffer);
         cant_datos_leidos += tamanio_pagina - desplazamiento;
     }
@@ -56,7 +56,7 @@ char * leer_de_memoria(uint32_t pid, uint32_t direccion_logica, uint32_t longitu
             return NULL;
         }
         // Appendeamos el bloque de datos obtenido al total de datos_leidos
-        strcat(datos_leidos, buffer);
+        memcpy(datos_leidos + cant_datos_leidos, buffer, tamanio_pagina);
         free(buffer);
         cant_datos_leidos += tamanio_pagina;
     }
@@ -67,7 +67,8 @@ char * leer_de_memoria(uint32_t pid, uint32_t direccion_logica, uint32_t longitu
             return NULL;
         }
         // Appendeamos el bloque de datos obtenido al total de datos_leidos
-        strcat(datos_leidos, buffer);
+        memcpy(datos_leidos + cant_datos_leidos, buffer, longitud - cant_datos_leidos);
+
         free(buffer);
     }
     return datos_leidos;
