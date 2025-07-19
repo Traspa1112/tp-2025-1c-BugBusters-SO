@@ -887,15 +887,17 @@ void _plan_cp_mpl_srt(pcb_t * proceso) {
 
     mutex_lock_or_error(&lock_procesos_listos);
     list_add_sorted(procesos_listos, proceso, _tiene_menor_estimacion_actual);
-    mutex_unlock_or_error(&lock_procesos_listos);
-
-    mutex_lock_or_error(&lock_procesos_listos);
+    //mutex_unlock_or_error(&lock_procesos_listos);
+    //TODO: Revisar si sería correcto sacar el unlock y lock que están pegados
+    //mutex_lock_or_error(&lock_procesos_listos);
     mutex_lock_or_error(&lock_cpus);
     struct timeval tiempo_actual;
     clock_gettime(CLOCK_REALTIME, &tiempo_actual);
-    pcb_t * proceso_menor_rafaga_restante = obtener_menor_rafaga_restante();
-    if (!hay_cpus_libres() && proceso->estimacion_actual < _obtener_estimacion_restante(proceso_menor_rafaga_restante, &tiempo_actual)) {
-        desalojar_proceso(proceso_menor_rafaga_restante);
+    if(hay_cpus_conectados() && !hay_cpus_libres()){
+        pcb_t * proceso_menor_rafaga_restante = obtener_menor_rafaga_restante();
+        if (proceso->estimacion_actual < _obtener_estimacion_restante(proceso_menor_rafaga_restante, &tiempo_actual)) {
+            desalojar_proceso(proceso_menor_rafaga_restante);
+        }
     }
     mutex_unlock_or_error(&lock_procesos_listos);
     mutex_unlock_or_error(&lock_cpus);

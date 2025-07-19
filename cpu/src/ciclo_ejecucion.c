@@ -1,27 +1,34 @@
 #include <ciclo_ejecucion.h>
 
 sem_t sem_interrupcion_esperando_ser_atendida;
-pthread_mutex_t lock_flag_interrupcion_pendiente;
-bool interrupcion_pendiente = false;
+pthread_mutex_t lock_pid_interrupcion_pendiente;
+int pid_interrupcion_pendiente = -1;
 
 uint32_t pid_actual = -1;
 uint32_t pc_actual = -1;
 
 void inicializar_semaforos_ciclo_ejecucion() {
     sem_init_or_error(&sem_interrupcion_esperando_ser_atendida, 0, 0);
-    mutex_init_or_error(&lock_flag_interrupcion_pendiente);
+    mutex_init_or_error(&lock_pid_interrupcion_pendiente);
 }
 
 t_paquete * check_interrupts() {
     t_paquete * respuesta_interrupcion = NULL;
-    mutex_lock_or_error(&lock_flag_interrupcion_pendiente);
-    if (interrupcion_pendiente) {
-        t_buffer * buffer_respuesta = buffer_create(sizeof(uint32_t));
-        buffer_add_uint32(buffer_respuesta, pid_actual);
-        respuesta_interrupcion = crear_paquete(CPU_INTERRUPCION, buffer_respuesta);
+    mutex_lock_or_error(&lock_pid_interrupcion_pendiente);
+    if (pid_interrupcion_pendiente > -1) {
+        // Solo desalojo si el PID al que le pidieron la interrupción es el mismo que en el que está ejecutando
+        if (pid_interrupcion_pendiente == pid_actual) {
+            t_buffer * buffer_respuesta = buffer_create(sizeof(uint32_t));
+            buffer_add_uint32(buffer_respuesta, pid_actual);
+            respuesta_interrupcion = crear_paquete(CPU_INTERRUPCION, buffer_respuesta);
+        } else {
+            log_warning(logger, "[CICLO-EJECUCION] La interrupción que estaba pendiente pertenecía a otro proceso, será ignorada. PID Actual: %u, PID Interrupcion solicitada: %u", pid_actual, pid_interrupcion_pendiente);
+        }
+        // Guardamos un -1 para indicar que la interrupción fue atendida
+        pid_interrupcion_pendiente = -1;
         sem_post_or_error(&sem_interrupcion_esperando_ser_atendida);
     }
-    mutex_unlock_or_error(&lock_flag_interrupcion_pendiente);
+    mutex_unlock_or_error(&lock_pid_interrupcion_pendiente);
     return respuesta_interrupcion;
 }
 
@@ -161,5 +168,7 @@ t_paquete * ejecutar_proceso(uint32_t pid, uint32_t pc) {
 
     // TODO: Limpiar TLB y Cache si corresponde
     eliminar_entradas_cache();
+    // Volvemos a dejar un PID inválido en caso de que llegue una interrupción rezagada
+    pid_actual = -1;
     return respuesta_kernel;
 }

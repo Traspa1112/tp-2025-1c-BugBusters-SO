@@ -17,8 +17,8 @@ typedef struct {
 } instruccion_decodificada_t;
 
 extern sem_t sem_interrupcion_esperando_ser_atendida;
-extern pthread_mutex_t lock_flag_interrupcion_pendiente;
-extern bool interrupcion_pendiente;
+extern pthread_mutex_t lock_pid_interrupcion_pendiente;
+extern int pid_interrupcion_pendiente;
 
 extern uint32_t pid_actual;
 extern uint32_t pc_actual;
