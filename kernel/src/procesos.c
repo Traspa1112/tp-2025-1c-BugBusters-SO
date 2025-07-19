@@ -22,14 +22,14 @@ pthread_mutex_t lock_cantidad_procesos_pendientes;
 uint32_t cantidad_procesos_pendientes = 0;
 
 double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_estado) {
-    return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) * 1000.0 + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1000.0;
+    return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1e6;
 }
 
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     log_info(logger, "## (%u) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
     struct timeval tiempo_actual;
-    clock_gettime(CLOCK_REALTIME, &tiempo_actual);
-    proceso->mt[proceso->estado] += _obtener_tiempo_en_estado_actual(&proceso->timestamp_inicio_estado_actual, &tiempo_actual);
+    gettimeofday(&tiempo_actual, NULL);
+    proceso->mt[proceso->estado] += _obtener_tiempo_en_estado_actual(&tiempo_actual, &proceso->timestamp_inicio_estado_actual);
     proceso->me[estado_nuevo] += 1;
     proceso->estado = estado_nuevo;
     proceso->timestamp_inicio_estado_actual = tiempo_actual;
@@ -58,7 +58,7 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
     proceso_nuevo->estado = NEW;
     proceso_nuevo->espacio_memoria = tamanio_proceso;
     proceso_nuevo->tiempo_real_ejecutado_anterior = -1;
-    clock_gettime(CLOCK_REALTIME, &(proceso_nuevo->timestamp_inicio_estado_actual));
+    gettimeofday(&(proceso_nuevo->timestamp_inicio_estado_actual), NULL);
     proceso_nuevo->estimacion_actual = -1;
     proceso_nuevo->pc = 0;
 
@@ -834,7 +834,7 @@ double _obtener_estimacion_restante(pcb_t * proceso, struct timeval * tiempo_act
 
 pcb_t * obtener_menor_rafaga_restante() {
     struct timeval tiempo_actual;
-    clock_gettime(CLOCK_REALTIME, &tiempo_actual);
+    gettimeofday(&tiempo_actual, NULL);
     bool _le_queda_menos_tiempo(void * _proceso1, void * _proceso2) {
         return _obtener_estimacion_restante((pcb_t *)_proceso1, &tiempo_actual) < _obtener_estimacion_restante((pcb_t *)_proceso2, &tiempo_actual);
     }
@@ -887,13 +887,13 @@ void _plan_cp_mpl_srt(pcb_t * proceso) {
 
     mutex_lock_or_error(&lock_procesos_listos);
     list_add_sorted(procesos_listos, proceso, _tiene_menor_estimacion_actual);
-    //mutex_unlock_or_error(&lock_procesos_listos);
-    //TODO: Revisar si sería correcto sacar el unlock y lock que están pegados
-    //mutex_lock_or_error(&lock_procesos_listos);
+    // mutex_unlock_or_error(&lock_procesos_listos);
+    // TODO: Revisar si sería correcto sacar el unlock y lock que están pegados
+    // mutex_lock_or_error(&lock_procesos_listos);
     mutex_lock_or_error(&lock_cpus);
     struct timeval tiempo_actual;
-    clock_gettime(CLOCK_REALTIME, &tiempo_actual);
-    if(hay_cpus_conectados() && !hay_cpus_libres()){
+    gettimeofday(&tiempo_actual, NULL);
+    if (hay_cpus_conectados() && !hay_cpus_libres()) {
         pcb_t * proceso_menor_rafaga_restante = obtener_menor_rafaga_restante();
         if (proceso->estimacion_actual < _obtener_estimacion_restante(proceso_menor_rafaga_restante, &tiempo_actual)) {
             desalojar_proceso(proceso_menor_rafaga_restante);
