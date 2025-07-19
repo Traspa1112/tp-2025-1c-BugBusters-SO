@@ -168,9 +168,12 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
             switch (paquete_respuesta_cpu->codigo_operacion) {
             case CPU_INTERRUPCION: {
                 // Liberamos a la CPU
+
+                mutex_lock_or_error(&lock_cpus);
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
                 mutex_unlock_or_error(&(datos->cpu->lock_estado));
+                mutex_unlock_or_error(&lock_cpus);
 
                 cambiar_estado_con_lock(datos->proceso, READY);
                 planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
@@ -181,9 +184,11 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
             case CPU_FINALIZO_PROC: {
                 log_info(logger, "## (%u) - Solicitó syscall: EXIT", datos->proceso->pid);
                 // Liberamos a la CPU
+                mutex_lock_or_error(&lock_cpus);
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
                 mutex_unlock_or_error(&(datos->cpu->lock_estado));
+                mutex_unlock_or_error(&lock_cpus);
 
                 cambiar_estado_con_lock(datos->proceso, EXIT);
                 planificador_largo_plazo.manejar_proceso_finalizado(datos->proceso);
@@ -196,9 +201,11 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 uint32_t tiempo_io = buffer_read_uint32(paquete_respuesta_cpu->buffer);
 
                 // Liberamos a la CPU
+                mutex_lock_or_error(&lock_cpus);
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
                 mutex_unlock_or_error(&(datos->cpu->lock_estado));
+                mutex_unlock_or_error(&lock_cpus);
 
                 usar_io(datos->proceso, nombre_dispositivo, tiempo_io);
                 free(nombre_dispositivo);
@@ -219,9 +226,12 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 log_trace(logger, "## (%u) - Bloqueado por DUMP_MEMORY", datos->proceso->pid);
 
                 // Liberamos a la CPU
+                mutex_lock_or_error(&lock_cpus);
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
                 mutex_unlock_or_error(&(datos->cpu->lock_estado));
+                mutex_unlock_or_error(&lock_cpus);
+
                 ejecucion_finalizada = true;
 
                 planificador_mediano_plazo.manejar_proceso_bloqueado(datos->proceso);
