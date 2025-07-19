@@ -144,7 +144,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
 
         t_paquete * paquete = crear_paquete(SOLICITUD_EJECUCION_CPU, buffer);
 
-        ssize_t bytes_enviados = enviar_paquete(datos->cpu->socket_dispatch, paquete, NULL);
+        ssize_t bytes_enviados = enviar_paquete(datos->cpu->socket_dispatch, paquete, 0);
         destruir_paquete(paquete);
 
         if (bytes_enviados <= 0) {
@@ -215,7 +215,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
             case CPU_SYSCALL_DM: {
                 log_info(logger, "## (%u) - Solicitó syscall: DUMP_MEMORY", datos->proceso->pid);
                 cambiar_estado_con_lock(datos->proceso, BLOCKED);
-                log_trace("## (%u) - Bloqueado por DUMP_MEMORY", datos->proceso->pid);
+                log_trace(logger, "## (%u) - Bloqueado por DUMP_MEMORY", datos->proceso->pid);
 
                 // Liberamos a la CPU
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
@@ -231,7 +231,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
 
                 t_paquete * paquete = crear_paquete(SOLICITUD_MEMORY_DUMP, buffer);
 
-                ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+                ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
                 destruir_paquete(paquete);
 
                 if (bytes_enviados <= 0) {

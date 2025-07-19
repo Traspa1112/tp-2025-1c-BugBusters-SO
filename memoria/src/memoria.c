@@ -103,7 +103,7 @@ void finalizar_memoria() {
  \______/ |__/       \______/
 */
 
-char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido) {
+void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
@@ -131,15 +131,14 @@ char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
 
     proceso->metricas->lecturas_memoria++;
 
-    char * memoria_a_leer = ((char *)calcular_puntero_con_frame(frame)) + offset;
-    char * aux = malloc(longitud_contenido + 1);
-    *aux = '\0';
-    strncat(aux, memoria_a_leer, longitud_contenido);
+    void * lectura = malloc(longitud_contenido);
+
+    memcpy(lectura, calcular_puntero_con_frame(frame) + offset, longitud_contenido);
     pthread_mutex_unlock(&(proceso->mtx_proceso));
 
     espero_retardo_memoria();
 
-    return aux;
+    return lectura;
 }
 
 void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido) {

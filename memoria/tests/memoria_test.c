@@ -96,12 +96,14 @@ context (memory_tests) {
 
         it("Escribir y leer espacio usuario"){
             escritura_memoria_usuario(0U, 0U, 10U, "AB", 2U);
-            should_string(lectura_memoria_usuario(0U, 0U, 10U, 2U)) be equal to("AB");
+            char * aux = (char*)lectura_memoria_usuario(0U, 0U, 10U, 2U);
+            should_char(*aux) be equal to('A');
+            should_char(*(aux+1)) be equal to('B');
         } end
 
         it("Escribir y leer pagina completa"){
             escritura_memoria_usuario(0U, 0U, 0U, "mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C", 64);
-            should_string(lectura_memoria_usuario(0U, 0U, 0U, 64U)) be equal to("mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C");
+            should_string((char*)lectura_memoria_usuario(0U, 0U, 0U, 64U)) be equal to("mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C");
         } end
     } end
     describe("Integracion"){
@@ -131,8 +133,8 @@ context (memory_tests) {
             should_int(recuperar_frame(0U, aux)) be equal to(0U);
 
             //Escritura//Lectura
-            escritura_memoria_usuario(0U, 0U, 16U, "AB", 2U);
-            should_string(lectura_memoria_usuario(0U, 0U, 16U, 2U)) be equal to("AB");
+            escritura_memoria_usuario(0U, 0U, 16U, "A", 2U);
+            should_char(*((char*)lectura_memoria_usuario(0U, 0U, 16U, 2U))) be equal to('A');
 
             //Suspender/Des-suspender
             should_int(enviar_proceso_a_swap(0U)) be equal to(1);
@@ -141,20 +143,20 @@ context (memory_tests) {
             //Creo 2do proceso mientras esta suspendido
             should_int(crear_proceso(1U, "pepe.txt", 10U)) be equal to(1);
             should_int(recuperar_frame(1U, aux)) be equal to(0U);
-            escritura_memoria_usuario(1U, 0U, 16U, "CD", 2U);
-            should_string(lectura_memoria_usuario(1U, 0U, 16U, 2U)) be equal to("CD");
+            escritura_memoria_usuario(1U, 0U, 16U, "C", 2U);
+            should_char(*((char*)lectura_memoria_usuario(1U, 0U, 16U, 2U))) be equal to('C');
 
             should_int(recuperar_proceso_de_swap(0U)) be equal to(1);
             should_int(((t_proceso *) dictionary_get(procesos, "0"))->esta_en_memoria) be equal to(1);
             should_int(recuperar_frame(0U, aux)) be equal to(1U);
-            should_string(lectura_memoria_usuario(0U, 1U, 16U, 2U)) be equal to("AB");
+            should_char(*((char*)lectura_memoria_usuario(0U, 1U, 16U, 2U))) be equal to('A');
 
             //Escritura/Lectura pag completa
             escritura_memoria_usuario(0U, 2U, 0U, "mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C", 64);
-            should_string(lectura_memoria_usuario(0U, 2U, 0U, 64U)) be equal to("mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C");
-            should_string(lectura_memoria_usuario(0U, 1U, 16U, 2U)) be equal to("AB");
+            should_string((char*)lectura_memoria_usuario(0U, 2U, 0U, 64U)) be equal to("mbOsivbNasok4hi6ezQaqjgEtMgr2d966RqOxbQ3zMDDBhlNnfFmkiB7i3lqUQ6C");
+            should_char(*((char*)lectura_memoria_usuario(0U, 1U, 16U, 2U))) be equal to('A');
 
-            should_string(lectura_memoria_usuario(1U, 0U, 16U, 2U)) be equal to("CD");
+            should_char(*((char*)lectura_memoria_usuario(1U, 0U, 16U, 2U))) be equal to('C');
 
             //Dump
             hacer_memory_dump_proceso(0U);

@@ -162,6 +162,8 @@ void tlb_guardar_marco(uint32_t pagina, uint32_t marco) {
     guardar_marco(pagina, marco);
 }
 
-void tlb_limpiar(void) {
-    dictionary_clean_and_destroy_elements(tlb, free);
+void tlb_limpiar() {
+    if (tlb_habilitada()) {
+        dictionary_clean_and_destroy_elements(tlb, free);
+    }
 }

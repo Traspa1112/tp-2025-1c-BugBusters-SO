@@ -95,5 +95,6 @@ void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo);
 void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso);
 void leer_configuracion_memoria();
 void finalizar_sistema_memoria();
+int inicializar_conexion_memoria();
 
 #endif

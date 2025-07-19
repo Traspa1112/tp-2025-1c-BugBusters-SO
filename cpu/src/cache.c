@@ -198,7 +198,7 @@ entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
 }
 
 bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t desplazamiento, char * fuente_datos, uint32_t cantidad_datos) {
-    if (!cache) {
+    if (!cache->habilitada) {
         uint32_t nro_marco;
         bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
         if (!operacion_exitosa) {
@@ -226,7 +226,7 @@ bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_
 }
 
 bool informar_escritura(uint32_t pid, uint32_t nro_pagina) {
-    if (!cache) {
+    if (!cache->habilitada) {
         return true;
     }
 
@@ -243,7 +243,7 @@ bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro
         log_warning(logger, "[CPU-CACHE] Se ha intentado escribir una página completa con menos datos que el tamaño de página. PID: %u", pid);
         return false;
     }
-    if (!cache) {
+    if (!cache->habilitada) {
         uint32_t nro_marco;
         bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
         if (!operacion_exitosa) {
@@ -280,7 +280,7 @@ char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t 
         log_warning(logger, "[CPU-CACHE] Se están intentando leer más bytes de los que entran en una página. PID: %u", pid);
         return NULL;
     }
-    if (!cache) {
+    if (!cache->habilitada) {
         uint32_t nro_marco;
         bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
         if (!operacion_exitosa) {
@@ -307,7 +307,7 @@ char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t 
 }
 
 char * leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina) {
-    if (!cache) {
+    if (!cache->habilitada) {
         uint32_t nro_marco;
         bool operacion_exitosa = obtener_nro_marco(pid, nro_pagina, &nro_marco);
         if (!operacion_exitosa) {
@@ -342,7 +342,7 @@ void eliminar_entradas_cache() {
         entrada_cache_t * entrada = &cache->entradas[i];
         if (entrada->bit_modificado) {
             if (!bajar_a_memoria(entrada->pid, entrada->pagina, entrada->contenido)) {
-                //TODO Solo log_error o tambien abortar?
+                // TODO Solo log_error o tambien abortar?
                 log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", entrada->pid, entrada->pagina);
             }
         }

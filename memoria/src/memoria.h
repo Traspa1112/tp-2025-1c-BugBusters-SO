@@ -71,7 +71,7 @@ typedef void (*t_destructor_proceso)(t_proceso *);
 
 void inicializar_memoria();
 void finalizar_memoria();
-char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
+void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
 void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
 uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]);
 char * recuperar_instruccion(uint32_t pid_original, uint32_t pc);

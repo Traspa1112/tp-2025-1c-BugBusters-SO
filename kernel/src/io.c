@@ -34,7 +34,7 @@ void * ejecutar_io(void * _instancia) {
 
     t_paquete * paquete = crear_paquete(SOLICITUD_IO, buffer);
 
-    ssize_t bytes_enviados = enviar_paquete(instancia->socket, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(instancia->socket, paquete, 0);
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
@@ -183,7 +183,7 @@ void * manejar_conexion_inicial_io(void * _socket) {
         }
         dictionary_put(modulos_io, nombre_modulo, modulo);
 
-        pthread_create(&(modulo->hilo_evaluador), NULL, ejecutar_io_si_es_posible, modulo);
+        pthread_create(&(modulo->hilo_evaluador), NULL, (void *) ejecutar_io_si_es_posible, modulo);
     }
 
     instancia_io_t * instancia = malloc(sizeof(instancia_io_t));
@@ -215,7 +215,7 @@ void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     }
 
     cambiar_estado_con_lock(pcb, BLOCKED);
-    log_info("## (%u) - Bloqueado por IO: %s", pcb->pid, nombre_io);
+    log_info(logger, "## (%u) - Bloqueado por IO: %s", pcb->pid, nombre_io);
     planificador_mediano_plazo.manejar_proceso_bloqueado(pcb);
 
     proceso_en_espera_t * proceso_en_espera = malloc(sizeof(proceso_en_espera_t));

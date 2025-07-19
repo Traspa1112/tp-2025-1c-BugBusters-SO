@@ -2,10 +2,11 @@
 #define KERNEL_CPU_H
 #include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
-#include <procesos.h>
 #include <utils/comunicaciones.h>
 #include <utils/locks.h>
 #include <utils/logs.h>
+
+#include <procesos.h>
 
 enum Estado_CPU {
     CPU_LIBRE = 0,

@@ -125,7 +125,7 @@ bool memoria_fisica_escribir(uint32_t pid, uint32_t nro_marco, uint32_t desplaza
     ssize_t enviados = enviar_paquete(socket, paquete, 0);
 
     destruir_paquete(paquete);
-    if (enviados != tamanio_datos) {
+    if (enviados <= 0) {
         log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de escritura de datos:  PID %u - Direccion: %u:%u (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
         cerrar_conexion(socket);
         return false;
