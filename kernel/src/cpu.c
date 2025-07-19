@@ -122,7 +122,10 @@ cpu_t * obtener_cpu_disponible() {
         return NULL;
     }
     // Obtenemos la primer CPU libre y la devolvemos
-    return list_get(list_filter(cpus, _esta_libre), 0);
+    t_list * cpus_disponibles = list_filter(cpus, _esta_libre);
+    cpu_t * primer_cpu_disponible = (cpu_t *)list_get(cpus_disponibles, 0);
+    list_destroy(cpus_disponibles);
+    return primer_cpu_disponible;
 }
 
 typedef struct {

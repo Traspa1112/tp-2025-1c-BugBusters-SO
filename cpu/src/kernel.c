@@ -15,6 +15,11 @@ void procesar_despachos() {
 
     while (true) {
         t_paquete * solicitud_ejecucion = recibir_paquete(socket_despachos);
+
+        if (solicitud_ejecucion == NULL) {
+            log_error_and_abort(logger, "[CPU-KERNEL] Error al recibir la solicitud de ejecución");
+        }
+
         if (solicitud_ejecucion->codigo_operacion != SOLICITUD_EJECUCION_CPU) {
             log_error_and_abort(logger, "[CPU-KERNEL] Codigo de operación inválido en la solicitud de ejecución. Se esperaba %d, se recibió %d", SOLICITUD_EJECUCION_CPU, solicitud_ejecucion->codigo_operacion);
         }

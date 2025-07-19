@@ -62,6 +62,7 @@ instruccion_decodificada_t * decode(t_list * datos_en_crudo) {
     instruccion_decodificada->instruccion = instruccion_desde_string(str_instruccion);
     // Como ya le sacamos la posición 0 que contenía la instrucción, lo que resta son los argumentos
     instruccion_decodificada->argumentos = datos_en_crudo;
+    free(str_instruccion);
     return instruccion_decodificada;
 }
 
