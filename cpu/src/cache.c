@@ -172,7 +172,7 @@ entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
     if (entrada != NULL) {
         entrada->bit_uso = true;
         log_info(logger, "PID: %u - Cache Hit - Pagina: %u", pid, nro_pagina);
-        return entrada->contenido;
+        return entrada;
     }
 
     log_info(logger, "PID: %u - Cache Miss - Pagina: %u", pid, nro_pagina);

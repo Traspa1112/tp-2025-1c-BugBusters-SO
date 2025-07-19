@@ -99,7 +99,7 @@ bool conexion_memoria_obtener_nro_marco(uint32_t pid, uint32_t * entradas_tabla_
 }
 
 bool memoria_fisica_escribir(uint32_t pid, uint32_t nro_marco, uint32_t desplazamiento, char * data, uint32_t tamanio_datos) {
-    log_info(logger, "PID: %u - Acción: ESCRIBIR - Dirección Física: %u:%u - Valor: %s", pid, nro_marco, desplazamiento, data);
+    log_info(logger, "PID: %u - Acción: ESCRIBIR - Dirección Física: %u:%u - Valor: %.*s", pid, nro_marco, desplazamiento, tamanio_datos, data);
 
     if (desplazamiento >= tamanio_pagina) {
         log_error(logger, "[MEMORIA-FISICA] Desplazamiento inválido: PID %u - Direccion: %u:%u (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
@@ -155,12 +155,7 @@ bool memoria_fisica_escribir(uint32_t pid, uint32_t nro_marco, uint32_t desplaza
 }
 
 bool memoria_fisica_escribir_marco(uint32_t pid, uint32_t nro_marco, char * data) {
-    log_info(logger, "PID: %u - Acción: ESCRIBIR - Dirección Física: %u:0 - Valor: %s", pid, nro_marco, data);
-    size_t tamanio_datos = strlen(data) + 1;
-    if (tamanio_datos > tamanio_pagina) {
-        log_error(logger, "[MEMORIA-FISICA] Se ha intentado escribir más datos de los que entran en una página. PID: %u, Dirección Física: %u:0, Datos: %s", pid, nro_marco, data);
-        return false;
-    }
+    log_info(logger, "PID: %u - Acción: ESCRIBIR - Dirección Física: %u:0 - Valor: %.*s", pid, nro_marco, tamanio_pagina, data);
 
     t_buffer * buffer = buffer_create(sizeof(uint32_t) * 3 + tamanio_pagina); // PID, Frame, Tamaño + datos
     buffer_add_uint32(buffer, pid);
@@ -175,7 +170,7 @@ bool memoria_fisica_escribir_marco(uint32_t pid, uint32_t nro_marco, char * data
     destruir_paquete(paquete);
 
     if (enviados <= 0) {
-        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de escritura de datos:  PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de escritura de datos:  PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, (int)tamanio_pagina);
         cerrar_conexion(socket);
         return false;
     }
@@ -183,19 +178,19 @@ bool memoria_fisica_escribir_marco(uint32_t pid, uint32_t nro_marco, char * data
     paquete = recibir_paquete(socket);
     cerrar_conexion(socket);
     if (paquete == NULL) {
-        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de escritura. PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de escritura. PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, (int)tamanio_pagina);
         return false;
     }
 
     if (paquete->codigo_operacion != RESPUESTA_ESCRITURA_PAGINA_COMPLETA) {
-        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, (int)tamanio_pagina);
         destruir_paquete(paquete);
         return false;
     }
 
     uint8_t operacion_exitosa = buffer_read_uint8(paquete->buffer);
     if (operacion_exitosa != 1) {
-        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de escritura. PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de escritura. PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, (int)tamanio_pagina);
         destruir_paquete(paquete);
         return false;
     }
@@ -256,7 +251,7 @@ bool memoria_fisica_leer(uint32_t pid, uint32_t nro_marco, uint32_t desplazamien
     }
 
     memcpy(data, contenido_marco, tamanio);
-    log_info(logger, "PID: %u - Acción: LEER - Dirección Física: %u:%u - Valor: %s", pid, nro_marco, desplazamiento, contenido_marco);
+    log_info(logger, "PID: %u - Acción: LEER - Dirección Física: %u:%u - Valor: %.*s", pid, nro_marco, desplazamiento, tamanio, contenido_marco);
     free(contenido_marco);
 
     destruir_paquete(paquete);
@@ -311,7 +306,7 @@ bool memoria_fisica_leer_marco(uint32_t pid, uint32_t nro_marco, char * data) {
     }
 
     memcpy(data, contenido_marco, tamanio_pagina);
-    log_info(logger, "PID: %u - Acción: LEER - Dirección Física: %u:0 - Valor: %s", pid, nro_marco, contenido_marco);
+    log_info(logger, "PID: %u - Acción: LEER - Dirección Física: %u:0 - Valor: %.*s", pid, nro_marco, tamanio_pagina, contenido_marco);
     free(contenido_marco);
     destruir_paquete(paquete);
 
