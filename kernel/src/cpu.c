@@ -109,7 +109,7 @@ bool _esta_libre(void * _cpu) {
     return cpu->estado == CPU_LIBRE;
 }
 
-bool hay_cpus_conectados(){
+bool hay_cpus_conectados() {
     return !list_is_empty(cpus);
 }
 
@@ -195,13 +195,14 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 char * nombre_dispositivo = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
                 uint32_t tiempo_io = buffer_read_uint32(paquete_respuesta_cpu->buffer);
 
-                usar_io(datos->proceso, nombre_dispositivo, tiempo_io);
-                free(nombre_dispositivo);
-
                 // Liberamos a la CPU
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
                 mutex_unlock_or_error(&(datos->cpu->lock_estado));
+
+                usar_io(datos->proceso, nombre_dispositivo, tiempo_io);
+                free(nombre_dispositivo);
+
                 ejecucion_finalizada = true;
                 break;
             }

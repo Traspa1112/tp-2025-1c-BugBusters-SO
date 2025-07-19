@@ -32,7 +32,14 @@ void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     log_info(logger, "## (%u) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
     struct timeval tiempo_actual;
     gettimeofday(&tiempo_actual, NULL);
-    proceso->mt[proceso->estado] += _obtener_tiempo_en_estado_actual(&tiempo_actual, &proceso->timestamp_inicio_estado_actual);
+
+    double tiempo_en_estado = _obtener_tiempo_en_estado_actual(&tiempo_actual, &proceso->timestamp_inicio_estado_actual);
+
+    if (proceso->estado == EXEC) {
+        proceso->tiempo_real_ejecutado_anterior = tiempo_en_estado;
+    }
+
+    proceso->mt[proceso->estado] += tiempo_en_estado;
     proceso->me[estado_nuevo] += 1;
     proceso->estado = estado_nuevo;
     proceso->timestamp_inicio_estado_actual = tiempo_actual;
@@ -801,6 +808,7 @@ void _calcular_nueva_estimacion(pcb_t * proceso) {
     if (proceso->tiempo_real_ejecutado_anterior == -1) {
         double estimacion_inicial = config_obtener_double_o_abortar("ESTIMACION_INICIAL");
         proceso->estimacion_actual = estimacion_inicial;
+        proceso->tiempo_real_ejecutado_anterior = estimacion_inicial;
         log_trace(logger, "Planificador Corto Plazo: Se ha utilizado la estimacion inicial por defecto [%.5f] para el proceso [%d]", estimacion_inicial, proceso->pid);
     } else {
         double alpha = config_obtener_double_o_abortar("ALFA");
@@ -852,7 +860,7 @@ bool _esta_en_ejecucion(void * proceso) {
 }
 
 double _obtener_estimacion_restante(pcb_t * proceso, struct timeval * tiempo_actual) {
-    return _obtener_tiempo_en_estado_actual(tiempo_actual, &proceso->timestamp_inicio_estado_actual) - proceso->estimacion_actual;
+    return proceso->estimacion_actual - _obtener_tiempo_en_estado_actual(tiempo_actual, &proceso->timestamp_inicio_estado_actual);
 }
 
 pcb_t * obtener_menor_rafaga_restante() {
@@ -880,6 +888,7 @@ void _plan_cp_ie_srt() {
 }
 
 void desalojar_proceso(pcb_t * proceso) {
+    log_trace(logger, "[PROCESOS] Se ha solicitado el desalojo del proceso PID: %u", proceso->pid);
     t_buffer * buffer = buffer_create(sizeof(uint32_t));
     buffer_add_uint32(buffer, proceso->pid);
     t_paquete * paquete = crear_paquete(SOLICITUD_DESALOJO_PROCESO, buffer);
