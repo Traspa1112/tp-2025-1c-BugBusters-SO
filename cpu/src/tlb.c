@@ -57,7 +57,7 @@ bool tlb_obtener_nro_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
         return false;
     }
     if (marco == NULL) {
-        log_warning(logger, "[CPU-TLB] Se recibió un puntero NULL para guardar el marco correspondiente a la página %d del PID %d. La solicitud será ignorada.", pagina, pid);
+        log_warning(logger, "[CPU-TLB] Se recibió un puntero NULL para guardar el marco correspondiente a la página %u del PID %u. La solicitud será ignorada.", pagina, pid);
         return false;
     }
 
@@ -86,7 +86,7 @@ void guardar_marco(uint32_t pagina, uint32_t marco) {
 
     tlb_entry_t * entrada = (tlb_entry_t *)malloc(sizeof(tlb_entry_t));
     if (entrada == NULL) {
-        log_error_and_abort(logger, "Fallo al guardar entrada en la TLB. Página: %d - Marco: %d", pagina, marco);
+        log_error_and_abort(logger, "Fallo al guardar entrada en la TLB. Página: %u - Marco: %u", pagina, marco);
     }
 
     entrada->marco = marco;

@@ -12,11 +12,10 @@ uint32_t obtener_desplazamiento(uint32_t direccion_logica) {
     return (uint32_t)(direccion_logica % tamanio_pagina);
 }
 
-uint32_t entrada_tabla_nivel(char nivel, uint32_t nro_pagina, size_t niveles, size_t entradas_tabla, size_t tamanio_pagina) {
+uint32_t entrada_tabla_nivel(size_t nivel, uint32_t nro_pagina, size_t niveles, size_t entradas_tabla, size_t tamanio_pagina) {
     uint32_t exponente = niveles - nivel;
-    float base = nro_pagina / tamanio_pagina;
-    // FIXME: El calculo está mal
-    return (uint32_t)((uint32_t)floor(pow(base, exponente)) % entradas_tabla);
+    double divisor = pow(entradas_tabla, exponente);
+    return (uint32_t)((uint32_t)floor(nro_pagina / divisor) % entradas_tabla); // TODO Chequear que este bien la cuenta
 }
 
 bool obtener_nro_marco_memoria(uint32_t pid, uint32_t nro_pagina, uint32_t * nro_marco) {

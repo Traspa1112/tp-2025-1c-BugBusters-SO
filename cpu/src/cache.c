@@ -140,7 +140,7 @@ entrada_cache_t * cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marc
             operacion_exitosa = memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
 
             if (!operacion_exitosa) {
-                log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+                log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u - Frame: %d", victima->pid, victima->pagina, victima->contenido);
                 // TODO: Validar si hay que liberar al frame
                 return NULL;
             }

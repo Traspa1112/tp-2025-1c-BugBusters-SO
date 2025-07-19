@@ -12,9 +12,6 @@ int main(int argc, char * argv[]) {
 
     int server_socket_fd = iniciar_servidor();
 
-    while (true) {
-    }
-
     finalizar_memoria();
     finalizar_swap();
     finalizar_servidor(server_socket_fd);

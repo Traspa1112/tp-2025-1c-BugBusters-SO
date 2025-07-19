@@ -1,26 +1,30 @@
 #include <memoria_fisica.h>
 
+char * ip_memoria;
+char * puerto_memoria;
+
+void leer_configuracion_memoria() {
+    ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
+    puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
+}
+
 int inicializar_conexion_memoria() {
-    char * ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
-    char * puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
-
     int socket = crear_conexion(ip_memoria, puerto_memoria);
-    t_buffer * buffer = buffer_create(0);
 
-    t_paquete * paquete = crear_paquete(CONEXION_CPU_MEMORIA, buffer);
-    ssize_t bytes_enviados = enviar_paquete(socket, paquete, 0);
-    destruir_paquete(paquete);
+    ssize_t bytes_enviados = enviar_handshake(socket, CONEXION_CPU_MEMORIA);
 
     if (bytes_enviados <= 0) {
         log_error_and_abort(logger, "Error al enviar el handshake a la memoria");
     }
 
     log_trace(logger, "[MEMORIA-FISICA] Se ha iniciado el handshake con memoria, esperando respuesta...");
-    paquete = recibir_paquete(socket);
+
+    t_paquete * paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != RESPUESTA_CONEXION_CPU_MEMORIA) {
         log_error_and_abort(logger, "[MEMORIA-FISICA] Error al realizar el handshake. Se esperaba %d, se recibió %d", RESPUESTA_CONEXION_CPU_MEMORIA, paquete->codigo_operacion);
     }
     destruir_paquete(paquete);
+
     log_trace(logger, "[MEMORIA-FISICA] Handshake con memoria completado!");
 
     return socket;
@@ -44,7 +48,7 @@ char * memoria_obtener_instruccion_y_argumentos(uint32_t pid, uint32_t pc) {
     cerrar_conexion(socket);
 
     if (paquete->codigo_operacion != RESPUESTA_NUEVA_INSTRUCCION) {
-        log_error_and_abort(logger, "[MEMORIA-FISICA] Código de operación desconocido al recibir la nueva instrucción. Se esperaba %d, se recibió %d - PID=%d PC=%d.", RESPUESTA_NUEVA_INSTRUCCION, paquete->codigo_operacion, pid, pc);
+        log_error_and_abort(logger, "[MEMORIA-FISICA] Código de operación desconocido al recibir la nueva instrucción. Se esperaba %d, se recibió %d - PID=%u PC=%u.", RESPUESTA_NUEVA_INSTRUCCION, paquete->codigo_operacion, pid, pc);
     }
 
     char * instruccion_y_argumentos = buffer_read_string(paquete->buffer, NULL);
@@ -65,7 +69,7 @@ bool conexion_memoria_obtener_nro_marco(uint32_t pid, uint32_t * entradas_tabla_
     t_paquete * paquete = crear_paquete(SOLICITUD_ACCESO_TABLA_PAGINAS, buffer);
     ssize_t enviados = enviar_paquete(socket, paquete, 0);
     if (enviados <= 0) {
-        log_error(logger, "[MEMORIA-FISICA] Error al enviar la solicitud a la memoria para acceder a la tabla de páginas. Se informará al Kernel lo que podría resultar en la finalización del proceso. PID: %d", pid);
+        log_error(logger, "[MEMORIA-FISICA] Error al enviar la solicitud a la memoria para acceder a la tabla de páginas. Se informará al Kernel lo que podría resultar en la finalización del proceso. PID: %u", pid);
         cerrar_conexion(socket);
         destruir_paquete(paquete);
         return false;
@@ -77,12 +81,12 @@ bool conexion_memoria_obtener_nro_marco(uint32_t pid, uint32_t * entradas_tabla_
     cerrar_conexion(socket);
 
     if (paquete == NULL) {
-        log_error(logger, "[MEMORIA-FISICA] Error al recibir la solicitud a la memoria para acceder a la tabla de páginas. Se informará al Kernel lo que podría resultar en la finalización del proceso. PID: %d", pid);
+        log_error(logger, "[MEMORIA-FISICA] Error al recibir la solicitud a la memoria para acceder a la tabla de páginas. Se informará al Kernel lo que podría resultar en la finalización del proceso. PID: %u", pid);
         return false;
     }
 
     if (paquete->codigo_operacion != RESPUESTA_ACCESO_TABLA_PAGINAS) {
-        log_error(logger, "[MEMORIA-FISICA] Se recibió un codigo de operación inesperado al acceder a la tabla de páginas en memoria. Se esperaba %d, se obtuvo %d. Se informará al Kernel lo que podría resultar en la finalización del proceso. PID: %d", RESPUESTA_ACCESO_TABLA_PAGINAS, paquete->codigo_operacion, pid);
+        log_error(logger, "[MEMORIA-FISICA] Se recibió un codigo de operación inesperado al acceder a la tabla de páginas en memoria. Se esperaba %d, se obtuvo %d. Se informará al Kernel lo que podría resultar en la finalización del proceso. PID: %u", RESPUESTA_ACCESO_TABLA_PAGINAS, paquete->codigo_operacion, pid);
         destruir_paquete(paquete);
         return false;
     }
@@ -100,7 +104,7 @@ bool memoria_fisica_escribir(uint32_t pid, uint32_t nro_marco, uint32_t desplaza
     size_t tamanio_datos = strlen(data) + 1;
 
     if (desplazamiento >= tamanio_pagina) {
-        log_error(logger, "[MEMORIA-FISICA] Desplazamiento inválido: PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Desplazamiento inválido: PID %u - Direccion: %u:%u (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
         return false;
     }
 
@@ -122,7 +126,7 @@ bool memoria_fisica_escribir(uint32_t pid, uint32_t nro_marco, uint32_t desplaza
 
     destruir_paquete(paquete);
     if (enviados != tamanio_datos) {
-        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de escritura de datos:  PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de escritura de datos:  PID %u - Direccion: %u:%u (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
         cerrar_conexion(socket);
         return false;
     }
@@ -130,19 +134,19 @@ bool memoria_fisica_escribir(uint32_t pid, uint32_t nro_marco, uint32_t desplaza
     paquete = recibir_paquete(socket);
     cerrar_conexion(socket);
     if (paquete == NULL) {
-        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de escritura. PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de escritura. PID %u - Direccion: %u:%u (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
         return false;
     }
 
     if (paquete->codigo_operacion != RESPUESTA_ESCRITURA_USUARIO) {
-        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %u - Direccion: %u:%u (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
         destruir_paquete(paquete);
         return false;
     }
 
     uint8_t operacion_exitosa = buffer_read_uint8(paquete->buffer);
     if (operacion_exitosa != 1) {
-        log_error(logger, "[MEMORIA-FISICA] La memoria informó un error al realizar la operación de escritura. PID %d - Direccion: %d:%d (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] La memoria informó un error al realizar la operación de escritura. PID %u - Direccion: %u:%u (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
         destruir_paquete(paquete);
         return false;
     }
@@ -171,7 +175,7 @@ bool memoria_fisica_escribir_marco(uint32_t pid, uint32_t nro_marco, char * data
     destruir_paquete(paquete);
 
     if (enviados <= 0) {
-        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de escritura de datos:  PID %d - Direccion: %d:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de escritura de datos:  PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
         cerrar_conexion(socket);
         return false;
     }
@@ -179,19 +183,19 @@ bool memoria_fisica_escribir_marco(uint32_t pid, uint32_t nro_marco, char * data
     paquete = recibir_paquete(socket);
     cerrar_conexion(socket);
     if (paquete == NULL) {
-        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de escritura. PID %d - Direccion: %d:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de escritura. PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
         return false;
     }
 
     if (paquete->codigo_operacion != RESPUESTA_ESCRITURA_PAGINA_COMPLETA) {
-        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %d - Direccion: %d:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
         destruir_paquete(paquete);
         return false;
     }
 
     uint8_t operacion_exitosa = buffer_read_uint8(paquete->buffer);
     if (operacion_exitosa != 1) {
-        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de escritura. PID %d - Direccion: %d:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
+        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de escritura. PID %u - Direccion: %u:0 (escribiendo %ld bytes)", pid, nro_marco, tamanio_datos);
         destruir_paquete(paquete);
         return false;
     }
@@ -224,7 +228,7 @@ bool memoria_fisica_leer(uint32_t pid, uint32_t nro_marco, uint32_t desplazamien
     destruir_paquete(paquete);
 
     if (enviados <= 0) {
-        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de lectura de datos:  PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio);
+        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de lectura de datos:  PID %u - Direccion: %u:%u (leyendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio);
         cerrar_conexion(socket);
         return false;
     }
@@ -232,12 +236,12 @@ bool memoria_fisica_leer(uint32_t pid, uint32_t nro_marco, uint32_t desplazamien
     paquete = recibir_paquete(socket);
     cerrar_conexion(socket);
     if (paquete == NULL) {
-        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de lectura. PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio);
+        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de lectura. PID %u - Direccion: %u:%u (leyendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio);
         return false;
     }
 
     if (paquete->codigo_operacion != RESPUESTA_LECTURA_USUARIO) {
-        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %d - Direccion: %d:%d (leyendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio);
+        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %u - Direccion: %u:%u (leyendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio);
         destruir_paquete(paquete);
         return false;
     }
@@ -277,7 +281,7 @@ bool memoria_fisica_leer_marco(uint32_t pid, uint32_t nro_marco, char * data) {
     destruir_paquete(paquete);
 
     if (enviados <= 0) {
-        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de lectura de datos:  PID %d - Direccion: %d:0 (leyendo %ld bytes)", pid, nro_marco, tamanio_pagina);
+        log_error(logger, "[MEMORIA-FISICA] Error al enviar solicitud de lectura de datos:  PID %u - Direccion: %u:0 (leyendo %ld bytes)", pid, nro_marco, tamanio_pagina);
         cerrar_conexion(socket);
         return false;
     }
@@ -286,12 +290,12 @@ bool memoria_fisica_leer_marco(uint32_t pid, uint32_t nro_marco, char * data) {
     cerrar_conexion(socket);
 
     if (paquete == NULL) {
-        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de lectura. PID %d - Direccion: %d:0 (leyendo %ld bytes)", pid, nro_marco, tamanio_pagina);
+        log_error(logger, "[MEMORIA-FISICA] Error al recibir la confirmacion de lectura. PID %u - Direccion: %u:0 (leyendo %ld bytes)", pid, nro_marco, tamanio_pagina);
         return false;
     }
 
     if (paquete->codigo_operacion != RESPUESTA_LECTURA_PAGINA_COMPLETA) {
-        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %d - Direccion: %d:0 (leyendo %ld bytes)", pid, nro_marco, tamanio_pagina);
+        log_error(logger, "[MEMORIA-FISICA] Código de operación desconocido. PID %u - Direccion: %u:0 (leyendo %ld bytes)", pid, nro_marco, tamanio_pagina);
         destruir_paquete(paquete);
         return false;
     }
@@ -314,6 +318,7 @@ bool memoria_fisica_leer_marco(uint32_t pid, uint32_t nro_marco, char * data) {
 }
 
 void inicializar_memoria_fisica() {
+    leer_configuracion_memoria();
     int socket_memoria = inicializar_conexion_memoria();
 
     t_buffer * buffer = buffer_create(0);
@@ -328,7 +333,7 @@ void inicializar_memoria_fisica() {
 
     paquete = recibir_paquete(socket_memoria);
     if (paquete == NULL) {
-        log_error_and_abort(logger, "[CPU-MEMORIA] Error al recibi los datos de la memoria");
+        log_error_and_abort(logger, "[CPU-MEMORIA] Error al recibir los datos de la memoria");
     }
 
     if (paquete->codigo_operacion != RESPUESTA_DATOS_MEMORIA) {
