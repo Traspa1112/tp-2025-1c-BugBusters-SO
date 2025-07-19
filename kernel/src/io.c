@@ -117,18 +117,29 @@ instancia_io_t * obtener_primer_instancia_io_disponible(io_t * modulo) {
 
 void ejecutar_io_si_es_posible(void * _modulo) {
     io_t * modulo = (io_t *)_modulo;
-    while (1) {
-        sem_wait_or_error(&modulo->sem_procesos_esperando);
-        sem_wait_or_error(&modulo->sem_instancias_disponibles);
+
+    while (!modulo->debe_finalizar) { 
+        sem_wait_or_error(&(modulo->sem_procesos_esperando));
+
+        if (modulo->debe_finalizar) {
+            break; 
+        }
+
+        sem_wait_or_error(&(modulo->sem_instancias_disponibles));
 
         mutex_lock_or_error(&(modulo->lock_lista_instancias));
 
         instancia_io_t * instancia = obtener_primer_instancia_io_disponible(modulo);
-        instancia->estado = OCUPADO;
-        mutex_unlock_or_error(&(modulo->lock_lista_instancias));
+        if(instancia != NULL){
+            instancia->estado = OCUPADO;
+            mutex_unlock_or_error(&(modulo->lock_lista_instancias));
 
-        pthread_t hilo;
-        pthread_create(&hilo, NULL, ejecutar_io, instancia);
+            pthread_t hilo;
+            pthread_create(&hilo, NULL, ejecutar_io, instancia);
+            pthread_detach(hilo);
+        }else{
+            mutex_unlock_or_error(&(modulo->lock_lista_instancias));
+        }
     }
 }
 
@@ -243,14 +254,18 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
             // Elimino la lista de instancias que se encuentra vacía y ya no será necesaria
             list_destroy(modulo->instancias);
 
+            
             // Elimino el hilo que evalua la posibilidad de ejecutar nuevos procesos en este modulo de IO en paticular
-            if (pthread_kill(modulo->hilo_evaluador) != 0) {
-                log_error_and_abort(logger, "Se ha producido un error al matar al hilo. Error: %s", strerror(errno));
+            modulo->debe_finalizar = true;
+            sem_post_or_error(&(modulo->sem_procesos_esperando));
+
+            if (pthread_join(modulo->hilo_evaluador, NULL) != 0) {
+                log_error_and_abort(logger, "[KERNEL-IO] Error joineanddoo el hilo evaluador. Error: %s", strerror(errno));
             }
 
             proceso_en_espera_t * proceso_pendiente;
             if (!queue_is_empty(modulo->procesos_en_espera)) {
-                while (proceso_pendiente = queue_pop(modulo->procesos_en_espera) != NULL) {
+                while ((proceso_pendiente = queue_pop(modulo->procesos_en_espera)) != NULL) {
                     log_trace(logger, "[KERNEL-IO] Se envio el proceso [%d] a EXIT debido a desconexion de IO [%s]", proceso_pendiente->proceso->pid, modulo->nombre);
                     // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
                     cambiar_estado_con_lock(proceso_pendiente->proceso, EXIT);
@@ -263,19 +278,20 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
             queue_destroy(modulo->procesos_en_espera);
 
             if (pthread_mutex_destroy(&(modulo->lock_queue_procesos)) != 0) {
-                log_error_and_abort(logger, "Se ha producido un error al destruir el mutex. Error: %s", strerror(errno));
+                log_error_and_abort(logger, "[IO] Se ha producido un error al destruir el mutex de la queue de procesos. Error: %s", strerror(errno));
             }
-
+            
+            mutex_unlock_or_error(&(modulo->lock_lista_instancias));
             if (pthread_mutex_destroy(&(modulo->lock_lista_instancias)) != 0) {
-                log_error_and_abort(logger, "Se ha producido un error al destruir el mutex. Error: %s", strerror(errno));
+                log_error_and_abort(logger, "[IO] Se ha producido un error al destruir el mutex de la lista de instancias. Error: %s", strerror(errno));
             }
 
             if (sem_destroy(&(modulo->sem_instancias_disponibles)) != 0) {
-                log_error_and_abort(logger, "Se ha producido un error al destruir el semaforo. Error: %s", strerror(errno));
+                log_error_and_abort(logger, "[IO] Se ha producido un error al destruir el semaforo de instancias disponibles. Error: %s", strerror(errno));
             }
 
             if (sem_destroy(&(modulo->sem_procesos_esperando)) != 0) {
-                log_error_and_abort(logger, "Se ha producido un error al destruir el semaforo. Error: %s", strerror(errno));
+                log_error_and_abort(logger, "[IO] Se ha producido un error al destruir el semaforo de procesos esperando. Error: %s", strerror(errno));
             }
 
             // Libero el espacio en memoria utilizado para guardar el nombre del módulo que acabo de eliminar

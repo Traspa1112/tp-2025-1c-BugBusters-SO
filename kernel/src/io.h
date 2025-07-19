@@ -23,7 +23,8 @@ typedef struct {
     pthread_mutex_t lock_queue_procesos;
     sem_t sem_procesos_esperando;
     sem_t sem_instancias_disponibles;
-    pthread_t hilo_evaluador; // TODO: Buscar mejor nombre. Es el hilo con el while true q evalua si se puede ejecutar algo
+    pthread_t hilo_evaluador;
+    volatile bool debe_finalizar;
 } io_t;
 
 typedef struct {
