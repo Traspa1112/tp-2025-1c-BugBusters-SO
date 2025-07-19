@@ -35,6 +35,11 @@ void procesar_interrupciones() {
 
     while (true) {
         t_paquete * peticion = recibir_paquete(socket_interrupciones);
+
+        if (peticion == NULL) {
+            log_error_and_abort(logger, "[CPU-KERNEL-INTERRUPCIONES] Error al recibir la solicitud de interrupción");
+        }
+
         if (peticion->codigo_operacion != SOLICITUD_DESALOJO_PROCESO) {
             log_error_and_abort(logger, "[CPU-KERNEL-INTERRUPCIONES] Se recibió un codigo de operación inválido en el socket de interrupciones. Se esperaba %d, se recibió %d", SOLICITUD_DESALOJO_PROCESO, peticion->codigo_operacion);
         }

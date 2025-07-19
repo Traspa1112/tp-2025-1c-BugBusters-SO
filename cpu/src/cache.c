@@ -2,18 +2,29 @@
 
 cache_t * cache = NULL;
 
-void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t algoritmo_reemplazo, uint32_t retardo) {
+void inicializar_cache() {
     cache = malloc(sizeof(cache_t));
     if (cache == NULL) {
         log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar la caché");
     }
-    cache->puntero_clock = 0;
-    cache->cantidad_entradas = cantidad_entradas;
-    cache->habilitada = cantidad_entradas > 0;
-    cache->algoritmo_reemplazo = algoritmo_reemplazo;
-    cache->retardo = retardo;
 
-    cache->entradas = calloc(cantidad_entradas, sizeof(entrada_cache_t));
+    char * algoritmo_reemplazo = config_obtener_string_o_abortar("REEMPLAZO_CACHE");
+    if (strcmp(algoritmo_reemplazo, "CLOCK") == 0) {
+        cache->algoritmo_reemplazo = CACHE_CLOCK;
+    } else if (strcmp(algoritmo_reemplazo, "CLOCK-M") == 0) {
+        cache->algoritmo_reemplazo = CACHE_CLOCK_M;
+    } else {
+        log_error_and_abort(logger, "[MEMORIA-CACHE] Algoritmo de reemplazo de caché inválido: %s", algoritmo_reemplazo);
+    }
+
+    free(algoritmo_reemplazo);
+
+    cache->puntero_clock = 0;
+    cache->cantidad_entradas = config_obtener_int_o_abortar("ENTRADAS_CACHE");
+    cache->habilitada = cache->cantidad_entradas > 0;
+    cache->retardo = (uint32_t)config_obtener_int_o_abortar("RETARDO_CACHE");
+
+    cache->entradas = calloc(cache->cantidad_entradas, sizeof(entrada_cache_t));
 
     if (cache->entradas == NULL) {
         log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar las entradas de la caché");
@@ -121,11 +132,17 @@ entrada_cache_t * cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marc
             log_info(logger, "PID: %u - Memory Update - Pagina: %u - Frame: %d", victima->pid, victima->pagina, victima->contenido);
             uint32_t nro_marco;
             // TODO: Tal vez esté bueno que esto devuelva un bool indicando si fue exitoso o no.
-            obtener_nro_marco_memoria(pid, pagina, &nro_marco);
-            int escrito = memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
+            bool operacion_exitosa = obtener_nro_marco_memoria(pid, pagina, &nro_marco);
+            if (!operacion_exitosa) {
+                log_error(logger, "[CPU] - Error al obtener el número de marco para escribir en memoria física al reemplazar una entrada de la caché. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+                return NULL;
+            }
+            operacion_exitosa = memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
 
-            if (escrito <= 0) {
-                log_error_and_abort(logger, "[CPU] - Error al escribir. PID: %u - Pagina: %u - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+            if (!operacion_exitosa) {
+                log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+                // TODO: Validar si hay que liberar al frame
+                return NULL;
             }
         }
     }
@@ -172,6 +189,7 @@ entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
     }
 
     entrada = cache_guardar_marco(pid, nro_pagina, datos_leidos);
+    // TODO: Validar si hay que verificar que la entrada no sea NULL
 
     return entrada;
 }

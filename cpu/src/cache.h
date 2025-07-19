@@ -31,7 +31,7 @@ typedef struct {
     uint32_t retardo;
 } cache_t;
 
-void inicializar_cache(uint32_t cantidad_entradas, algoritmo_reemplazo_cache_t algoritmo_reemplazo, uint32_t retardo);
+void inicializar_cache();
 entrada_cache_t * cache_buscar_victima();
 entrada_cache_t * cache_buscar_victima_clock();
 entrada_cache_t * cache_buscar_victima_clock_modificado();

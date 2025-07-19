@@ -208,6 +208,7 @@ bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_CREACION_PROCESO_EN_MEMORIA) {
         log_error(
@@ -253,6 +254,7 @@ bool _comunicacion_con_memoria_para_rehidratar_proceso(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL) {
         log_error(
@@ -368,6 +370,7 @@ bool _solicitar_a_memoria_destruccion_proceso(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_DESTRUCCION_PROCESO) {
         log_error(
@@ -432,7 +435,7 @@ void _manejar_finalizacion_proceso(pcb_t * proceso) {
     pthread_mutex_lock(&lock_cantidad_procesos_pendientes);
     cantidad_procesos_pendientes--;
     if (cantidad_procesos_pendientes == 0) {
-        log_trace(logger, "[KERNEL-PROCESOS] No hay más procesos pendientes. Se processdera con la finaliización del sistema");
+        log_trace(logger, "[KERNEL-PROCESOS] No hay más procesos pendientes. Se procedera con la finalización del sistema");
         sem_post_or_error(&hay_procesos_pendientes);
     }
     pthread_mutex_unlock(&lock_cantidad_procesos_pendientes);
@@ -554,6 +557,7 @@ bool _comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_ENVIO_PROCESO_A_SWAP) {
         log_error(

@@ -232,6 +232,8 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
 
                 t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
 
+                cerrar_conexion(socket_memoria);
+
                 if (paquete_recibido->codigo_operacion != RESPUESTA_MEMORY_DUMP) {
                     log_error(
                         logger,
