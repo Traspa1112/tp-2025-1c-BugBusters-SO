@@ -181,7 +181,7 @@ int inicializar_conexion_memoria() {
     log_trace(logger, "[KERNEL-MEMORIA] Se ha iniciado el handshake con memoria, esperando respuesta...");
     paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != RESPUESTA_CONEXION_KERNEL_MEMORIA) {
-        log_error_and_abort("[KERNEL-MEMORIA] Error al realizar el handshake. Se esperaba %d, se recibió %d", RESPUESTA_CONEXION_KERNEL_MEMORIA, paquete->codigo_operacion);
+        log_error_and_abort(logger, "[KERNEL-MEMORIA] Error al realizar el handshake. Se esperaba %d, se recibió %d", RESPUESTA_CONEXION_KERNEL_MEMORIA, paquete->codigo_operacion);
     }
     destruir_paquete(paquete);
     log_trace(logger, "[KERNEL-MEMORIA] Handshake con memoria completado!");
@@ -199,7 +199,7 @@ bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
 
     t_paquete * paquete = crear_paquete(SOLICITUD_CREACION_PROCESO_EN_MEMORIA, buffer);
 
-    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
@@ -245,7 +245,7 @@ bool _comunicacion_con_memoria_para_rehidratar_proceso(pcb_t * proceso) {
 
     t_paquete * paquete = crear_paquete(SOLICITUD_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL, buffer);
 
-    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
@@ -361,7 +361,7 @@ bool _solicitar_a_memoria_destruccion_proceso(pcb_t * proceso) {
 
     t_paquete * paquete = crear_paquete(SOLICITUD_DESTRUCCION_PROCESO, buffer);
 
-    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
@@ -401,7 +401,7 @@ bool _solicitar_a_memoria_destruccion_proceso(pcb_t * proceso) {
 
 void _manejar_finalizacion_proceso(pcb_t * proceso) {
     if (!_solicitar_a_memoria_destruccion_proceso(proceso)) {
-        log_error("[KERNEL-PROCESOS] La memoria no ha podido destruir las estructuras asociadas al proceso %d", proceso->pid);
+        log_error(logger, "[KERNEL-PROCESOS] La memoria no ha podido destruir las estructuras asociadas al proceso %u", proceso->pid);
     }
 
     log_info(logger, "## (%u) - Finaliza el proceso", proceso->pid);
@@ -548,7 +548,7 @@ bool _comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb_t * proceso) {
 
     t_paquete * paquete = crear_paquete(SOLICITUD_ENVIO_PROCESO_A_SWAP, buffer);
 
-    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
@@ -860,7 +860,7 @@ void desalojar_proceso(pcb_t * proceso) {
     t_buffer * buffer = buffer_create(sizeof(uint32_t));
     buffer_add_uint32(buffer, proceso->pid);
     t_paquete * paquete = crear_paquete(SOLICITUD_DESALOJO_PROCESO, buffer);
-    ssize_t bytes_enviados = enviar_paquete(proceso->cpu->socket_interrupt, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(proceso->cpu->socket_interrupt, paquete, 0);
     if (bytes_enviados <= 0) {
         log_error_and_abort(logger, "[KERNEL-PROCESOS] Se ha producido un error al enviar la solicitud de desalojo del proceso [%u] a la CPU", proceso->pid);
     }

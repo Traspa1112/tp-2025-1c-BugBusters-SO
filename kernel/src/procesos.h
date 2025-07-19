@@ -93,5 +93,6 @@ void init_planificadores();
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo);
 void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo);
 void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso);
+int inicializar_conexion_memoria();
 
 #endif
