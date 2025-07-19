@@ -23,7 +23,8 @@ typedef struct {
     pthread_mutex_t lock_queue_procesos;
     sem_t sem_procesos_esperando;
     sem_t sem_instancias_disponibles;
-    pthread_t hilo_evaluador; // TODO: Buscar mejor nombre. Es el hilo con el while true q evalua si se puede ejecutar algo
+    pthread_t hilo_evaluador;
+    volatile bool debe_finalizar;
 } io_t;
 
 typedef struct {
@@ -45,4 +46,9 @@ extern pthread_mutex_t lock_modulos_io;
 void init_io();
 void * manejar_conexion_inicial_io(void * socket);
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo);
+void finalizar_sistema_io();
+void enviar_fin_sistema_io_modulos(void * io_void);
+void enviar_fin_sistema_io_instancias(void * instancia_io_void);
+
+void eliminar_instancia_io(instancia_io_t * instancia);
 #endif

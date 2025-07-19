@@ -7,8 +7,11 @@
 enum codigo_operacion {
     CONEXION_IO,
     CONEXION_CPU_DISPATCH,
+    RESPUESTA_CONEXION_CPU_DISPATCH,
     CONEXION_CPU_INTERRUPT,
-    CONEXION_CPU_MEMORIA, // TODO: Revisar si esto es correcto, debería haber un OPCode por operación
+    RESPUESTA_CONEXION_CPU_INTERRUPT,
+    CONEXION_CPU_MEMORIA,
+    RESPUESTA_CONEXION_CPU_MEMORIA,
     SOLICITUD_NUEVA_INSTRUCCION,
     RESPUESTA_NUEVA_INSTRUCCION,
     SOLICITUD_ACCESO_TABLA_PAGINAS,
@@ -22,6 +25,7 @@ enum codigo_operacion {
     SOLICITUD_ESCRITURA_PAGINA_COMPLETA,
     RESPUESTA_ESCRITURA_PAGINA_COMPLETA,
     CONEXION_KERNEL_MEMORIA,
+    RESPUESTA_CONEXION_KERNEL_MEMORIA,
     SOLICITUD_IO,
     RESPUESTA_IO,
     SOLICITUD_EJECUCION_CPU,
@@ -43,7 +47,10 @@ enum codigo_operacion {
     SOLICITUD_DESALOJO_PROCESO,
     RESPUESTA_DESALOJO_PROCESO,
     SOLICITUD_DATOS_MEMORIA,
-    RESPUESTA_DATOS_MEMORIA
+    RESPUESTA_DATOS_MEMORIA,
+    SHUTDOWN_MEMORIA,
+    SHUTDOWN_IO,
+    SHUTDOWN_CPU
 };
 
 typedef struct {
@@ -63,6 +70,8 @@ void * escuchar_nuevas_conexiones(void * _argumentos);
 void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void * (*manejador_conexion_inicial)(void *));
 t_paquete * crear_paquete(enum codigo_operacion codigo_operacion, t_buffer * buffer);
 void destruir_paquete(t_paquete * paquete);
+ssize_t enviar_handshake(int socket, enum codigo_operacion opCode);
 ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags);
 t_paquete * recibir_paquete(int socket);
+void cerrar_conexion(int fd);
 #endif

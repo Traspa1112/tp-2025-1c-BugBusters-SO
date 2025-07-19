@@ -43,7 +43,7 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
         cpu = malloc(sizeof(cpu_t));
         cpu->socket_dispatch = -1;
         cpu->socket_interrupt = -1;
-        cpu->identificador = identificador_cpu;
+        cpu->identificador = string_duplicate(identificador_cpu);
         cpu->estado = CPU_LIBRE;
         if (pthread_mutex_init(&(cpu->lock_estado), NULL) != 0) {
             // Abortamos dado que el no poder iniciar un mutex implica un error más allá de nuestro control
@@ -69,12 +69,22 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
 
     *socket_destino = socket;
 
+    // Enviamos respuesta a la CPU para completar el handshake
+    t_buffer * buffer_respuesta = buffer_create(buffer_calculate_string_size_on_buffer(cpu->identificador));
+    buffer_add_string(buffer_respuesta, cpu->identificador);
+    t_paquete * paquete_respuesta_handshake = crear_paquete((esDispatch ? RESPUESTA_CONEXION_CPU_DISPATCH : RESPUESTA_CONEXION_CPU_INTERRUPT), buffer_respuesta);
+    ssize_t bytes_enviados = enviar_paquete(socket, paquete_respuesta_handshake, 0);
+    if (bytes_enviados <= 0) {
+        log_error_and_abort(logger, "[KERNEL-CPU] Se ha producido un error al enviar la respuesta al handshake de la conexión %s para la CPU [%s]", esDispatch ? "DISPATCH" : "INTERRUPT", identificador_cpu);
+    }
+    destruir_paquete(paquete_respuesta_handshake);
+
     if (estaCompleto(cpu)) {
         mutex_lock_or_error(&lock_cpus);
         list_add(cpus, cpu);
         mutex_unlock_or_error(&lock_cpus);
         log_trace(logger, "[KERNEL-CPU] Se completó la conexión con la CPU [%s]", identificador_cpu);
-        // planificador_corto_plazo.ejecutar_procesos_si_es_posible();
+        ejecutar_procesos_si_es_posible();
     }
 
     // FIXME: Revisar qué log va acá
@@ -99,6 +109,10 @@ bool _esta_libre(void * _cpu) {
     return cpu->estado == CPU_LIBRE;
 }
 
+bool hay_cpus_conectados(){
+    return !list_is_empty(cpus);
+}
+
 bool hay_cpus_libres() {
     return list_any_satisfy(cpus, _esta_libre);
 }
@@ -108,7 +122,10 @@ cpu_t * obtener_cpu_disponible() {
         return NULL;
     }
     // Obtenemos la primer CPU libre y la devolvemos
-    return list_get(list_filter(cpus, _esta_libre), 0);
+    t_list * cpus_disponibles = list_filter(cpus, _esta_libre);
+    cpu_t * primer_cpu_disponible = (cpu_t *)list_get(cpus_disponibles, 0);
+    list_destroy(cpus_disponibles);
+    return primer_cpu_disponible;
 }
 
 typedef struct {
@@ -119,31 +136,31 @@ typedef struct {
 void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
     datos_ejecucion_cpu_t * datos = (datos_ejecucion_cpu_t *)_datos;
 
-    t_buffer * buffer = buffer_create(sizeof(datos->proceso->pid) + sizeof(datos->proceso->pc));
-    buffer_add_uint32(buffer, datos->proceso->pid);
-    buffer_add_uint32(buffer, datos->proceso->pc);
-
-    t_paquete * paquete = crear_paquete(SOLICITUD_EJECUCION_CPU, buffer);
-
-    ssize_t bytes_enviados = enviar_paquete(datos->cpu->socket_dispatch, paquete, NULL);
-    destruir_paquete(paquete);
-
-    if (bytes_enviados <= 0) {
-        log_error(logger, "[KERNEL-CPU] Se ha producido un error al solicitar la ejecucion del proceso [%d] en la CPU [%s]", datos->proceso->pid, datos->cpu->identificador);
-        // TODO: Ver qué hacer en caso de que el mensaje se haya enviado mal
-        free(datos);
-        return NULL;
-    }
-    log_trace(logger, "[KERNEL-CPU] Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
-
     bool ejecucion_finalizada = false;
     while (!ejecucion_finalizada) {
+        t_buffer * buffer = buffer_create(sizeof(datos->proceso->pid) + sizeof(datos->proceso->pc));
+        buffer_add_uint32(buffer, datos->proceso->pid);
+        buffer_add_uint32(buffer, datos->proceso->pc);
+
+        t_paquete * paquete = crear_paquete(SOLICITUD_EJECUCION_CPU, buffer);
+
+        ssize_t bytes_enviados = enviar_paquete(datos->cpu->socket_dispatch, paquete, 0);
+        destruir_paquete(paquete);
+
+        if (bytes_enviados <= 0) {
+            log_error(logger, "[KERNEL-CPU] Se ha producido un error al solicitar la ejecucion del proceso [%d] en la CPU [%s]", datos->proceso->pid, datos->cpu->identificador);
+            // TODO: Ver qué hacer en caso de que el mensaje se haya enviado mal
+            free(datos);
+            return NULL;
+        }
+        log_trace(logger, "[KERNEL-CPU] Se ha solicitado la ejecucion del proceso [%d] a partir del PC [%d] en la CPU [%s]", datos->proceso->pid, datos->proceso->pc, datos->cpu->identificador);
+
         t_paquete * paquete_respuesta_cpu = recibir_paquete(datos->cpu->socket_dispatch);
 
         if (paquete_respuesta_cpu->codigo_operacion == CPU_INTERRUPCION || paquete_respuesta_cpu->codigo_operacion == CPU_FINALIZO_PROC || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL_IO || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL_INIT_PROC || paquete_respuesta_cpu->codigo_operacion == CPU_SYSCALL_DM) {
 
-            uint32_t pid = buffer_read_uint32(paquete_respuesta_cpu->buffer);
-            if (datos->proceso->pid != pid) {
+            uint32_t pid_recibido = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+            if (datos->proceso->pid != pid_recibido) {
                 log_error_and_abort(logger, "[KERNEL-CPU] El PID del proceso no coincide con el enviado");
             }
             datos->proceso->pc = buffer_read_uint32(paquete_respuesta_cpu->buffer);
@@ -162,6 +179,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 break;
             }
             case CPU_FINALIZO_PROC: {
+                log_info(logger, "## (%u) - Solicitó syscall: EXIT", datos->proceso->pid);
                 // Liberamos a la CPU
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
@@ -173,31 +191,37 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 break;
             }
             case CPU_SYSCALL_IO: {
-                uint32_t tiempo_io = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+                log_info(logger, "## (%u) - Solicitó syscall: IO", datos->proceso->pid);
                 char * nombre_dispositivo = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
+                uint32_t tiempo_io = buffer_read_uint32(paquete_respuesta_cpu->buffer);
 
                 usar_io(datos->proceso, nombre_dispositivo, tiempo_io);
+                free(nombre_dispositivo);
 
                 // Liberamos a la CPU
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
                 mutex_unlock_or_error(&(datos->cpu->lock_estado));
+                ejecucion_finalizada = true;
                 break;
             }
             case CPU_SYSCALL_INIT_PROC: {
-                uint32_t tamanio = buffer_read_uint32(paquete_respuesta_cpu->buffer);
+                log_info(logger, "## (%u) - Solicitó syscall: INIT_PROC", datos->proceso->pid);
                 char * archivo_instrucciones = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
+                uint32_t tamanio = buffer_read_uint32(paquete_respuesta_cpu->buffer);
                 crear_proceso_nuevo(archivo_instrucciones, tamanio);
                 break;
             }
             case CPU_SYSCALL_DM: {
+                log_info(logger, "## (%u) - Solicitó syscall: DUMP_MEMORY", datos->proceso->pid);
                 cambiar_estado_con_lock(datos->proceso, BLOCKED);
-                log_info("## (%u) - Bloqueado por DUMP_MEMORY", datos->proceso->pid);
+                log_trace(logger, "## (%u) - Bloqueado por DUMP_MEMORY", datos->proceso->pid);
 
                 // Liberamos a la CPU
                 mutex_lock_or_error(&(datos->cpu->lock_estado));
                 datos->cpu->estado = CPU_LIBRE;
                 mutex_unlock_or_error(&(datos->cpu->lock_estado));
+                ejecucion_finalizada = true;
 
                 planificador_mediano_plazo.manejar_proceso_bloqueado(datos->proceso);
                 int socket_memoria = inicializar_conexion_memoria();
@@ -207,7 +231,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
 
                 t_paquete * paquete = crear_paquete(SOLICITUD_MEMORY_DUMP, buffer);
 
-                ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+                ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
                 destruir_paquete(paquete);
 
                 if (bytes_enviados <= 0) {
@@ -218,6 +242,8 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 }
 
                 t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+
+                cerrar_conexion(socket_memoria);
 
                 if (paquete_recibido->codigo_operacion != RESPUESTA_MEMORY_DUMP) {
                     log_error(
@@ -231,13 +257,13 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                     return false;
                 }
 
-                uint32_t pid = buffer_read_uint32(paquete_recibido->buffer);
-                if (datos->proceso->pid != pid) {
+                uint32_t pid_recibido_memoria = buffer_read_uint32(paquete_recibido->buffer);
+                if (datos->proceso->pid != pid_recibido_memoria) {
                     log_error(
                         logger,
                         "[KERNEL-MEMORIA] El PID del proceso [%d] no coincide con el recibido de la memoria [%d]",
                         datos->proceso->pid,
-                        pid);
+                        pid_recibido_memoria);
                     cambiar_estado_con_lock(datos->proceso, EXIT);
                     planificador_largo_plazo.manejar_proceso_finalizado(datos->proceso);
                     // TODO: Revisar si deberiamos abortar ya que parece ser un error grave
@@ -247,8 +273,23 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 // TODO: Chequear qué hacemos con esto
                 bool operacion_exitosa = buffer_read_uint8(paquete_recibido->buffer);
                 destruir_paquete(paquete_recibido);
-                cambiar_estado_con_lock(datos->proceso, READY);
-                planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
+
+                if (!operacion_exitosa) {
+                    cambiar_estado_con_lock(datos->proceso, EXIT);
+                    planificador_largo_plazo.manejar_proceso_finalizado(datos->proceso);
+                } else {
+                    mutex_lock_or_error(&(datos->proceso->lock_estado));
+                    if (datos->proceso->estado == BLOCKED) {
+                        cambiar_estado(datos->proceso, READY);
+                        mutex_unlock_or_error(&(datos->proceso->lock_estado));
+                        planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
+                    } else if (datos->proceso->estado == SUSP_BLOCKED) {
+                        // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
+                        cambiar_estado(datos->proceso, SUSP_READY);
+                        mutex_unlock_or_error(&(datos->proceso->lock_estado));
+                        (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(datos->proceso);
+                    }
+                }
             }
             }
         } else {

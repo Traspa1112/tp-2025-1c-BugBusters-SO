@@ -2,7 +2,8 @@
 #include <commons/log.h>
 #include <commons/string.h>
 #include <utils/comunicaciones.h>
-#include <utils/init.c>
+#include <utils/init.h>
+#include <signal.h>
 
 char * ip_kernel;
 char * puerto_kernel;
@@ -14,21 +15,28 @@ typedef struct {
 
 int conexion_kernel;
 
+static volatile int continuar_ejecutando = 1;
+
+void manejar_interrupcion(int _) {
+    log_debug(logger, "[IO] Se ha solicitado la finalización del modulo por consola");
+    continuar_ejecutando = 0;
+}
+
 int main(int argc, char * argv[]) {
     inicializar();
 
     ip_kernel = config_obtener_string_o_abortar("IP_KERNEL");
     puerto_kernel = config_obtener_string_o_abortar("PUERTO_KERNEL");
     conexion_kernel = crear_conexion(ip_kernel, puerto_kernel);
-    printf("IP: %s, PUERTO: %s\n", ip_kernel, puerto_kernel);
+    log_trace(logger,"[IO] IP: %s, PUERTO: %s\n", ip_kernel, puerto_kernel);
 
     if (argc < 2) {
-        printf("Ingresaste %d argumento%s. Los necesarios son 2\n", argc, argc == 1 ? "" : "s");
-        abort();
+        log_error_and_abort(logger, "[IO] Ingresaste %d argumento%s. Los necesarios son 2\n", argc, argc == 1 ? "" : "s");
+        return EXIT_FAILURE;
     }
 
     char * nombre = argv[1];
-    log_info(logger, "Se recibio el nombre: %s", nombre);
+    log_trace(logger, "[IO] Se recibio el nombre: %s", nombre);
 
     t_buffer * buffer = buffer_create(sizeof(uint32_t) + string_length(nombre) + 1);
     buffer_add_string(buffer, nombre);
@@ -38,25 +46,36 @@ int main(int argc, char * argv[]) {
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
-        // TODO Ver si hay que abortar
-        log_error(logger, "Error al enviar el handshake al kernel");
+        log_error_and_abort(logger, "[IO] Error al enviar el handshake al kernel");
+        return EXIT_FAILURE;
     }
 
-    while (1) {
+    signal(SIGINT, manejar_interrupcion);
+
+    while (continuar_ejecutando) {
         t_paquete * paquete_recibido = recibir_paquete(conexion_kernel);
         t_operacion_io operacion;
 
+        if (paquete_recibido == NULL) {
+            log_error(logger, "[IO] Conexión con kernel perdida o paquete nulo recibido");
+            break;
+        }
+        if(paquete_recibido->codigo_operacion == SHUTDOWN_IO){
+            destruir_paquete(paquete_recibido);
+            log_trace(logger, "[IO] El kernel solicito el fin de la ejecucion");
+            break;
+        }
         if (paquete_recibido->codigo_operacion != SOLICITUD_IO) {
             destruir_paquete(paquete_recibido);
-            // TODO Probablemente haya que matar solo al hilo. Revisar
-            log_error_and_abort(logger, "Se ha recibido un código de operación inválido en el socket para recibir la solicitud del Kernel");
+            log_error_and_abort(logger, "[IO] Se ha recibido un código de operación inválido en el socket para recibir la solicitud del Kernel");
+            return EXIT_FAILURE;
         }
 
         operacion.pid = buffer_read_uint32(paquete_recibido->buffer);
         operacion.tiempo = buffer_read_uint32(paquete_recibido->buffer);
         destruir_paquete(paquete_recibido);
 
-        log_info(logger, "## PID: %d - Inicio de IO - Tiempo: %d", operacion.pid, operacion.tiempo);
+        log_info(logger, "## PID: %u - Inicio de IO - Tiempo: %u", operacion.pid, operacion.tiempo);
         usleep(operacion.tiempo);
 
         t_buffer * buffer = buffer_create(sizeof(uint32_t));
@@ -66,15 +85,16 @@ int main(int argc, char * argv[]) {
         ssize_t bytes_enviados = enviar_paquete(conexion_kernel, paquete_enviado, 0);
 
         if (bytes_enviados <= 0) {
-            // TODO: Ver si hay que abortar
-            log_error(logger, "Error al enviar la confirmación al kernel");
+            log_error_and_abort(logger, "[IO] Error al enviar la confirmación al kernel");
+            return EXIT_FAILURE;
         }
 
         destruir_paquete(paquete_enviado);
 
-        log_info(logger, "## PID: %d - Fin de IO", operacion.pid);
+        log_info(logger, "## PID: %u - Fin de IO", operacion.pid);
     }
 
+    close(conexion_kernel);
     liberar();
-    return 0;
+    return EXIT_SUCCESS;
 }

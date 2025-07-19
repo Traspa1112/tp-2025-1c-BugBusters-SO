@@ -14,7 +14,7 @@ void validar_argumentos(int argc, char * argv[]) {
 }
 
 void esperar_enter_para_continuar() {
-    printf("Presioná Enter para iniciar el planificador de largo plazo: ");
+    printf("Presioná Enter para iniciar el planificador de largo plazo: \n");
     fflush(stdout);
 
     int c;
@@ -28,6 +28,7 @@ int main(int argc, char * argv[]) {
     init_planificadores();
     init_io();
     init_cpu();
+    leer_configuracion_memoria();
     validar_argumentos(argc, argv);
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_DISPATCH", manejar_conexion_inicial_cpu_dispatch);
     crear_servidor_con_config_y_escuchar("PUERTO_ESCUCHA_INTERRUPT", manejar_conexion_inicial_cpu_interrupt);
@@ -41,5 +42,8 @@ int main(int argc, char * argv[]) {
     crear_proceso_nuevo(nombre_archivo_proceso_inicial, tamanio_proceso_inicial);
 
     // Utilizamos un semáforo para finalizar la ejecución del sistema cuando ya no existan procesos pendientes de ejecución
-    sem_wait_or_error(&procesos_pendientes);
+    sem_wait_or_error(&hay_procesos_pendientes);
+    finalizar_sistema_io();
+    finalizar_sistema_memoria();
+    //TODO: Agregar finalizacion de CPU
 }

@@ -5,14 +5,19 @@ int iniciar_servidor() {
 
     pthread_t hilo;
 
-    if (pthread_create(&hilo, NULL, aceptar_nuevas_conexiones, &server_socket_fd) != 0) {
+    int * _fd_permanente_socket = malloc(sizeof(int));
+    if (_fd_permanente_socket == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] No hay memoria suficiente para crear las estructuras necesarias");
+    }
+    *_fd_permanente_socket = server_socket_fd;
+    if (pthread_create(&hilo, NULL, aceptar_nuevas_conexiones, _fd_permanente_socket) != 0) {
         log_error_and_abort(logger, "[MEMORIA] - Error al inicializacion de escucha de nuevas conexiones");
         return 1;
     }
 
     log_trace(logger, "[MEMORIA] - Iniciando escucha de conexiones nuevas");
 
-    if (pthread_detach(hilo) != 0) {
+    if (pthread_join(hilo, NULL) != 0) {
         log_error_and_abort(logger, "[MEMORIA] - Error al inicializacion de escucha de nuevas conexiones");
         return 1;
     }
@@ -22,47 +27,70 @@ int iniciar_servidor() {
 
 void finalizar_servidor(int server_socket_fd) {
     shutdown(server_socket_fd, SHUT_RDWR);
-    finalizar_memoria();
     liberar();
 }
 
 void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
-    int server_socket_fd = *(int *)server_socket_fd_ptr;
+    bool shutdown = false;
+    int server_socket_fd = *((int *)server_socket_fd_ptr);
 
-    while (true) {
-        struct sockaddr_in client_addr;
-        socklen_t client_addr_len = sizeof(client_addr);
-        int client_socket_fd = accept(server_socket_fd, (struct sockaddr *)&client_addr, &client_addr_len);
+    log_trace(logger, "[MEMORIA] Se asocio el socket %d al servidor de escucha", server_socket_fd);
+    while (!shutdown) {
+        int client_socket_fd = accept(server_socket_fd, NULL, NULL);
 
         if (client_socket_fd == -1) {
-            log_error(logger, "[MEMORIA] - Error al inicializar el socket de cliente");
-            continue;
+            log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el socket de cliente");
         }
 
-        t_paquete * paquete = recibir_paquete(client_socket_fd);
+        int * _client_socket_fd = malloc(sizeof(int));
+        if (_client_socket_fd == NULL) {
+            log_error_and_abort(logger, "[MEMORIA-CONEXIONES] No hay memoria suficiente para crear las estructuras necesarias");
+        }
+        *_client_socket_fd = client_socket_fd;
 
-        switch (paquete->codigo_operacion) {
+        log_debug(logger, "[CONEXIONES] Se recibió una nueva conexión. Se le asignó el socket: %d", client_socket_fd);
+
+        t_paquete * solicitud_handshake = recibir_paquete(client_socket_fd);
+
+        switch (solicitud_handshake->codigo_operacion) {
         case CONEXION_KERNEL_MEMORIA: {
             log_info(logger, "## Kernel Conectado - FD del socket: %d", client_socket_fd);
 
+            ssize_t bytes_enviados = enviar_handshake(client_socket_fd, RESPUESTA_CONEXION_KERNEL_MEMORIA);
+            if (bytes_enviados <= 0) {
+                log_error_and_abort(logger, "[MEMORIA-CONEXIONES] Se ha producido un error al enviar el paquete con la respuesta al kernel. Error: %s", strerror(errno));
+            }
+
             pthread_t thread_id;
-            pthread_create(&thread_id, NULL, (void *)manejar_kernel, &client_socket_fd);
+            pthread_create(&thread_id, NULL, (void *)manejar_kernel, _client_socket_fd);
             pthread_detach(thread_id);
             break;
         }
         case CONEXION_CPU_MEMORIA: {
-            log_info(logger, "## CPU Conectado - FD del socket: %d", client_socket_fd);
+            log_trace(logger, "## CPU Conectado - FD del socket: %d", client_socket_fd);
+
+            ssize_t bytes_enviados = enviar_handshake(client_socket_fd, RESPUESTA_CONEXION_CPU_MEMORIA);
+            if (bytes_enviados <= 0) {
+                log_error_and_abort(logger, "[MEMORIA-CONEXIONES] Se ha producido un error al enviar el paquete con la respuesta al cpu. Error: %s", strerror(errno));
+            }
 
             pthread_t thread_id;
-            pthread_create(&thread_id, NULL, (void *)manejar_cpu, &client_socket_fd);
+            pthread_create(&thread_id, NULL, (void *)manejar_cpu, _client_socket_fd);
             pthread_detach(thread_id);
             break;
         }
+        case SHUTDOWN_MEMORIA: {
+            log_trace(logger, "## KERNEL Informo el fin de la ejecucion - FD del socket: %d", client_socket_fd);
+            shutdown = true;
+            break;
+        }
         default: {
-            log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %d", paquete->codigo_operacion);
+            log_error_and_abort(logger, "[MEMORIA] - Codigo de operacion desconocido %d", solicitud_handshake->codigo_operacion);
         }
         }
 
-        destruir_paquete(paquete);
+        destruir_paquete(solicitud_handshake);
     }
+    free(server_socket_fd_ptr);
+    return NULL;
 }

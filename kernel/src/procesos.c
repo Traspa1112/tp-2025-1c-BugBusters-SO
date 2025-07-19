@@ -17,17 +17,22 @@ planificador_mediano_plazo_t planificador_mediano_plazo;
 planificador_corto_plazo_t planificador_corto_plazo;
 
 atomic_int pid = 0;
-sem_t procesos_pendientes;
+sem_t hay_procesos_pendientes;
+pthread_mutex_t lock_cantidad_procesos_pendientes;
+uint32_t cantidad_procesos_pendientes = 0;
+
+char * ip_memoria;
+char * puerto_memoria;
 
 double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_estado) {
-    return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) * 1000.0 + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1000.0;
+    return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1e6;
 }
 
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
-    log_info(logger, "## (%d) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
+    log_info(logger, "## (%u) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
     struct timeval tiempo_actual;
-    clock_gettime(CLOCK_REALTIME, &tiempo_actual);
-    proceso->mt[proceso->estado] += _obtener_tiempo_en_estado_actual(&proceso->timestamp_inicio_estado_actual, &tiempo_actual);
+    gettimeofday(&tiempo_actual, NULL);
+    proceso->mt[proceso->estado] += _obtener_tiempo_en_estado_actual(&tiempo_actual, &proceso->timestamp_inicio_estado_actual);
     proceso->me[estado_nuevo] += 1;
     proceso->estado = estado_nuevo;
     proceso->timestamp_inicio_estado_actual = tiempo_actual;
@@ -56,16 +61,15 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
     proceso_nuevo->estado = NEW;
     proceso_nuevo->espacio_memoria = tamanio_proceso;
     proceso_nuevo->tiempo_real_ejecutado_anterior = -1;
-    clock_gettime(CLOCK_REALTIME, &(proceso_nuevo->timestamp_inicio_estado_actual));
+    gettimeofday(&(proceso_nuevo->timestamp_inicio_estado_actual), NULL);
     proceso_nuevo->estimacion_actual = -1;
-    // TODO: Revisar si el PC empieza en 0 o 1
-    proceso_nuevo->pc = 1;
+    proceso_nuevo->pc = 0;
 
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
     proceso_nuevo->me[NEW] = 1;
 
-    log_info(logger, "## (%d) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
+    log_info(logger, "## (%u) Se crea el proceso - Estado: NEW", proceso_nuevo->pid);
 
     planificador_largo_plazo.manejar_proceso_nuevo(proceso_nuevo);
 }
@@ -119,10 +123,11 @@ void init_planificadores() {
     planificador_mediano_plazo.inicializar_estructuras();
     planificador_corto_plazo.inicializar_estructuras();
 
-    if (sem_init(&(procesos_pendientes), 0, 1) != 0) {
+    if (sem_init(&(hay_procesos_pendientes), 0, 0) != 0) {
         // El no poder inicializar un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al inicializar el semaforo de procesos_pendientes que gestiona la finalizacion del sistema. Error: %s", strerror(errno));
     }
+    mutex_init_or_error(&lock_cantidad_procesos_pendientes);
 }
 
 void ingresar_procesos_si_es_posible() {
@@ -161,10 +166,12 @@ void ejecutar_procesos_si_es_posible() {
     }
 }
 
-int inicializar_conexion_memoria() {
-    char * ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
-    char * puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
+void leer_configuracion_memoria() {
+    ip_memoria = config_obtener_string_o_abortar("IP_MEMORIA");
+    puerto_memoria = config_obtener_string_o_abortar("PUERTO_MEMORIA");
+}
 
+int inicializar_conexion_memoria() {
     int socket = crear_conexion(ip_memoria, puerto_memoria);
     t_buffer * buffer = buffer_create(0);
 
@@ -173,10 +180,26 @@ int inicializar_conexion_memoria() {
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
-        // TODO Ver si hay que abortar
-        log_error(logger, "Error al enviar el handshake a la memoria");
+        log_error_and_abort(logger, "[KERNEL-MEMORIA] Error al enviar el handshake a la memoria");
     }
+
+    log_trace(logger, "[KERNEL-MEMORIA] Se ha iniciado el handshake con memoria, esperando respuesta...");
+    paquete = recibir_paquete(socket);
+    if (paquete->codigo_operacion != RESPUESTA_CONEXION_KERNEL_MEMORIA) {
+        log_error_and_abort(logger, "[KERNEL-MEMORIA] Error al realizar el handshake. Se esperaba %d, se recibió %d", RESPUESTA_CONEXION_KERNEL_MEMORIA, paquete->codigo_operacion);
+    }
+    destruir_paquete(paquete);
+    log_trace(logger, "[KERNEL-MEMORIA] Handshake con memoria completado!");
+
     return socket;
+}
+
+void finalizar_sistema_memoria(){
+    int socket = crear_conexion(ip_memoria, puerto_memoria);
+    if(!enviar_handshake(socket, SHUTDOWN_MEMORIA)){
+        log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a memoria con FD socket %d", socket);
+    }
+    cerrar_conexion(socket);
 }
 
 bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
@@ -189,7 +212,7 @@ bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
 
     t_paquete * paquete = crear_paquete(SOLICITUD_CREACION_PROCESO_EN_MEMORIA, buffer);
 
-    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
@@ -198,6 +221,7 @@ bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_CREACION_PROCESO_EN_MEMORIA) {
         log_error(
@@ -234,7 +258,7 @@ bool _comunicacion_con_memoria_para_rehidratar_proceso(pcb_t * proceso) {
 
     t_paquete * paquete = crear_paquete(SOLICITUD_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL, buffer);
 
-    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
@@ -243,6 +267,7 @@ bool _comunicacion_con_memoria_para_rehidratar_proceso(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL) {
         log_error(
@@ -289,6 +314,7 @@ void _ingresar_procesos_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * loc
     } else {
         mutex_unlock_or_error(lock);
     }
+    ejecutar_procesos_si_es_posible();
 }
 
 void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
@@ -309,6 +335,7 @@ void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * loc
     } else {
         mutex_unlock_or_error(lock);
     }
+    ejecutar_procesos_si_es_posible();
 }
 
 /*
@@ -325,10 +352,9 @@ void _registrar_proceso_globalmente(pcb_t * proceso) {
     list_add(procesos, proceso);
     mutex_unlock_or_error(&lock_lista_procesos);
 
-    if (sem_wait(&procesos_pendientes) != 0) {
-        // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
-        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al registrar el nuevo proceso [%d] como pendiente en el semaforo.  Error: %s", proceso->pid, strerror(errno));
-    }
+    mutex_lock_or_error(&lock_cantidad_procesos_pendientes);
+    cantidad_procesos_pendientes++;
+    mutex_unlock_or_error(&lock_cantidad_procesos_pendientes);
 }
 
 void _destruir_estructuras_proceso(pcb_t * proceso) {
@@ -348,7 +374,7 @@ bool _solicitar_a_memoria_destruccion_proceso(pcb_t * proceso) {
 
     t_paquete * paquete = crear_paquete(SOLICITUD_DESTRUCCION_PROCESO, buffer);
 
-    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
@@ -357,6 +383,7 @@ bool _solicitar_a_memoria_destruccion_proceso(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_DESTRUCCION_PROCESO) {
         log_error(
@@ -387,7 +414,7 @@ bool _solicitar_a_memoria_destruccion_proceso(pcb_t * proceso) {
 
 void _manejar_finalizacion_proceso(pcb_t * proceso) {
     if (!_solicitar_a_memoria_destruccion_proceso(proceso)) {
-        log_error("[KERNEL-PROCESOS] La memoria no ha podido destruir las estructuras asociadas al proceso %d", proceso->pid);
+        log_error(logger, "[KERNEL-PROCESOS] La memoria no ha podido destruir las estructuras asociadas al proceso %u", proceso->pid);
     }
 
     log_info(logger, "## (%u) - Finaliza el proceso", proceso->pid);
@@ -410,15 +437,21 @@ void _manejar_finalizacion_proceso(pcb_t * proceso) {
         proceso->me[6],
         proceso->mt[6]);
 
-    if (sem_post(&procesos_pendientes) != 0) {
-        // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
-        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al registrar la finalizacion del proceso [%d] en el semaforo global de procesos pendientes. Error: %s", proceso->pid, strerror(errno));
-    }
+    mutex_lock_or_error(&lock_lista_procesos);
     if (list_remove_element(procesos, proceso)) {
         _destruir_estructuras_proceso(proceso);
     } else {
         log_warning(logger, "[KERNEL-PROCESOS] No se ha encontrado el proceso [PID: %d] que debia ser eliminado en la lista global de procesos", proceso->pid);
     }
+    mutex_unlock_or_error(&lock_lista_procesos);
+
+    pthread_mutex_lock(&lock_cantidad_procesos_pendientes);
+    cantidad_procesos_pendientes--;
+    if (cantidad_procesos_pendientes == 0) {
+        log_trace(logger, "[KERNEL-PROCESOS] No hay más procesos pendientes. Se procedera con la finalización del sistema");
+        sem_post_or_error(&hay_procesos_pendientes);
+    }
+    pthread_mutex_unlock(&lock_cantidad_procesos_pendientes);
 }
 /*
  _____ ___ _____ ___
@@ -528,7 +561,7 @@ bool _comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb_t * proceso) {
 
     t_paquete * paquete = crear_paquete(SOLICITUD_ENVIO_PROCESO_A_SWAP, buffer);
 
-    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(socket_memoria, paquete, 0);
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
@@ -537,6 +570,7 @@ bool _comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb_t * proceso) {
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
+    cerrar_conexion(socket_memoria);
 
     if (paquete_recibido->codigo_operacion != RESPUESTA_ENVIO_PROCESO_A_SWAP) {
         log_error(
@@ -579,11 +613,11 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     mutex_lock_or_error(&(pcb->lock_estado));
     if (pcb->estado == BLOCKED) {
         cambiar_estado(pcb, SUSP_BLOCKED);
-        mutex_unlock_or_error(&(pcb->lock_estado));
         if (!_comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb)) {
             // TODO: Verificar si debemos abortar
             log_error(logger, "[KERNEL-PROCESOS] La memoria no ha podido enviar el proceso a SWAP");
         }
+        mutex_unlock_or_error(&(pcb->lock_estado));
         (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
     } else {
         mutex_unlock_or_error(&(pcb->lock_estado));
@@ -813,7 +847,7 @@ double _obtener_estimacion_restante(pcb_t * proceso, struct timeval * tiempo_act
 
 pcb_t * obtener_menor_rafaga_restante() {
     struct timeval tiempo_actual;
-    clock_gettime(CLOCK_REALTIME, &tiempo_actual);
+    gettimeofday(&tiempo_actual, NULL);
     bool _le_queda_menos_tiempo(void * _proceso1, void * _proceso2) {
         return _obtener_estimacion_restante((pcb_t *)_proceso1, &tiempo_actual) < _obtener_estimacion_restante((pcb_t *)_proceso2, &tiempo_actual);
     }
@@ -839,7 +873,10 @@ void desalojar_proceso(pcb_t * proceso) {
     t_buffer * buffer = buffer_create(sizeof(uint32_t));
     buffer_add_uint32(buffer, proceso->pid);
     t_paquete * paquete = crear_paquete(SOLICITUD_DESALOJO_PROCESO, buffer);
-    enviar_paquete(proceso->cpu->socket_interrupt, paquete, NULL);
+    ssize_t bytes_enviados = enviar_paquete(proceso->cpu->socket_interrupt, paquete, 0);
+    if (bytes_enviados <= 0) {
+        log_error_and_abort(logger, "[KERNEL-PROCESOS] Se ha producido un error al enviar la solicitud de desalojo del proceso [%u] a la CPU", proceso->pid);
+    }
     destruir_paquete(paquete);
     paquete = recibir_paquete(proceso->cpu->socket_interrupt);
     if (paquete->codigo_operacion != RESPUESTA_DESALOJO_PROCESO) {
@@ -853,6 +890,7 @@ void desalojar_proceso(pcb_t * proceso) {
     if (desalojo_ok != 1) {
         log_error_and_abort(logger, "[KERNEL-PROCESOS] Se ha producido un error al desalojar el proceso [%d]", proceso->pid);
     }
+    log_info(logger, "## (%u) - Desalojado por algoritmo SJF/SRT", proceso->pid);
     destruir_paquete(paquete);
 }
 
@@ -862,15 +900,17 @@ void _plan_cp_mpl_srt(pcb_t * proceso) {
 
     mutex_lock_or_error(&lock_procesos_listos);
     list_add_sorted(procesos_listos, proceso, _tiene_menor_estimacion_actual);
-    mutex_unlock_or_error(&lock_procesos_listos);
-
-    mutex_lock_or_error(&lock_procesos_listos);
+    // mutex_unlock_or_error(&lock_procesos_listos);
+    // TODO: Revisar si sería correcto sacar el unlock y lock que están pegados
+    // mutex_lock_or_error(&lock_procesos_listos);
     mutex_lock_or_error(&lock_cpus);
     struct timeval tiempo_actual;
-    clock_gettime(CLOCK_REALTIME, &tiempo_actual);
-    pcb_t * proceso_menor_rafaga_restante = obtener_menor_rafaga_restante();
-    if (!hay_cpus_libres() && proceso->estimacion_actual < _obtener_estimacion_restante(proceso_menor_rafaga_restante, &tiempo_actual)) {
-        desalojar_proceso(proceso_menor_rafaga_restante);
+    gettimeofday(&tiempo_actual, NULL);
+    if (hay_cpus_conectados() && !hay_cpus_libres()) {
+        pcb_t * proceso_menor_rafaga_restante = obtener_menor_rafaga_restante();
+        if (proceso->estimacion_actual < _obtener_estimacion_restante(proceso_menor_rafaga_restante, &tiempo_actual)) {
+            desalojar_proceso(proceso_menor_rafaga_restante);
+        }
     }
     mutex_unlock_or_error(&lock_procesos_listos);
     mutex_unlock_or_error(&lock_cpus);

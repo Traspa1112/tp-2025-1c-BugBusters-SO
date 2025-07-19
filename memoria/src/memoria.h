@@ -4,10 +4,10 @@
 
 #include <commons/bitarray.h>
 #include <commons/collections/dictionary.h>
+#include <commons/collections/list.h>
 #include <commons/memory.h>
 #include <pthread.h>
 #include <stdint.h>
-#include <swap.h>
 #include <sys/mman.h>
 #include <utils/archivos.h>
 #include <utils/init.h>
@@ -55,6 +55,7 @@ typedef struct {
     char ** instrucciones;
     uint32_t cantidad_instrucciones;
     uint32_t cantidad_paginas;
+    pthread_mutex_t mtx_proceso;
 } t_proceso;
 
 typedef void (*t_operacion_tabla)(void *, uint32_t *);
@@ -66,9 +67,11 @@ typedef struct {
 
 typedef void (*t_liberador)(uint32_t);
 
+typedef void (*t_destructor_proceso)(t_proceso *);
+
 void inicializar_memoria();
 void finalizar_memoria();
-char * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
+void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
 void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
 uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]);
 char * recuperar_instruccion(uint32_t pid_original, uint32_t pc);
@@ -76,9 +79,10 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, uint32_t tamanio);
 char ** leer_instrucciones(char * path, uint32_t * cantidad_instrucciones);
 void inicializar_metricas(t_metricas * metricas);
 uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t cantidad_paginas, uint32_t nivel_tabla);
-void liberar_proceso(uint32_t pid_original);
-void liberar_estructura_proceso(void * proceso_void);
-void destruir_tablas_y_liberar_frames(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla, t_liberador liberador);
+void liberar_proceso(char * pid, t_destructor_proceso destructor);
+void liberar_estructura_proceso(t_proceso * proceso, t_destructor_proceso destructor);
+void destruir_tablas_y_liberar(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla, t_liberador liberador);
+void liberar_proceso_memoria(t_proceso * proceso);
 void hacer_memory_dump_proceso(uint32_t pid_original);
 void hacer_dump(void * archivo_void, uint32_t * pagina);
 void recorrer_tablas_y_realizar_operacion(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla, t_operacion_tabla_argumentos * operacion);
