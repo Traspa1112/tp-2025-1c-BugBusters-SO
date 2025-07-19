@@ -98,10 +98,8 @@ bool conexion_memoria_obtener_nro_marco(uint32_t pid, uint32_t * entradas_tabla_
     return true;
 }
 
-bool memoria_fisica_escribir(uint32_t pid, uint32_t nro_marco, uint32_t desplazamiento, char * data) {
+bool memoria_fisica_escribir(uint32_t pid, uint32_t nro_marco, uint32_t desplazamiento, char * data, uint32_t tamanio_datos) {
     log_info(logger, "PID: %u - Acción: ESCRIBIR - Dirección Física: %u:%u - Valor: %s", pid, nro_marco, desplazamiento, data);
-
-    size_t tamanio_datos = strlen(data) + 1;
 
     if (desplazamiento >= tamanio_pagina) {
         log_error(logger, "[MEMORIA-FISICA] Desplazamiento inválido: PID %u - Direccion: %u:%u (escribiendo %ld bytes)", pid, nro_marco, desplazamiento, tamanio_datos);
@@ -115,11 +113,12 @@ bool memoria_fisica_escribir(uint32_t pid, uint32_t nro_marco, uint32_t desplaza
 
     int socket = inicializar_conexion_memoria();
 
-    t_buffer * buffer = buffer_create(sizeof(uint32_t) * 3 + buffer_calculate_string_size_on_buffer(data)); // PID, Frame, Offset, string_size, string
+    t_buffer * buffer = buffer_create(sizeof(uint32_t) * 4 + tamanio_datos); // PID, Frame, Offset, string_size, string
     buffer_add_uint32(buffer, pid);
     buffer_add_uint32(buffer, nro_marco);
     buffer_add_uint32(buffer, desplazamiento);
-    buffer_add_string(buffer, data);
+    buffer_add_uint32(buffer, tamanio_datos);
+    buffer_add(buffer, data, tamanio_datos);
 
     t_paquete * paquete = crear_paquete(SOLICITUD_ESCRITURA_USUARIO, buffer);
     ssize_t enviados = enviar_paquete(socket, paquete, 0);
@@ -163,10 +162,11 @@ bool memoria_fisica_escribir_marco(uint32_t pid, uint32_t nro_marco, char * data
         return false;
     }
 
-    t_buffer * buffer = buffer_create(sizeof(uint32_t) * 2 + buffer_calculate_string_size_on_buffer(data)); // PID, Frame, Tamaño + strlen(datos) +1
+    t_buffer * buffer = buffer_create(sizeof(uint32_t) * 3 + tamanio_pagina); // PID, Frame, Tamaño + datos
     buffer_add_uint32(buffer, pid);
     buffer_add_uint32(buffer, nro_marco);
-    buffer_add_string(buffer, data);
+    buffer_add_uint32(buffer, tamanio_pagina);
+    buffer_add(buffer, data, tamanio_pagina);
 
     int socket = inicializar_conexion_memoria();
 

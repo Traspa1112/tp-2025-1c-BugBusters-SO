@@ -204,8 +204,12 @@ bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_
         if (!operacion_exitosa) {
             return false;
         }
-        char * datos_a_escribir = strndup(fuente_datos, cantidad_datos);
-        operacion_exitosa = memoria_fisica_escribir(pid, nro_marco, desplazamiento, datos_a_escribir);
+        char * datos_a_escribir = malloc(cantidad_datos);
+        if (datos_a_escribir == NULL) {
+            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+        }
+        memcpy(datos_a_escribir, fuente_datos, cantidad_datos);
+        operacion_exitosa = memoria_fisica_escribir(pid, nro_marco, desplazamiento, datos_a_escribir, cantidad_datos);
         free(datos_a_escribir);
         return operacion_exitosa;
     } else {
@@ -249,7 +253,11 @@ bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro
         if (!operacion_exitosa) {
             return false;
         }
-        char * datos_a_escribir = strndup(fuente_datos, tamanio_pagina);
+        char * datos_a_escribir = malloc(tamanio_pagina);
+        if (datos_a_escribir == NULL) {
+            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+        }
+        memcpy(datos_a_escribir, fuente_datos, tamanio_pagina);
         operacion_exitosa = memoria_fisica_escribir_marco(pid, nro_marco, datos_a_escribir);
         free(datos_a_escribir);
         return operacion_exitosa;
