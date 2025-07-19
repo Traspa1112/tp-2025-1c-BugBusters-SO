@@ -117,6 +117,18 @@ entrada_cache_t * cache_buscar_entrada(uint32_t pid, uint32_t pagina) {
     return NULL;
 }
 
+bool bajar_a_memoria(uint32_t pid, uint32_t pagina, void * contenido) {
+    log_info(logger, "PID: %u - Memory Update - Pagina: %u", victima->pid, victima->pagina);
+    uint32_t nro_marco;
+
+    bool operacion_exitosa = obtener_nro_marco_memoria(pid, pagina, &nro_marco);
+    if (!operacion_exitosa) {
+        log_error(logger, "[CPU] - Error al obtener el número de marco para escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", victima->pid, victima->pagina);
+        return NULL;
+    }
+    return memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
+}
+
 entrada_cache_t * cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marco) {
     if (!cache->habilitada)
         return NULL;
@@ -129,18 +141,9 @@ entrada_cache_t * cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marc
         victima = cache_buscar_victima();
 
         if (victima->bit_modificado) {
-            log_info(logger, "PID: %u - Memory Update - Pagina: %u - Frame: %u", victima->pid, victima->pagina, victima->contenido);
-            uint32_t nro_marco;
 
-            bool operacion_exitosa = obtener_nro_marco_memoria(pid, pagina, &nro_marco);
-            if (!operacion_exitosa) {
-                log_error(logger, "[CPU] - Error al obtener el número de marco para escribir en memoria física al reemplazar una entrada de la caché. PID: %d - Pagina: %d - Frame: %d", victima->pid, victima->pagina, victima->contenido);
-                return NULL;
-            }
-            operacion_exitosa = memoria_fisica_escribir_marco(victima->pid, nro_marco, victima->contenido);
-
-            if (!operacion_exitosa) {
-                log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u - Frame: %d", victima->pid, victima->pagina, victima->contenido);
+            if (!bajar_a_memoria(victima->pid, victima->pagina, victima->contenido)) {
+                log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", victima->pid, victima->pagina);
                 // TODO: Validar si hay que liberar al frame
                 return NULL;
             }
@@ -334,10 +337,15 @@ void espero_retardo_cache() {
     usleep(cache->retardo * 1000);
 }
 
-// TODO: Llamar a esta función cuando se desaloja un proceso
 void eliminar_entradas_cache() {
     for (int i = 0; i < cache->cantidad_entradas; i++) {
         entrada_cache_t * entrada = &cache->entradas[i];
+        if (entrada->bit_modificado) {
+            if (!bajar_a_memoria(entrada->pid, entrada->pagina, entrada->contenido)) {
+                log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", entrada->pid, entrada->pagina);
+                return NULL;
+            }
+        }
         entrada->bit_presencia = false;
     }
 }
