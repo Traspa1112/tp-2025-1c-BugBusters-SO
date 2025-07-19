@@ -171,7 +171,7 @@ void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
 
     char * memoria_a_escribir = ((char *)calcular_puntero_con_frame(frame)) + offset;
 
-    strncpy(memoria_a_escribir, contenido, longitud_contenido);
+    memcpy(memoria_a_escribir, contenido, longitud_contenido);
 
     pthread_mutex_unlock(&(proceso->mtx_proceso));
 
