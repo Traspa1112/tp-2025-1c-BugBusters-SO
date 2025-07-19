@@ -35,7 +35,14 @@ void inicializar_swap() {
         return;
     }
     int fildes = fileno(swap);
-    ftruncate(fildes, memconfig.tamanio_swap);
+    if (fildes == -1) {
+        log_error_and_abort(logger, "[SWAP] - Error al obtener el file descriptor del archivo de swap");
+        return;
+    }
+    if (ftruncate(fildes, memconfig.tamanio_swap) == -1) {
+        log_error_and_abort(logger, "[SWAP] - Error al agrandar el archivo de swap");
+        return;
+    }
     mapeo_swap = mmap(NULL, memconfig.tamanio_swap, PROT_WRITE | PROT_READ, MAP_SHARED, fildes, 0);
     if (mapeo_swap == MAP_FAILED) {
         log_error_and_abort(logger, "[SWAP] - Error al crear el mapeo del swap");
@@ -43,11 +50,11 @@ void inicializar_swap() {
     }
     fclose(swap);
 
-    if (pthread_mutex_init(&mtx_swapfile, NULL)) {
+    if (pthread_mutex_init(&mtx_swapfile, NULL) != 0) {
         log_error_and_abort(logger, "[SWAP] - Error al inicializar el mutex de swapfile");
         return;
     }
-    if (pthread_mutex_init(&mtx_reserva_swap, NULL)) {
+    if (pthread_mutex_init(&mtx_reserva_swap, NULL) != 0) {
         log_error_and_abort(logger, "[SWAP] - Error al inicializar el mutex de reserva de swapfile");
         return;
     }
@@ -66,12 +73,16 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
+    pthread_mutex_lock(&(proceso->mtx_proceso));
+
     if (proceso->esta_en_memoria) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[SWAP] - Se intento recuperar de swap un proceso que ya esta en la memoria principal");
         return (uint8_t)0U;
     }
 
     if (!reservar_frames(proceso->cantidad_paginas)) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         return (uint8_t)0U;
     }
 
@@ -79,13 +90,14 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
 
     t_operacion_tabla_argumentos * operacion = (t_operacion_tabla_argumentos *)malloc(sizeof(t_operacion_tabla_argumentos));
     if (operacion == NULL) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[SWAP] - No hay suficiente memoria para la estructura de la operacion");
         return (uint8_t)0U;
     }
     operacion->op = traer_de_swap;
 
     pthread_mutex_lock(&mtx_swapfile);
-    recorrer_tablas_y_realizar_operacion(proceso->tabla_inicial, (uint32_t)1, operacion);
+    recorrer_tablas_y_realizar_operacion(proceso->tabla_inicial, (uint32_t)1U, operacion);
     msync(mapeo_swap, memconfig.tamanio_swap, MS_SYNC);
     pthread_mutex_unlock(&mtx_swapfile);
 
@@ -94,6 +106,8 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
     proceso->esta_en_memoria = true;
 
     disponibilizar_swap(proceso->cantidad_paginas);
+
+    pthread_mutex_unlock(&(proceso->mtx_proceso));
 
     espero_retardo_memoria();
     espero_retardo_swap();
@@ -107,12 +121,16 @@ uint8_t enviar_proceso_a_swap(uint32_t pid_original) {
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
     free(pid);
 
+    pthread_mutex_lock(&(proceso->mtx_proceso));
+
     if (!proceso->esta_en_memoria) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[SWAP] - Se intento mandar a swap un proceso que ya estaba suspendido");
         return (uint8_t)0U;
     }
 
     if (!reservar_swap(proceso->cantidad_paginas)) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         return (uint8_t)0U;
     }
 
@@ -120,13 +138,14 @@ uint8_t enviar_proceso_a_swap(uint32_t pid_original) {
 
     t_operacion_tabla_argumentos * operacion = (t_operacion_tabla_argumentos *)malloc(sizeof(t_operacion_tabla_argumentos));
     if (operacion == NULL) {
+        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[SWAP] - No hay suficiente memoria para la estructura de la operacion");
         return (uint8_t)0U;
     }
     operacion->op = llevar_a_swap;
 
     pthread_mutex_lock(&mtx_swapfile);
-    recorrer_tablas_y_realizar_operacion(proceso->tabla_inicial, (uint32_t)1, operacion);
+    recorrer_tablas_y_realizar_operacion(proceso->tabla_inicial, (uint32_t)1U, operacion);
     msync(mapeo_swap, memconfig.tamanio_swap, MS_SYNC);
     pthread_mutex_unlock(&mtx_swapfile);
 
@@ -135,6 +154,8 @@ uint8_t enviar_proceso_a_swap(uint32_t pid_original) {
     proceso->esta_en_memoria = false;
 
     free(operacion);
+
+    pthread_mutex_unlock(&(proceso->mtx_proceso));
 
     espero_retardo_memoria();
     espero_retardo_swap();
@@ -165,6 +186,14 @@ void traer_de_swap(void * _, uint32_t * pagina) {
     liberar_bitmap_swap(*pagina);
 
     *pagina = frame_asignado;
+}
+
+void liberar_proceso_swap(t_proceso * proceso) {
+    pthread_mutex_lock(&mtx_swapfile);
+    destruir_tablas_y_liberar(proceso->tabla_inicial, (uint32_t)1U, liberar_bitmap_swap);
+    pthread_mutex_unlock(&mtx_swapfile);
+
+    disponibilizar_swap(proceso->cantidad_paginas);
 }
 
 uint8_t reservar_swap(uint32_t paginas) {

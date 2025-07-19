@@ -57,12 +57,28 @@ void nuevo_proceso(int socket, t_paquete * paquete) {
 }
 
 void destruir_proceso(int socket, t_paquete * paquete) {
-    uint32_t pid = buffer_read_uint32(paquete->buffer);
+    uint32_t pid_original = buffer_read_uint32(paquete->buffer);
     destruir_paquete(paquete);
 
-    liberar_proceso(pid);
+    // Lo convierto a char* para poder usarlo en el diccionario comodamente
+    char * pid = int_a_cadena(pid_original);
+    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
 
-    enviar_paquete_confirmacion_kernel(socket, pid, 1, RESPUESTA_DESTRUCCION_PROCESO);
+    if (proceso == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - Se intento liberar un proceso que no se creo");
+        return;
+    }
+    pthread_mutex_lock(&(proceso->mtx_proceso));
+
+    if (proceso->esta_en_memoria) {
+        liberar_proceso(pid, liberar_proceso_memoria);
+    } else {
+        liberar_proceso(pid, liberar_proceso_swap);
+    }
+
+    free(pid);
+
+    enviar_paquete_confirmacion_kernel(socket, pid_original, 1, RESPUESTA_DESTRUCCION_PROCESO);
 
     // Se loguea en la misma funcion que destruye ya que tambien se destruye la estructura que guarda las metricas
 }

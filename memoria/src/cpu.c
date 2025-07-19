@@ -1,7 +1,5 @@
 #include <cpu.h>
 
-#define LINEA_MAXIMA 256
-
 void * manejar_cpu(void * client_socket_fd_ptr) {
     int socket = *((int *)client_socket_fd_ptr);
     free(client_socket_fd_ptr);
@@ -177,7 +175,7 @@ void lectura_pagina_completa(int socket, t_paquete * paquete) {
         return;
     }
 
-    log_info(logger, "## PID: %u - Lectura página completa - Frame: %u", pid, frame);
+    log_info(logger, "## PID: %u - Lectura - Dir. Física: %u %u - Tamaño: %d", pid, frame, 0U, memconfig.tamanio_pagina);
 
     free(lectura);
     destruir_paquete(paquete_respuesta);
@@ -207,7 +205,7 @@ void escritura_pagina_completa(int socket, t_paquete * paquete) {
         return;
     }
 
-    log_info(logger, "## PID: %u - Escritura página completa - Frame: %u - Tamaño: %u", pid, frame, longitud);
+    log_info(logger, "## PID: %u - Escritura - Dir. Física: %u %u - Tamaño: %d", pid, frame, 0U, memconfig.tamanio_pagina);
 
     free(data);
     destruir_paquete(paquete_respuesta);

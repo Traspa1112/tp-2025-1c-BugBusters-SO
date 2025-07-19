@@ -27,7 +27,6 @@ int iniciar_servidor() {
 
 void finalizar_servidor(int server_socket_fd) {
     shutdown(server_socket_fd, SHUT_RDWR);
-    finalizar_memoria();
     liberar();
 }
 
@@ -52,20 +51,14 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
 
         t_paquete * solicitud_handshake = recibir_paquete(client_socket_fd);
 
-        t_buffer * buffer_respueta_handshake = NULL;
-        t_paquete * respuesta_handshake = NULL;
-
         switch (solicitud_handshake->codigo_operacion) {
         case CONEXION_KERNEL_MEMORIA: {
             log_info(logger, "## Kernel Conectado - FD del socket: %d", client_socket_fd);
 
-            buffer_respueta_handshake = buffer_create(0);
-            respuesta_handshake = crear_paquete(RESPUESTA_CONEXION_KERNEL_MEMORIA, buffer_respueta_handshake);
-            ssize_t bytes_enviados = enviar_paquete(client_socket_fd, respuesta_handshake, 0);
+            ssize_t bytes_enviados = enviar_handshake(client_socket_fd, RESPUESTA_CONEXION_KERNEL_MEMORIA);
             if (bytes_enviados <= 0) {
                 log_error_and_abort(logger, "[MEMORIA-CONEXIONES] Se ha producido un error al enviar el paquete con la respuesta al kernel. Error: %s", strerror(errno));
             }
-            destruir_paquete(respuesta_handshake);
 
             pthread_t thread_id;
             pthread_create(&thread_id, NULL, (void *)manejar_kernel, _client_socket_fd);
@@ -75,13 +68,10 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
         case CONEXION_CPU_MEMORIA: {
             log_info(logger, "## CPU Conectado - FD del socket: %d", client_socket_fd);
 
-            buffer_respueta_handshake = buffer_create(0);
-            respuesta_handshake = crear_paquete(RESPUESTA_CONEXION_CPU_MEMORIA, buffer_respueta_handshake);
-            ssize_t bytes_enviados = enviar_paquete(client_socket_fd, respuesta_handshake, 0);
+            ssize_t bytes_enviados = enviar_handshake(client_socket_fd, RESPUESTA_CONEXION_CPU_MEMORIA);
             if (bytes_enviados <= 0) {
                 log_error_and_abort(logger, "[MEMORIA-CONEXIONES] Se ha producido un error al enviar el paquete con la respuesta al cpu. Error: %s", strerror(errno));
             }
-            destruir_paquete(respuesta_handshake);
 
             pthread_t thread_id;
             pthread_create(&thread_id, NULL, (void *)manejar_cpu, _client_socket_fd);
@@ -95,4 +85,5 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
 
         destruir_paquete(solicitud_handshake);
     }
+    free(server_socket_fd_ptr);
 }

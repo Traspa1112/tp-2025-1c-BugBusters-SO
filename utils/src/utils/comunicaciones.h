@@ -67,6 +67,7 @@ void * escuchar_nuevas_conexiones(void * _argumentos);
 void crear_servidor_con_config_y_escuchar(char * config_asociada_al_puerto, void * (*manejador_conexion_inicial)(void *));
 t_paquete * crear_paquete(enum codigo_operacion codigo_operacion, t_buffer * buffer);
 void destruir_paquete(t_paquete * paquete);
+ssize_t enviar_handshake(int socket, enum codigo_operacion opCode);
 ssize_t enviar_paquete(int socket, t_paquete * paquete, int flags);
 t_paquete * recibir_paquete(int socket);
 void cerrar_conexion(int fd);
