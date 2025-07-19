@@ -109,6 +109,10 @@ bool _esta_libre(void * _cpu) {
     return cpu->estado == CPU_LIBRE;
 }
 
+bool hay_cpus_conectados(){
+    return !list_is_empty(cpus);
+}
+
 bool hay_cpus_libres() {
     return list_any_satisfy(cpus, _esta_libre);
 }

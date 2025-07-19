@@ -14,7 +14,7 @@ void validar_argumentos(int argc, char * argv[]) {
 }
 
 void esperar_enter_para_continuar() {
-    printf("Presioná Enter para iniciar el planificador de largo plazo: ");
+    printf("Presioná Enter para iniciar el planificador de largo plazo: \n");
     fflush(stdout);
 
     int c;

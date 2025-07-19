@@ -27,6 +27,7 @@ void init_cpu();
 void * manejar_conexion_inicial_cpu_dispatch(void * _socket);
 void * manejar_conexion_inicial_cpu_interrupt(void * _socket);
 
+bool hay_cpus_conectados();
 bool hay_cpus_libres();
 
 cpu_t * obtener_cpu_disponible();
