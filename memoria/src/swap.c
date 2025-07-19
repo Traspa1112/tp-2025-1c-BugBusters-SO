@@ -223,7 +223,7 @@ uint32_t asignar_bitmap_swap() {
     }
 
     // Si no lo encuentro, aborto
-    if (i == frames_totales) {
+    if (i == swap_paginas_totales) {
         log_error_and_abort(logger, "[SWAP] - No se pudo asignar la pagina a un espacio de swap");
         return UINT32_MAX;
     }
