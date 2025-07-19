@@ -220,6 +220,7 @@ void handshake_cpu(int socket, t_paquete * paquete) {
     t_paquete * paquete_respuesta = crear_paquete(RESPUESTA_DATOS_MEMORIA, buffer);
     ssize_t bytes_enviados = enviar_paquete(socket, paquete_respuesta, 0);
 
+    destruir_paquete(paquete_respuesta);
     if (bytes_enviados <= 0) {
         log_error_and_abort(logger, "[MEMORIA] - Error al enviar respuesta al cpu");
         return;

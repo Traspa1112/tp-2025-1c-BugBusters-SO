@@ -2,7 +2,7 @@
 #include <commons/log.h>
 #include <commons/string.h>
 #include <utils/comunicaciones.h>
-#include <utils/init.c>
+#include <utils/init.h>
 
 char * ip_kernel;
 char * puerto_kernel;
@@ -45,6 +45,11 @@ int main(int argc, char * argv[]) {
     while (1) {
         t_paquete * paquete_recibido = recibir_paquete(conexion_kernel);
         t_operacion_io operacion;
+
+        if (paquete_recibido == NULL) {
+            log_error(logger, "Error: conexión con kernel perdida o paquete nulo recibido");
+            break;
+        }
 
         if (paquete_recibido->codigo_operacion != SOLICITUD_IO) {
             destruir_paquete(paquete_recibido);
