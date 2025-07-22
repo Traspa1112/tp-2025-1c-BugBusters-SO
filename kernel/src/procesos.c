@@ -28,6 +28,27 @@ double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct t
     return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1e6;
 }
 
+void loggear_estado_sistema(){
+    void * __appendear_estado_proceso(void * _str, void * _pcb){
+        char * str = (char *) _str;
+        pcb_t * pcb = (pcb_t *) _pcb;
+        char * nuevo_str = malloc(strlen(str)+19);
+
+        sprintf(nuevo_str, "%s%3d:%s; ", str, pcb->pid, estado_proceso[pcb->estado]);
+        free(str);
+        return nuevo_str;
+    }
+
+    char * log_estados = malloc(strlen("[CPU-PROCESOS] Estado global sistema(Proceso:Estado): "));
+    strcpy(log_estados, "[CPU-PROCESOS] Estado global sistema(Proceso:Estado): ");
+    mutex_lock_or_error(&lock_lista_procesos);
+    log_estados = list_fold(procesos, log_estados, __appendear_estado_proceso);
+    mutex_unlock_or_error(&lock_lista_procesos);
+    log_trace(logger, log_estados);
+    free(log_estados);
+}
+
+
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     log_info(logger, "## (%u) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
     struct timeval tiempo_actual;
@@ -43,6 +64,8 @@ void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     proceso->me[estado_nuevo] += 1;
     proceso->estado = estado_nuevo;
     proceso->timestamp_inicio_estado_actual = tiempo_actual;
+
+    loggear_estado_sistema();
 }
 
 void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) {

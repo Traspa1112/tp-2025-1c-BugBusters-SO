@@ -14,6 +14,7 @@ void procesar_despachos() {
     log_debug(logger, "[CPU-KERNEL-DESPACHOS] Se ha creado un hilo para manejar los despachos. Socket asociado: %d", socket_despachos);
 
     while (true) {
+        log_trace(logger, "[CPU-KERNEL-DESPACHOS] CPU Libre. Esperando una nueva instrucción del kernel");
         t_paquete * solicitud_ejecucion = recibir_paquete(socket_despachos);
 
         if (solicitud_ejecucion == NULL) {
