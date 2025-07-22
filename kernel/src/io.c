@@ -22,7 +22,7 @@ void _enviar_proceso_a_exit(pcb_t * proceso) {
 
 void * ejecutar_io(void * _instancia) {
     instancia_io_t * instancia = (instancia_io_t *)_instancia;
-    mutex_lock_or_error(&(instancia->modulo->lock_queue_procesos));
+    mutex_lock_or_error(&(instancia->modulo->lock_queue_procesos)); //#FIXME: Posible RC, probablemente esto tendría que bloquearse antes de llamar al hilo y desbloquearse dentro del hilo.
 
     proceso_en_espera_t * proceso_en_espera = queue_peek(instancia->modulo->procesos_en_espera);
     pcb_t * proceso = proceso_en_espera->proceso;
@@ -43,7 +43,7 @@ void * ejecutar_io(void * _instancia) {
         eliminar_instancia_io(instancia);
         return NULL;
     } else {
-        free(queue_pop(instancia->modulo->procesos_en_espera));
+        free(queue_pop(instancia->modulo->procesos_en_espera)); 
         mutex_unlock_or_error(&(instancia->modulo->lock_queue_procesos));
     }
     t_paquete * paquete_respuesta_io = recibir_paquete(instancia->socket);
