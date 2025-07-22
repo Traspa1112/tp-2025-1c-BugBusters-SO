@@ -85,6 +85,7 @@ void finalizar_memoria() {
     list_destroy(aux);
     dictionary_destroy(procesos);
 
+    free(bitmap_frames->bitarray);
     bitarray_destroy(bitmap_frames);
     pthread_mutex_destroy(&mtx_bitmap_frames);
     pthread_mutex_destroy(&mtx_diccionario_procesos);
