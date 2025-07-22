@@ -152,7 +152,7 @@ void ejecutar_procesos_si_es_posible() {
 
     mutex_lock_or_error(&lock_procesos_listos);
     mutex_lock_or_error(&lock_cpus);
-    if ((planificador_corto_plazo).hay_procesos_esperando_ejecutar() && hay_cpus_libres()) {
+    while((planificador_corto_plazo).hay_procesos_esperando_ejecutar() && hay_cpus_libres()) {
         cpu_a_utilizar = obtener_cpu_disponible();
         mutex_lock_or_error(&(cpu_a_utilizar->lock_estado));
         cpu_a_utilizar->estado = CPU_OCUPADO;
@@ -161,16 +161,12 @@ void ejecutar_procesos_si_es_posible() {
         proceso = planificador_corto_plazo.obtener_siguiente_proceso_a_ejecutar();
         proceso->cpu = cpu_a_utilizar;
 
-        mutex_unlock_or_error(&lock_procesos_listos);
-        mutex_unlock_or_error(&lock_cpus);
-
         cambiar_estado_con_lock(proceso, EXEC);
 
         ejecutar_proceso_en_cpu(proceso, cpu_a_utilizar);
-    } else {
-        mutex_unlock_or_error(&lock_procesos_listos);
-        mutex_unlock_or_error(&lock_cpus);
     }
+    mutex_unlock_or_error(&lock_procesos_listos);
+    mutex_unlock_or_error(&lock_cpus);
 }
 
 void leer_configuracion_memoria() {
@@ -316,12 +312,13 @@ void _ingresar_procesos_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * loc
 
         cambiar_estado_con_lock(proceso_aceptado, READY);
         planificador_corto_plazo.manejar_proceso_listo(proceso_aceptado);
+        ejecutar_procesos_si_es_posible();
 
         _ingresar_procesos_si_es_posible_fifo(cola, lock, solicitud_a_memoria);
     } else {
         mutex_unlock_or_error(lock);
+        ejecutar_procesos_si_es_posible();
     }
-    ejecutar_procesos_si_es_posible();
 }
 
 void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
@@ -644,7 +641,6 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     
     return NULL;
 }
-
 // Planificador Mediano Plazo: Manejar Proceso Bloqueado
 void _plan_mp_mpb(pcb_t * pcb) {
     pthread_t hilo_conexion_inicial;
