@@ -320,4 +320,5 @@ void ejecutar_proceso_en_cpu(pcb_t * proceso, cpu_t * cpu) {
 
     pthread_t hilo;
     pthread_create(&hilo, NULL, _ejecutar_en_cpu_y_procesar_respuesta, datos);
+    pthread_detach(hilo);
 }
