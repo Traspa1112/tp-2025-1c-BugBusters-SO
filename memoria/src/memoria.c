@@ -107,7 +107,9 @@ void finalizar_memoria() {
 void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
@@ -145,7 +147,9 @@ void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
 void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
@@ -182,7 +186,9 @@ void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
 uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
@@ -227,7 +233,9 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
 char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
@@ -284,9 +292,13 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, uint32_t tamanio) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
 
+    pthread_mutex_lock(&mtx_diccionario_procesos);
     if (dictionary_has_key(procesos, pid)) {
+        pthread_mutex_unlock(&mtx_diccionario_procesos);
         log_error_and_abort(logger, "[MEMORIA] - Se intento crear un proceso que ya se encuentra en memoria %u", pid_original);
         return (uint8_t)0U;
+    } else {
+        pthread_mutex_unlock(&mtx_diccionario_procesos);
     }
 
     // Se redondea para arriba el espacio solicitado
@@ -476,8 +488,11 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
 */
 
 void liberar_proceso(char * pid, t_destructor_proceso destructor) {
+    pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    pthread_mutex_unlock(&mtx_diccionario_procesos);
 
+    pthread_mutex_lock(&(proceso->mtx_proceso));
     if (proceso == NULL) {
         log_error_and_abort(logger, "[MEMORIA] - Se intento liberar un proceso que no está creado");
         return;
@@ -492,6 +507,7 @@ void liberar_proceso(char * pid, t_destructor_proceso destructor) {
     pthread_mutex_unlock(&mtx_diccionario_procesos);
 
     liberar_estructura_proceso(proceso, destructor);
+    pthread_mutex_unlock(&(proceso->mtx_proceso));
 
     espero_retardo_memoria();
 }
@@ -578,7 +594,9 @@ void liberar_proceso_memoria(t_proceso * proceso) {
 void hacer_memory_dump_proceso(uint32_t pid_original) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    pthread_mutex_unlock(&mtx_diccionario_procesos);
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
 
