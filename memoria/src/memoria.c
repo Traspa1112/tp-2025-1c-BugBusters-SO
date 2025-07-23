@@ -112,8 +112,6 @@ void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
     pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
-
     if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento leer en espacio de memoria más alla del frame solicitado");
@@ -125,6 +123,8 @@ void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
         log_error_and_abort(logger, "[MEMORIA] - Se intento leer el espacio de usuario de un proceso que no se creo");
         return NULL;
     }
+
+    pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if (!proceso->esta_en_memoria) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
@@ -152,8 +152,6 @@ void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
     pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
-
     if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento escribir en espacio de memoria más alla del frame solicitado");
@@ -165,6 +163,8 @@ void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
         log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no se creo");
         return;
     }
+
+    pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if (!proceso->esta_en_memoria) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
@@ -191,13 +191,13 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
     pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
-
     if (proceso == NULL) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de un proceso que no se creo");
         return UINT32_MAX;
     }
+
+    pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if (!proceso->esta_en_memoria) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
@@ -238,13 +238,13 @@ char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
     pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
-
     if (proceso == NULL) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la instruccion de un proceso que no se creo");
         return NULL;
     }
+
+    pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if (!proceso->esta_en_memoria) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
@@ -487,22 +487,24 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
 
 */
 
-void liberar_proceso(char * pid, t_destructor_proceso destructor) {
-    pthread_mutex_lock(&mtx_diccionario_procesos);
-    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
-    pthread_mutex_unlock(&mtx_diccionario_procesos);
+/*
+WARNING! Esta función ejecuta pthread_mutex_unlock(&mtx_diccionario_procesos);
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
+*/
+void liberar_proceso(char * pid, t_destructor_proceso destructor) {
+    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+
     if (proceso == NULL) {
         log_error_and_abort(logger, "[MEMORIA] - Se intento liberar un proceso que no está creado");
         return;
     }
 
+    pthread_mutex_lock(&(proceso->mtx_proceso));
+
     // Logueo las metricas
     log_info(logger, "## PID: %s - Proceso Destruido - Métricas - Acc.T.Pag: %u; Inst.Sol.: %u; SWAP: %u; Mem.Prin.: %u; Lec.Mem.: %u; Esc.Mem.: %u", pid, proceso->metricas->accesos_tablas, proceso->metricas->instrucciones_solicitadas, proceso->metricas->bajadas_swap, proceso->metricas->subidas_memoria, proceso->metricas->lecturas_memoria, proceso->metricas->escrituras_memoria);
 
     // Remuevo el proceso del diccionario, pasandole la funcion que destruye el proceso
-    pthread_mutex_lock(&mtx_diccionario_procesos);
     dictionary_remove(procesos, pid);
     pthread_mutex_unlock(&mtx_diccionario_procesos);
 
