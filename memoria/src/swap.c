@@ -76,7 +76,6 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
     free(pid);
 
     if (proceso == NULL) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no se creo");
         return (uint8_t)0U;
     }
@@ -91,6 +90,7 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
 
     if (!reservar_frames(proceso->cantidad_paginas)) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
+        // TODO Maron: Revisar si hay que abortar
         return (uint8_t)0U;
     }
 
@@ -132,7 +132,6 @@ uint8_t enviar_proceso_a_swap(uint32_t pid_original) {
     free(pid);
 
     if (proceso == NULL) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
         log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no se creo");
         return (uint8_t)0U;
     }
@@ -147,6 +146,7 @@ uint8_t enviar_proceso_a_swap(uint32_t pid_original) {
 
     if (!reservar_swap(proceso->cantidad_paginas)) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
+        // TODO Maron: Revisar si hay que abortar
         return (uint8_t)0U;
     }
 

@@ -77,8 +77,6 @@ void destruir_proceso(int socket, t_paquete * paquete) {
         liberar_proceso(pid, liberar_proceso_swap);
     }
 
-    pthread_mutex_unlock(&(proceso->mtx_proceso));
-
     free(pid);
 
     enviar_paquete_confirmacion_kernel(socket, pid_original, 1, RESPUESTA_DESTRUCCION_PROCESO);
