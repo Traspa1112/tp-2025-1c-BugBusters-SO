@@ -575,9 +575,10 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
     char * pid = int_a_cadena(pid_original);
     pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    pthread_mutex_unlock(&mtx_diccionario_procesos);
 
     if (proceso == NULL) {
-        log_error(logger, "[MEMORIA] - Se intento hacer memoory dump de un proceso que no se creo. PID %u", pid_original);
+        log_error(logger, "[MEMORIA] - Se intento hacer memory dump de un proceso que no se creo. PID %u", pid_original);
         pthread_exit(NULL);
     }
 
