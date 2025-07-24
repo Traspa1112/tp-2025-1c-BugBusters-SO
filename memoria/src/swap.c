@@ -70,8 +70,15 @@ void finalizar_swap() {
 uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
+
+    if (proceso == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no se creo");
+        return (uint8_t)0U;
+    }
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
 
@@ -83,6 +90,7 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
 
     if (!reservar_frames(proceso->cantidad_paginas)) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
+        // TODO Maron: Revisar si hay que abortar
         return (uint8_t)0U;
     }
 
@@ -118,8 +126,15 @@ uint8_t recuperar_proceso_de_swap(uint32_t pid_original) {
 uint8_t enviar_proceso_a_swap(uint32_t pid_original) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
+
+    if (proceso == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no se creo");
+        return (uint8_t)0U;
+    }
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
 
@@ -131,6 +146,7 @@ uint8_t enviar_proceso_a_swap(uint32_t pid_original) {
 
     if (!reservar_swap(proceso->cantidad_paginas)) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
+        // TODO Maron: Revisar si hay que abortar
         return (uint8_t)0U;
     }
 

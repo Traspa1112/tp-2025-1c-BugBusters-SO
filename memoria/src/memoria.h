@@ -34,6 +34,7 @@ extern t_bitarray * bitmap_frames;
 extern uint32_t frames_totales;
 extern uint32_t frames_disponibles;
 extern t_dictionary * procesos;
+extern pthread_mutex_t mtx_diccionario_procesos;
 
 typedef struct {
     void ** elementos;

@@ -79,12 +79,14 @@ void manejar_conexion_inicial_cpu(int socket, bool esDispatch) {
     }
     destruir_paquete(paquete_respuesta_handshake);
 
+    mutex_lock_or_error(&lock_cpus);
     if (estaCompleto(cpu)) {
-        mutex_lock_or_error(&lock_cpus);
         list_add(cpus, cpu);
         mutex_unlock_or_error(&lock_cpus);
         log_trace(logger, "[KERNEL-CPU] Se completó la conexión con la CPU [%s]", identificador_cpu);
         ejecutar_procesos_si_es_posible();
+    } else {
+        mutex_unlock_or_error(&lock_cpus);
     }
 
     // FIXME: Revisar qué log va acá

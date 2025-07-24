@@ -62,6 +62,7 @@ void destruir_proceso(int socket, t_paquete * paquete) {
 
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
 
     if (proceso == NULL) {
