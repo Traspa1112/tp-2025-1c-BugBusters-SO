@@ -80,7 +80,7 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, uint32_t tamanio);
 char ** leer_instrucciones(char * path, uint32_t * cantidad_instrucciones);
 void inicializar_metricas(t_metricas * metricas);
 uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t cantidad_paginas, uint32_t nivel_tabla);
-void liberar_proceso(char * pid, t_destructor_proceso destructor);
+void liberar_proceso(t_proceso * proceso, char * pid, t_destructor_proceso destructor);
 void liberar_estructura_proceso(t_proceso * proceso, t_destructor_proceso destructor);
 void destruir_tablas_y_liberar(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla, t_liberador liberador);
 void liberar_proceso_memoria(t_proceso * proceso);

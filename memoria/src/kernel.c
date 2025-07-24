@@ -63,18 +63,20 @@ void destruir_proceso(int socket, t_paquete * paquete) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
     pthread_mutex_lock(&mtx_diccionario_procesos);
-    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    t_proceso * proceso = (t_proceso *)dictionary_remove(procesos, pid);
+    pthread_mutex_unlock(&mtx_diccionario_procesos);
 
     if (proceso == NULL) {
         log_error_and_abort(logger, "[MEMORIA] - Se intento liberar un proceso que no se creo");
         return;
     }
+
     pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if (proceso->esta_en_memoria) {
-        liberar_proceso(pid, liberar_proceso_memoria);
+        liberar_proceso(proceso, pid, liberar_proceso_memoria);
     } else {
-        liberar_proceso(pid, liberar_proceso_swap);
+        liberar_proceso(proceso, pid, liberar_proceso_swap);
     }
 
     free(pid);

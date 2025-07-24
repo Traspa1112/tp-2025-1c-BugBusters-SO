@@ -481,26 +481,9 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
 
 */
 
-/*
-WARNING! Esta función ejecuta pthread_mutex_unlock(&mtx_diccionario_procesos);
-
-*/
-void liberar_proceso(char * pid, t_destructor_proceso destructor) {
-    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
-
-    if (proceso == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento liberar un proceso que no está creado");
-        return;
-    }
-
-    pthread_mutex_lock(&(proceso->mtx_proceso));
-
+void liberar_proceso(t_proceso * proceso, char * pid, t_destructor_proceso destructor) {
     // Logueo las metricas
     log_info(logger, "## PID: %s - Proceso Destruido - Métricas - Acc.T.Pag: %u; Inst.Sol.: %u; SWAP: %u; Mem.Prin.: %u; Lec.Mem.: %u; Esc.Mem.: %u", pid, proceso->metricas->accesos_tablas, proceso->metricas->instrucciones_solicitadas, proceso->metricas->bajadas_swap, proceso->metricas->subidas_memoria, proceso->metricas->lecturas_memoria, proceso->metricas->escrituras_memoria);
-
-    // Remuevo el proceso del diccionario, pasandole la funcion que destruye el proceso
-    dictionary_remove(procesos, pid);
-    pthread_mutex_unlock(&mtx_diccionario_procesos);
 
     liberar_estructura_proceso(proceso, destructor);
 
