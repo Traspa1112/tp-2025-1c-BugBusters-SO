@@ -110,6 +110,7 @@ void escritura_usuario(int socket, t_paquete * paquete) {
     uint32_t offset = buffer_read_uint32(paquete->buffer);
     uint32_t longitud;
     char * data = buffer_read_string(paquete->buffer, &longitud);
+    log_trace(logger, "Se quiere escribir %.*s", longitud, data);
 
     escritura_memoria_usuario(pid, frame, offset, data, longitud);
 
@@ -192,6 +193,7 @@ void escritura_pagina_completa(int socket, t_paquete * paquete) {
         log_error_and_abort(logger, "[MEMORIA] - La longitud del contenido a escribir no es igual al tamanio de la pagina");
         return;
     }
+    log_trace(logger, "Se quiere escribir %.*s", longitud, data);
 
     escritura_memoria_usuario(pid, frame, (uint32_t)0U, data, longitud);
 

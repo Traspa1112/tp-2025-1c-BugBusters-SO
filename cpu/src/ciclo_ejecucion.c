@@ -18,8 +18,9 @@ t_paquete * check_interrupts() {
     if (pid_interrupcion_pendiente > -1) {
         // Solo desalojo si el PID al que le pidieron la interrupción es el mismo que en el que está ejecutando
         if (pid_interrupcion_pendiente == pid_actual) {
-            t_buffer * buffer_respuesta = buffer_create(sizeof(uint32_t));
+            t_buffer * buffer_respuesta = buffer_create(2 * sizeof(uint32_t));
             buffer_add_uint32(buffer_respuesta, pid_actual);
+            buffer_add_uint32(buffer_respuesta, pc_actual);
             respuesta_interrupcion = crear_paquete(CPU_INTERRUPCION, buffer_respuesta);
         } else {
             log_warning(logger, "[CICLO-EJECUCION] La interrupción que estaba pendiente pertenecía a otro proceso, será ignorada. PID Actual: %u, PID Interrupcion solicitada: %u", pid_actual, pid_interrupcion_pendiente);
