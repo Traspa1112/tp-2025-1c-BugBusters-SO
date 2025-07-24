@@ -53,6 +53,7 @@ int main(int argc, char * argv[]) {
     signal(SIGINT, manejar_interrupcion);
 
     while (continuar_ejecutando) {
+        log_trace(logger, "[IO] Instancia disponible. Esperando una nueva solicitud del kernel...");
         t_paquete * paquete_recibido = recibir_paquete(conexion_kernel);
         t_operacion_io operacion;
 

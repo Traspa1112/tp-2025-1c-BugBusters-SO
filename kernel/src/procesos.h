@@ -90,8 +90,8 @@ extern pthread_mutex_t lock_cantidad_procesos_pendientes;
 extern uint32_t cantidad_procesos_pendientes;
 
 void init_planificadores();
-void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo);
-void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo);
+void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo, bool lock_existente_lista_procesos);
+void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo, bool lock_existente_lista_procesos);
 void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_proceso);
 void leer_configuracion_memoria();
 void finalizar_sistema_memoria();

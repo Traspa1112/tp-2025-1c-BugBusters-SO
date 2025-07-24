@@ -182,7 +182,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 // Liberamos a la CPU
                 _liberar_cpu(datos->cpu, &ejecucion_finalizada);
 
-                cambiar_estado_con_lock(datos->proceso, READY);
+                cambiar_estado_con_lock(datos->proceso, READY, false);
                 planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
 
                 break;
@@ -191,7 +191,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 log_info(logger, "## (%u) - Solicitó syscall: EXIT", datos->proceso->pid);
 
                 _liberar_cpu(datos->cpu, &ejecucion_finalizada);
-                cambiar_estado_con_lock(datos->proceso, EXIT);
+                cambiar_estado_con_lock(datos->proceso, EXIT, false);
                 planificador_largo_plazo.manejar_proceso_finalizado(datos->proceso);
                 break;
             }
