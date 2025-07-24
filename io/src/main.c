@@ -1,9 +1,9 @@
 #include <commons/config.h>
 #include <commons/log.h>
 #include <commons/string.h>
+#include <signal.h>
 #include <utils/comunicaciones.h>
 #include <utils/init.h>
-#include <signal.h>
 
 char * ip_kernel;
 char * puerto_kernel;
@@ -28,7 +28,7 @@ int main(int argc, char * argv[]) {
     ip_kernel = config_obtener_string_o_abortar("IP_KERNEL");
     puerto_kernel = config_obtener_string_o_abortar("PUERTO_KERNEL");
     conexion_kernel = crear_conexion(ip_kernel, puerto_kernel);
-    log_trace(logger,"[IO] IP: %s, PUERTO: %s\n", ip_kernel, puerto_kernel);
+    log_trace(logger, "[IO] IP: %s, PUERTO: %s\n", ip_kernel, puerto_kernel);
 
     if (argc < 2) {
         log_error_and_abort(logger, "[IO] Ingresaste %d argumento%s. Los necesarios son 2\n", argc, argc == 1 ? "" : "s");
@@ -60,7 +60,7 @@ int main(int argc, char * argv[]) {
             log_error(logger, "[IO] Conexión con kernel perdida o paquete nulo recibido");
             break;
         }
-        if(paquete_recibido->codigo_operacion == SHUTDOWN_IO){
+        if (paquete_recibido->codigo_operacion == SHUTDOWN_IO) {
             destruir_paquete(paquete_recibido);
             log_trace(logger, "[IO] El kernel solicito el fin de la ejecucion");
             break;
@@ -76,7 +76,7 @@ int main(int argc, char * argv[]) {
         destruir_paquete(paquete_recibido);
 
         log_info(logger, "## PID: %u - Inicio de IO - Tiempo: %u", operacion.pid, operacion.tiempo);
-        usleep(operacion.tiempo);
+        usleep(operacion.tiempo * 1000);
 
         t_buffer * buffer = buffer_create(sizeof(uint32_t));
         buffer_add_uint32(buffer, operacion.pid);

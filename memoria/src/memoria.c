@@ -105,6 +105,11 @@ void finalizar_memoria() {
 */
 
 void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido) {
+    if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
+        log_error(logger, "[MEMORIA] - Se intento leer en espacio de memoria más alla del frame solicitado. PID: %u. Frame: %u. Offset: %u. Tamanio Pagina: %d", pid_original, frame, offset, memconfig.tamanio_pagina);
+        pthread_exit(NULL);
+    }
+
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
     pthread_mutex_lock(&mtx_diccionario_procesos);
@@ -112,22 +117,17 @@ void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
     pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
 
-    if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento leer en espacio de memoria más alla del frame solicitado");
-        return NULL;
-    }
-
     if (proceso == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento leer el espacio de usuario de un proceso que no se creo");
-        return NULL;
+        log_error(logger, "[MEMORIA] - Se intento leer el espacio de usuario de un proceso que no se creó. PID %u", pid_original);
+        pthread_exit(NULL);
     }
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if (!proceso->esta_en_memoria) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento leer el espacio de usuario de un proceso que no esta en memoria");
-        return NULL;
+        log_error(logger, "[MEMORIA] - Se leer el espacio de usuario de un proceso que no está en memoria. PID %u", pid_original);
+        pthread_exit(NULL);
     }
 
     proceso->metricas->lecturas_memoria++;
@@ -143,6 +143,11 @@ void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
 }
 
 void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido) {
+    if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
+        log_error(logger, "[MEMORIA] - Se intento escribir en espacio de memoria más alla del frame solicitado. PID: %u. Frame: %u. Offset: %u. Tamanio Pagina: %d", pid_original, frame, offset, memconfig.tamanio_pagina);
+        pthread_exit(NULL);
+    }
+
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
     pthread_mutex_lock(&mtx_diccionario_procesos);
@@ -150,22 +155,17 @@ void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t o
     pthread_mutex_unlock(&mtx_diccionario_procesos);
     free(pid);
 
-    if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento escribir en espacio de memoria más alla del frame solicitado");
-        return;
-    }
-
     if (proceso == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no se creo");
-        return;
+        log_error(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no se creó. PID %u", pid_original);
+        pthread_exit(NULL);
     }
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if (!proceso->esta_en_memoria) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no esta en memoria");
-        return;
+        log_error(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no esta en memoria. PID: %u", pid_original);
+        pthread_exit(NULL);
     }
 
     proceso->metricas->escrituras_memoria++;
@@ -188,16 +188,16 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
     free(pid);
 
     if (proceso == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de un proceso que no se creo");
-        return UINT32_MAX;
+        log_error(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de un proceso que no se creo. PID: %u", pid_original);
+        pthread_exit(NULL); // TODO: Revisar si es correcto hacer un exit al hilo. Quien llamó esta función intenta evaluar UINT32_MAX como un error
     }
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
 
     if (!proceso->esta_en_memoria) {
         pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de un proceso que no esta en memoria");
-        return UINT32_MAX;
+        log_error(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de un proceso que no esta en memoria. PID: %u");
+        pthread_exit(NULL); // TODO: Revisar si es correcto hacer un exit al hilo. Quien llamó esta función intenta evaluar UINT32_MAX como un error
     }
 
     // Voy accediendo a las tablas de paginas (todas menos la ultima que tiene los frames)
@@ -208,8 +208,9 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
         proceso->metricas->accesos_tablas++;
         if (tabla_actual->elementos == NULL) {
             pthread_mutex_unlock(&(proceso->mtx_proceso));
-            log_error_and_abort(logger, "[MEMORIA] - Se intento acceder a una tabla de paginas sin entradas");
-            return UINT32_MAX;
+            // FIXME: Logear información útil. Qué tabla? Que PID?
+            log_error(logger, "[MEMORIA] - Se intento acceder a una tabla de paginas sin entradas");
+            pthread_exit(NULL); // TODO: Revisar si es correcto hacer un exit al hilo. Quien llamó esta función intenta evaluar UINT32_MAX como un error
         }
         tabla_actual = *(((t_tabla_paginas **)(tabla_actual->elementos)) + entradas_tablas[i]);
         i++;
@@ -234,8 +235,8 @@ char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
     free(pid);
 
     if (proceso == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la instruccion de un proceso que no se creo");
-        return NULL;
+        log_error(logger, "[MEMORIA] - Se intento recuperar la instruccion de un proceso que no se creo. PID %u", pid_original);
+        pthread_exit(NULL);
     }
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
@@ -489,8 +490,8 @@ void liberar_proceso(char * pid, t_destructor_proceso destructor) {
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
 
     if (proceso == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento liberar un proceso que no está creado");
-        return;
+        log_error(logger, "[MEMORIA] - Se intento liberar un proceso que no está creado. PID %s", pid);
+        pthread_exit(NULL);
     }
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
@@ -591,11 +592,10 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
     char * pid = int_a_cadena(pid_original);
     pthread_mutex_lock(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
-    pthread_mutex_unlock(&mtx_diccionario_procesos);
 
     if (proceso == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento hacer memoory dump de un proceso que no se creo");
-        return;
+        log_error(logger, "[MEMORIA] - Se intento hacer memoory dump de un proceso que no se creo. PID %u", pid_original);
+        pthread_exit(NULL);
     }
 
     pthread_mutex_lock(&(proceso->mtx_proceso));
