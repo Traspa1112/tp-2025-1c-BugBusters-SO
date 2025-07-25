@@ -16,7 +16,7 @@ void _liberar_instancia(instancia_io_t * instancia) {
 }
 
 void _enviar_proceso_a_exit(pcb_t * proceso) {
-    cambiar_estado_con_lock(proceso, EXIT, false);
+    cambiar_estado_con_lock(proceso, EXIT);
     planificador_largo_plazo.manejar_proceso_finalizado(proceso);
 }
 
@@ -90,13 +90,13 @@ void * ejecutar_io(void * _instancia) {
 
     mutex_lock_or_error(&(proceso->lock_estado));
     if (proceso->estado == BLOCKED) {
-        cambiar_estado(proceso, READY, false);
+        cambiar_estado(proceso, READY);
         mutex_unlock_or_error(&(proceso->lock_estado));
         log_info(logger, "## (%u) finalizó IO y pasa a READY", proceso->pid);
         planificador_corto_plazo.manejar_proceso_listo(proceso);
     } else if (proceso->estado == SUSP_BLOCKED) {
         // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
-        cambiar_estado(proceso, SUSP_READY, false);
+        cambiar_estado(proceso, SUSP_READY);
         mutex_unlock_or_error(&(proceso->lock_estado));
         log_info(logger, "## (%u) finalizó IO y pasa a SUSP_READY", proceso->pid); // En los logs mínimos decía que debía decir "y pasa a READY", pero entendemos que no sería correcto
         (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(proceso);
@@ -209,15 +209,16 @@ void * manejar_conexion_inicial_io(void * _socket) {
     return NULL;
 }
 
+
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     io_t * modulo = dictionary_get(modulos_io, nombre_io);
     if (modulo == NULL) {
-        cambiar_estado_con_lock(pcb, EXIT, false);
+        cambiar_estado_con_lock(pcb, EXIT);
         planificador_largo_plazo.manejar_proceso_finalizado(pcb);
         return;
     }
 
-    cambiar_estado_con_lock(pcb, BLOCKED, false);
+    cambiar_estado_con_lock(pcb, BLOCKED);
     log_info(logger, "## (%u) - Bloqueado por IO: %s", pcb->pid, nombre_io);
     planificador_mediano_plazo.manejar_proceso_bloqueado(pcb);
 
@@ -271,7 +272,7 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
                 while ((proceso_pendiente = queue_pop(modulo->procesos_en_espera)) != NULL) {
                     log_trace(logger, "[KERNEL-IO] Se envio el proceso [%d] a EXIT debido a desconexion de IO [%s]", proceso_pendiente->proceso->pid, modulo->nombre);
                     // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
-                    cambiar_estado_con_lock(proceso_pendiente->proceso, EXIT, false);
+                    cambiar_estado_con_lock(proceso_pendiente->proceso, EXIT);
                     planificador_largo_plazo.manejar_proceso_finalizado(proceso_pendiente->proceso);
 
                     free(proceso_pendiente);
