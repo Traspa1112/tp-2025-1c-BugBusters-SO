@@ -53,7 +53,7 @@ void procesar_interrupciones() {
 
         log_info(logger, "## Llega interrupción al puerto Interrupt");
 
-        log_debug(logger, "[CPU-KERNEL] Se recibió una solicitud de ejecucion. PID: %d", pid_solicitud);
+        log_debug(logger, "[CPU-KERNEL] Se recibió una solicitud de interrupción. PID: %d", pid_solicitud);
 
         // Bloqueamos hasta responder al CPU para evitar que el ciclo de instrucciones devuelva antes que la confirmación de la interrupción
         mutex_lock_or_error(&lock_pid_interrupcion_pendiente);

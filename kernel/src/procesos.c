@@ -627,6 +627,7 @@ bool _comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb_t * proceso) {
 
 void * _suspender_despues_de_un_tiempo(void * _pcb) {
     pcb_t * pcb = (pcb_t *)_pcb;
+    uint32_t pid = pcb->pid;
 
     char * config_tiempo_suspension = "TIEMPO_SUSPENSION";
     if (!config_has_property(config, config_tiempo_suspension)) {
@@ -634,10 +635,13 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     }
     int tiempo_suspension = config_get_int_value(config, config_tiempo_suspension);
 
+    log_debug(logger, "[PROCESOS-PMP] Iniciando timer de %dms para suspender el proceso PID: %u", tiempo_suspension, pid);
+
     usleep(tiempo_suspension * 1000);
     
     bool pcb_fue_suspendido = false;
 
+    log_trace(logger, "[PROCESOS-PMP] Timer para suspender el PID %u finalizado. Verificando que el proceso aún se encuentre en el sistema...", pid);
     mutex_lock_or_error(&lock_lista_procesos);
 
     bool __es_el_proceso_buscado(void * __pcb) {
@@ -645,15 +649,21 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     }
 
     if (list_any_satisfy(procesos, __es_el_proceso_buscado)) {
+        log_trace(logger, "[PROCESOS-PMP] El proceso PID %u aún se encuentra en el sistema. Verificando si aún se encuentra bloqueado...", pid);
         mutex_lock_or_error(&(pcb->lock_estado));
         if (pcb->estado == BLOCKED) {
+            log_debug(logger, "[PROCESOS-PMP] El timer para suspender el PID %u finalizó y el proceso aún se encuentra bloqueado. Será suspendido.", pid);
             cambiar_estado(pcb, SUSP_BLOCKED);
             if (!_comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb)) {
                 log_error(logger, "[KERNEL-PROCESOS] La memoria no ha podido enviar el proceso a SWAP");
             }
             pcb_fue_suspendido = true;
+        }else{
+            log_debug(logger, "[PROCESOS-PMP] El timer para suspender el PID %u finalizó pero el proceso ya no se encuentra bloqueado por lo que no será modificado.", pid);
         }
         mutex_unlock_or_error(&(pcb->lock_estado));
+    }else{
+        log_debug(logger, "[PROCESOS-PMP] El timer para suspender el proceso con PID %u finalizó pero el proceso ya no se encuentra en el sistema por lo que no será suspendido");
     }
 
     mutex_unlock_or_error(&lock_lista_procesos);
