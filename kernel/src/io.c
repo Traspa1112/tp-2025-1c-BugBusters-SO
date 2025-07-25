@@ -22,8 +22,8 @@ void _enviar_proceso_a_exit(pcb_t * proceso) {
 
 void * ejecutar_io(void * _instancia) {
     instancia_io_t * instancia = (instancia_io_t *)_instancia;
-    mutex_lock_or_error(&(instancia->modulo->lock_queue_procesos)); // #FIXME: Posible RC, probablemente esto tendría que bloquearse antes de llamar al hilo y desbloquearse dentro del hilo.
-
+    //TODO TOMI: Revisar esto plz
+    //Para evitar un posible RC el mutex instancia->modulo->lock_queue_procesos se bloquea dentro de la función que crea este hilo (ejecutar_io_si_es_posible)
     proceso_en_espera_t * proceso_en_espera = queue_peek(instancia->modulo->procesos_en_espera);
     pcb_t * proceso = proceso_en_espera->proceso;
 
@@ -138,6 +138,8 @@ void ejecutar_io_si_es_posible(void * _modulo) {
             mutex_unlock_or_error(&(modulo->lock_lista_instancias));
 
             pthread_t hilo;
+            //TODO TOMI: Revisar esto plz
+            mutex_lock_or_error(&(instancia->modulo->lock_queue_procesos)); //Bloqueamos afuera para evitar RC. Este mutex se desbloquea dentro de ejecutar_io
             pthread_create(&hilo, NULL, ejecutar_io, instancia);
             pthread_detach(hilo);
         } else {
