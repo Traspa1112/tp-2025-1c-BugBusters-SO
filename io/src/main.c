@@ -18,8 +18,12 @@ int conexion_kernel;
 static volatile int continuar_ejecutando = 1;
 
 void manejar_interrupcion(int _) {
-    log_debug(logger, "[IO] Se ha solicitado la finalización del modulo por consola");
-    continuar_ejecutando = 0;
+    if(continuar_ejecutando){
+        log_debug(logger, "[IO] Se ha solicitado la finalización del modulo por consola. Presione Ctrl+C nuevamente para finalizar instantaneamente");
+        continuar_ejecutando = 0;
+    }else{
+        log_error_and_abort(logger, "[IO] El priceso ha sido forzosamente interrumpido por consola");
+    }
 }
 
 int main(int argc, char * argv[]) {
