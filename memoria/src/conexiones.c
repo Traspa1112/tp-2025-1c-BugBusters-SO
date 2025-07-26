@@ -42,13 +42,20 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
             log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el socket de cliente");
         }
 
+        int optval = 1;
+        if (setsockopt(client_socket_fd, IPPROTO_TCP, TCP_NODELAY, &optval, sizeof(optval)) < 0) {
+            log_warning(logger, "[MEMORIA-CONEXIONES] No ha sido posible configurar el socket cliente %d con la flag TCP_NODELAY. Error: %s", client_socket_fd, strerror(errno));
+        } else {
+            log_trace(logger, "[MEMORIA-CONEXIONES] Se configuro el socket %d con la flag TCP_NODELAY", client_socket_fd);
+        }
+
         int * _client_socket_fd = malloc(sizeof(int));
         if (_client_socket_fd == NULL) {
             log_error_and_abort(logger, "[MEMORIA-CONEXIONES] No hay memoria suficiente para crear las estructuras necesarias");
         }
         *_client_socket_fd = client_socket_fd;
 
-        log_debug(logger, "[CONEXIONES] Se recibió una nueva conexión. Se le asignó el socket: %d", client_socket_fd);
+        log_debug(logger, "[MEMORIA-CONEXIONES] Se recibió una nueva conexión. Se le asignó el socket: %d", client_socket_fd);
 
         t_paquete * solicitud_handshake = recibir_paquete(client_socket_fd);
 
