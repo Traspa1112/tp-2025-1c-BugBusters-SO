@@ -64,8 +64,10 @@ void procesar_interrupciones() {
         t_buffer * buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint8_t));
         buffer_add_uint32(buffer_respuesta, pid_solicitud);
         buffer_add_uint8(buffer_respuesta, 1);
+        log_trace(logger, "[CPU-KERNEL] Enviando confirmación al kernel sobre la solicitud de desalojo del PID %d", pid_solicitud);
         t_paquete * paquete_respuesta = crear_paquete(RESPUESTA_DESALOJO_PROCESO, buffer_respuesta);
         enviar_paquete(socket_interrupciones, paquete_respuesta, 0);
+        log_trace(logger, "[CPU-KERNEL] Confirmación de interrupción para el PID %d enviada al kernel", pid_solicitud);
         destruir_paquete(paquete_respuesta);
         sem_wait_or_error(&sem_interrupcion_esperando_ser_atendida);
     }

@@ -196,7 +196,7 @@ t_paquete * recibir_paquete(int socket) {
     if (paquete == NULL) {
         log_error_and_abort(logger, "[COMUNICACIONES] No hay memoria suficiente para crear el paquete");
     }
-
+    log_trace(logger, "[COMUNICACIONES] Esperando recibir paquete en el socket %d", socket);
     paquete->codigo_operacion = recibir_codigo_operacion(socket);
     uint32_t tamanio_buffer;
     ssize_t bytes_recibidos = recv(socket, &tamanio_buffer, sizeof(uint32_t), MSG_WAITALL);
@@ -214,12 +214,14 @@ t_paquete * recibir_paquete(int socket) {
             return NULL;
         }
     }
-
+    log_trace(logger, "[COMUNICACIONES] Se recibió un paquete en el socket %d. Codigo operación: %d. Tamanio: %u", socket, (int) paquete->codigo_operacion, tamanio_buffer);
     return paquete;
 }
 
 void cerrar_conexion(int fd) {
     if (close(fd) != 0) {
-        log_error(logger, "Se ha producido un error al cerrar la conexión. Error: %s", strerror(errno));
+        log_error(logger, "[COMUNICACIONES] Se ha producido un error al cerrar la conexión. Error: %s", strerror(errno));
+    }else{
+        log_trace(logger, "[COMUNICACIONES] Se ha cerrado el socket %d", fd);
     }
 }
