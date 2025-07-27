@@ -130,7 +130,8 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
     case INSTR_READ:
         log_info(logger, "## PID: %u - Ejecutando: READ - %s, %s", pid_actual, (char *)list_get(instruccion->argumentos, 0), (char *)list_get(instruccion->argumentos, 1));
 
-        leer_de_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), (uint32_t)atol(list_get(instruccion->argumentos, 1)));
+        char * dato_leido = leer_de_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), (uint32_t)atol(list_get(instruccion->argumentos, 1)));
+        free(dato_leido);
         break;
     case INSTR_WRITE:
         log_info(logger, "## PID: %u - Ejecutando: WRITE - %s, %s", pid_actual, (char *)list_get(instruccion->argumentos, 0), (char *)list_get(instruccion->argumentos, 1));

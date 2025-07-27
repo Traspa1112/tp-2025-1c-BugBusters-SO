@@ -135,7 +135,7 @@ typedef struct {
     cpu_t * cpu;
 } datos_ejecucion_cpu_t;
 
-void _liberar_cpu(cpu_t * cpu, bool * ejecucion_finalizada){
+void _liberar_cpu(cpu_t * cpu, bool * ejecucion_finalizada) {
     mutex_lock_or_error(&lock_cpus);
     mutex_lock_or_error(&(cpu->lock_estado));
     cpu->estado = CPU_LIBRE;
@@ -199,7 +199,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 log_info(logger, "## (%u) - Solicitó syscall: IO", datos->proceso->pid);
                 char * nombre_dispositivo = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
                 uint32_t tiempo_io = buffer_read_uint32(paquete_respuesta_cpu->buffer);
-                //Liberamos la CPU antes de ejecutar la IO para que pueda ser utilizada por otro proceso mientras tanto
+                // Liberamos la CPU antes de ejecutar la IO para que pueda ser utilizada por otro proceso mientras tanto
                 _liberar_cpu(datos->cpu, &ejecucion_finalizada);
                 usar_io(datos->proceso, nombre_dispositivo, tiempo_io);
                 free(nombre_dispositivo);
@@ -210,6 +210,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 char * archivo_instrucciones = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
                 uint32_t tamanio = buffer_read_uint32(paquete_respuesta_cpu->buffer);
                 crear_proceso_nuevo(archivo_instrucciones, tamanio);
+                free(archivo_instrucciones);
                 break;
             }
             case CPU_SYSCALL_DM: {
