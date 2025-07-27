@@ -1,6 +1,12 @@
 #ifndef UTILS_COMUNICACIONES_H
 #define UTILS_COMUNICACIONES_H
+#include <errno.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/socket.h>
 #include <utils/init.h>
 #include <utils/logs.h>
 

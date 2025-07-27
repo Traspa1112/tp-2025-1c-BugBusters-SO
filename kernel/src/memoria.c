@@ -3,7 +3,7 @@
 
 bool ejecutar_memory_dump(pcb_t * proceso){
     log_trace(logger, "## (%u) - Bloqueado por DUMP_MEMORY", proceso->pid);
-    cambiar_estado_con_lock(proceso, BLOCKED, false);
+    cambiar_estado_con_lock(proceso, BLOCKED);
 
     planificador_mediano_plazo.manejar_proceso_bloqueado(proceso);
 
@@ -18,7 +18,7 @@ bool ejecutar_memory_dump(pcb_t * proceso){
 
     if (bytes_enviados <= 0) {
         log_error(logger, "[KERNEL-MEMORIA] Error al solicitar el memory dump del proceso [%d]", proceso->pid);
-        cambiar_estado_con_lock(proceso, EXIT, false);
+        cambiar_estado_con_lock(proceso, EXIT);
         planificador_largo_plazo.manejar_proceso_finalizado(proceso);
         return false;
     }
@@ -34,7 +34,7 @@ bool ejecutar_memory_dump(pcb_t * proceso){
             (int)paquete_recibido->codigo_operacion,
             proceso->pid);
         destruir_paquete(paquete_recibido);
-        cambiar_estado_con_lock(proceso, EXIT, false);
+        cambiar_estado_con_lock(proceso, EXIT);
         planificador_largo_plazo.manejar_proceso_finalizado(proceso);
         return false;
     }
@@ -46,7 +46,7 @@ bool ejecutar_memory_dump(pcb_t * proceso){
             "[KERNEL-MEMORIA] El PID del proceso [%d] no coincide con el recibido de la memoria [%d]",
             proceso->pid,
             pid_recibido_memoria);
-        cambiar_estado_con_lock(proceso, EXIT, false);
+        cambiar_estado_con_lock(proceso, EXIT);
         planificador_largo_plazo.manejar_proceso_finalizado(proceso);
         // TODO: Revisar si deberiamos abortar ya que parece ser un error grave
         return false;
@@ -57,17 +57,17 @@ bool ejecutar_memory_dump(pcb_t * proceso){
     destruir_paquete(paquete_recibido);
 
     if (!operacion_exitosa) {
-        cambiar_estado_con_lock(proceso, EXIT, false);
+        cambiar_estado_con_lock(proceso, EXIT);
         planificador_largo_plazo.manejar_proceso_finalizado(proceso);
     } else {
         mutex_lock_or_error(&(proceso->lock_estado));
         if (proceso->estado == BLOCKED) {
-            cambiar_estado(proceso, READY, false);
+            cambiar_estado(proceso, READY);
             mutex_unlock_or_error(&(proceso->lock_estado));
             planificador_corto_plazo.manejar_proceso_listo(proceso);
         } else if (proceso->estado == SUSP_BLOCKED) {
             // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
-            cambiar_estado(proceso, SUSP_READY, false);
+            cambiar_estado(proceso, SUSP_READY);
             mutex_unlock_or_error(&(proceso->lock_estado));
             (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(proceso);
         }

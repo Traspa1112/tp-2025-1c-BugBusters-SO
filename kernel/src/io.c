@@ -16,14 +16,14 @@ void _liberar_instancia(instancia_io_t * instancia) {
 }
 
 void _enviar_proceso_a_exit(pcb_t * proceso) {
-    cambiar_estado_con_lock(proceso, EXIT, false);
+    cambiar_estado_con_lock(proceso, EXIT);
     planificador_largo_plazo.manejar_proceso_finalizado(proceso);
 }
 
 void * ejecutar_io(void * _instancia) {
     instancia_io_t * instancia = (instancia_io_t *)_instancia;
-    mutex_lock_or_error(&(instancia->modulo->lock_queue_procesos)); //#FIXME: Posible RC, probablemente esto tendría que bloquearse antes de llamar al hilo y desbloquearse dentro del hilo.
-
+    //TODO TOMI: Revisar esto plz
+    //Para evitar un posible RC el mutex instancia->modulo->lock_queue_procesos se bloquea dentro de la función que crea este hilo (ejecutar_io_si_es_posible)
     proceso_en_espera_t * proceso_en_espera = queue_peek(instancia->modulo->procesos_en_espera);
     pcb_t * proceso = proceso_en_espera->proceso;
 
@@ -43,7 +43,7 @@ void * ejecutar_io(void * _instancia) {
         eliminar_instancia_io(instancia);
         return NULL;
     } else {
-        free(queue_pop(instancia->modulo->procesos_en_espera)); 
+        free(queue_pop(instancia->modulo->procesos_en_espera));
         mutex_unlock_or_error(&(instancia->modulo->lock_queue_procesos));
     }
     t_paquete * paquete_respuesta_io = recibir_paquete(instancia->socket);
@@ -90,13 +90,13 @@ void * ejecutar_io(void * _instancia) {
 
     mutex_lock_or_error(&(proceso->lock_estado));
     if (proceso->estado == BLOCKED) {
-        cambiar_estado(proceso, READY, false);
+        cambiar_estado(proceso, READY);
         mutex_unlock_or_error(&(proceso->lock_estado));
         log_info(logger, "## (%u) finalizó IO y pasa a READY", proceso->pid);
         planificador_corto_plazo.manejar_proceso_listo(proceso);
     } else if (proceso->estado == SUSP_BLOCKED) {
         // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
-        cambiar_estado(proceso, SUSP_READY, false);
+        cambiar_estado(proceso, SUSP_READY);
         mutex_unlock_or_error(&(proceso->lock_estado));
         log_info(logger, "## (%u) finalizó IO y pasa a SUSP_READY", proceso->pid); // En los logs mínimos decía que debía decir "y pasa a READY", pero entendemos que no sería correcto
         (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(proceso);
@@ -118,29 +118,31 @@ instancia_io_t * obtener_primer_instancia_io_disponible(io_t * modulo) {
 void ejecutar_io_si_es_posible(void * _modulo) {
     io_t * modulo = (io_t *)_modulo;
 
-    while (!modulo->debe_finalizar) { 
+    while (!modulo->debe_finalizar) {
         sem_wait_or_error(&(modulo->sem_procesos_esperando));
 
         if (modulo->debe_finalizar) {
-            break; 
+            break;
         }
 
         sem_wait_or_error(&(modulo->sem_instancias_disponibles));
 
         if (modulo->debe_finalizar) {
-            break; 
+            break;
         }
         mutex_lock_or_error(&(modulo->lock_lista_instancias));
 
         instancia_io_t * instancia = obtener_primer_instancia_io_disponible(modulo);
-        if(instancia != NULL){
+        if (instancia != NULL) {
             instancia->estado = OCUPADO;
             mutex_unlock_or_error(&(modulo->lock_lista_instancias));
 
             pthread_t hilo;
+            //TODO TOMI: Revisar esto plz
+            mutex_lock_or_error(&(instancia->modulo->lock_queue_procesos)); //Bloqueamos afuera para evitar RC. Este mutex se desbloquea dentro de ejecutar_io
             pthread_create(&hilo, NULL, ejecutar_io, instancia);
             pthread_detach(hilo);
-        }else{
+        } else {
             mutex_unlock_or_error(&(modulo->lock_lista_instancias));
         }
     }
@@ -168,6 +170,7 @@ void * manejar_conexion_inicial_io(void * _socket) {
         modulo->nombre = string_duplicate(nombre_modulo);
         modulo->instancias = list_create();
         modulo->procesos_en_espera = queue_create();
+        modulo->debe_finalizar = false;
         if (pthread_mutex_init(&(modulo->lock_lista_instancias), NULL) != 0) {
             // El no poder inicializar un mutex representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
             log_error_and_abort(logger, "[KERNEL-IO]: Se ha producido un error al inicializar el mutex_lock perteneciente a la lista de instancias del modulo de IO %s. Error: %s", nombre_modulo, strerror(errno));
@@ -186,7 +189,7 @@ void * manejar_conexion_inicial_io(void * _socket) {
         }
         dictionary_put(modulos_io, nombre_modulo, modulo);
 
-        pthread_create(&(modulo->hilo_evaluador), NULL, (void *) ejecutar_io_si_es_posible, modulo);
+        pthread_create(&(modulo->hilo_evaluador), NULL, (void *)ejecutar_io_si_es_posible, modulo);
     }
 
     instancia_io_t * instancia = malloc(sizeof(instancia_io_t));
@@ -212,12 +215,12 @@ void * manejar_conexion_inicial_io(void * _socket) {
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
     io_t * modulo = dictionary_get(modulos_io, nombre_io);
     if (modulo == NULL) {
-        cambiar_estado_con_lock(pcb, EXIT, false);
+        cambiar_estado_con_lock(pcb, EXIT);
         planificador_largo_plazo.manejar_proceso_finalizado(pcb);
         return;
     }
 
-    cambiar_estado_con_lock(pcb, BLOCKED, false);
+    cambiar_estado_con_lock(pcb, BLOCKED);
     log_info(logger, "## (%u) - Bloqueado por IO: %s", pcb->pid, nombre_io);
     planificador_mediano_plazo.manejar_proceso_bloqueado(pcb);
 
@@ -257,7 +260,6 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
             // Elimino la lista de instancias que se encuentra vacía y ya no será necesaria
             list_destroy(modulo->instancias);
 
-            
             // Elimino el hilo que evalua la posibilidad de ejecutar nuevos procesos en este modulo de IO en paticular
             modulo->debe_finalizar = true;
             sem_post_or_error(&(modulo->sem_procesos_esperando));
@@ -271,7 +273,7 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
                 while ((proceso_pendiente = queue_pop(modulo->procesos_en_espera)) != NULL) {
                     log_trace(logger, "[KERNEL-IO] Se envio el proceso [%d] a EXIT debido a desconexion de IO [%s]", proceso_pendiente->proceso->pid, modulo->nombre);
                     // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
-                    cambiar_estado_con_lock(proceso_pendiente->proceso, EXIT, false);
+                    cambiar_estado_con_lock(proceso_pendiente->proceso, EXIT);
                     planificador_largo_plazo.manejar_proceso_finalizado(proceso_pendiente->proceso);
 
                     free(proceso_pendiente);
@@ -283,7 +285,7 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
             if (pthread_mutex_destroy(&(modulo->lock_queue_procesos)) != 0) {
                 log_error_and_abort(logger, "[IO] Se ha producido un error al destruir el mutex de la queue de procesos. Error: %s", strerror(errno));
             }
-            
+
             mutex_unlock_or_error(&(modulo->lock_lista_instancias));
             if (pthread_mutex_destroy(&(modulo->lock_lista_instancias)) != 0) {
                 log_error_and_abort(logger, "[IO] Se ha producido un error al destruir el mutex de la lista de instancias. Error: %s", strerror(errno));
@@ -316,18 +318,18 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
     }
 }
 
-void finalizar_sistema_io(){
+void finalizar_sistema_io() {
     dictionary_destroy_and_destroy_elements(modulos_io, enviar_fin_sistema_io_modulos);
 }
 
-void enviar_fin_sistema_io_modulos(void * io_void){
-    io_t * io = (io_t *) io_void;
+void enviar_fin_sistema_io_modulos(void * io_void) {
+    io_t * io = (io_t *)io_void;
     list_destroy_and_destroy_elements(io->instancias, enviar_fin_sistema_io_instancias);
 }
 
-void enviar_fin_sistema_io_instancias(void * instancia_io_void){
-    instancia_io_t * instancia_io = (instancia_io_t *) instancia_io_void;
-    if(!enviar_handshake(instancia_io->socket, SHUTDOWN_IO)){
+void enviar_fin_sistema_io_instancias(void * instancia_io_void) {
+    instancia_io_t * instancia_io = (instancia_io_t *)instancia_io_void;
+    if (!enviar_handshake(instancia_io->socket, SHUTDOWN_IO)) {
         log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a io con FD socket %d", instancia_io->socket);
     }
     cerrar_conexion(instancia_io->socket);
