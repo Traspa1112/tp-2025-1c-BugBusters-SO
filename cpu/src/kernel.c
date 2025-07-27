@@ -6,7 +6,7 @@ int socket_despachos = -1;
 int socket_interrupciones = -1;
 
 void inicializar_semaforos_kernel() {
-    inicializar_semaforos_ciclo_ejecucion();
+    inicializar_estructuras_ciclo_ejecucion();
     sem_init_or_error(&sem_ejecucion_finalizada, 0, 0);
 }
 
@@ -56,9 +56,14 @@ void procesar_interrupciones() {
         log_debug(logger, "[CPU-KERNEL] Se recibió una solicitud de interrupción. PID: %d", pid_solicitud);
 
         // Bloqueamos hasta responder al CPU para evitar que el ciclo de instrucciones devuelva antes que la confirmación de la interrupción
-        mutex_lock_or_error(&lock_pid_interrupcion_pendiente);
-        pid_interrupcion_pendiente = pid_solicitud;
-        mutex_unlock_or_error(&lock_pid_interrupcion_pendiente);
+        mutex_lock_or_error(&lock_queue_interrupciones_pendientes);
+        uint32_t * pid_solicitud_encolada = malloc(sizeof(uint32_t));
+        if (pid_solicitud == NULL) {
+            log_error_and_abort(logger, "[CPU-KERNEL] no hay memoria suficiente para crear las estructuras necesarias");
+        }
+        *pid_solicitud_encolada = pid_solicitud;
+        queue_push(interrupciones_pendientes, pid_solicitud_encolada);
+        mutex_unlock_or_error(&lock_queue_interrupciones_pendientes);
 
         // Informamos al kernel que la interrupción ya fue atendida
         t_buffer * buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint8_t));
@@ -69,6 +74,5 @@ void procesar_interrupciones() {
         enviar_paquete(socket_interrupciones, paquete_respuesta, 0);
         log_trace(logger, "[CPU-KERNEL] Confirmación de interrupción para el PID %d enviada al kernel", pid_solicitud);
         destruir_paquete(paquete_respuesta);
-        sem_wait_or_error(&sem_interrupcion_esperando_ser_atendida);
     }
 }
