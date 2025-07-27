@@ -30,7 +30,6 @@ bool es_puerto_valido(int port) {
 void inicializar_configuracion() {
     if (config == NULL) {
         log_error_and_abort(logger, "[MEMORIA] - La configuracion de la memoria es requerida");
-        return;
     }
 
     verificar_configuracion(KEY_PUERTO_ESCUCHA);
