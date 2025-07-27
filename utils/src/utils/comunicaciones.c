@@ -89,7 +89,6 @@ int crear_servidor_escucha_con_config(char * config_asociada_al_puerto, bool blo
         char * puerto = config_get_string_value(config, config_asociada_al_puerto);
         int fd_socket_escucha = crear_servidor_escucha(puerto, bloqueante);
         log_trace(logger, "[COMUNICACIONES] Se creo el servidor de escucha [%s] en el puerto [%s]", config_asociada_al_puerto, puerto);
-        free(puerto);
         return fd_socket_escucha;
     }
 

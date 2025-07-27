@@ -115,6 +115,7 @@ void escritura_usuario(int socket, t_paquete * paquete) {
     uint32_t offset = buffer_read_uint32(paquete->buffer);
     uint32_t longitud;
     char * data = buffer_read_string(paquete->buffer, &longitud);
+    destruir_paquete(paquete);
 
     log_trace(logger, "[MEMORIA-CPU] - Se quiere escribir en espacio de memoria. PID: %u. Frame: %u. Offset: %u. Contenido: %.*s", pid, frame, offset, longitud, data);
 
@@ -140,6 +141,7 @@ void lectura_usuario(int socket, t_paquete * paquete) {
     uint32_t frame = buffer_read_uint32(paquete->buffer);
     uint32_t offset = buffer_read_uint32(paquete->buffer);
     uint32_t longitud = buffer_read_uint32(paquete->buffer);
+    destruir_paquete(paquete);
 
     void * lectura = malloc(longitud);
     if (lectura == NULL) {
@@ -156,6 +158,7 @@ void lectura_usuario(int socket, t_paquete * paquete) {
     enviar_paquete_confirmacion_cpu(socket, buffer, RESPUESTA_LECTURA_USUARIO);
 
     if (codigo_exito == MEMORY_SUCCESS) {
+        log_trace(logger, "[MEMORIA-CPU] - Se leyo del espacio de memoria. PID: %u. Frame: %u. Offset: %u. Contenido: %.*s", pid, frame, offset, longitud, (char *)lectura);
         log_info(logger, "## PID: %u - Lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, offset, longitud);
     } else {
         log_info(logger, "## PID: %u - No se pude realizar la lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, offset, longitud);
@@ -167,6 +170,7 @@ void lectura_usuario(int socket, t_paquete * paquete) {
 void lectura_pagina_completa(int socket, t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     uint32_t frame = buffer_read_uint32(paquete->buffer);
+    destruir_paquete(paquete);
 
     void * lectura = malloc(memconfig.tamanio_pagina);
     if (lectura == NULL) {
@@ -183,6 +187,7 @@ void lectura_pagina_completa(int socket, t_paquete * paquete) {
     enviar_paquete_confirmacion_cpu(socket, buffer, RESPUESTA_LECTURA_PAGINA_COMPLETA);
 
     if (codigo_exito == MEMORY_SUCCESS) {
+        log_trace(logger, "[MEMORIA-CPU] - Se leyo del espacio de memoria. PID: %u. Frame: %u. Contenido: %.*s", pid, frame, memconfig.tamanio_pagina, (char *)lectura);
         log_info(logger, "## PID: %u - Lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, 0U, memconfig.tamanio_pagina);
     } else {
         log_info(logger, "## PID: %u - No se pude realizar la lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, 0U, memconfig.tamanio_pagina);
@@ -196,6 +201,7 @@ void escritura_pagina_completa(int socket, t_paquete * paquete) {
     uint32_t frame = buffer_read_uint32(paquete->buffer);
     uint32_t longitud;
     char * data = buffer_read_string(paquete->buffer, &longitud);
+    destruir_paquete(paquete);
 
     bool data_valida = true;
     if (longitud != memconfig.tamanio_pagina) {
@@ -228,6 +234,7 @@ void escritura_pagina_completa(int socket, t_paquete * paquete) {
 }
 
 void handshake_cpu(int socket, t_paquete * paquete) {
+    destruir_paquete(paquete);
     t_buffer * buffer = buffer_create((sizeof(uint32_t) * 3U) + sizeof(uint8_t));
     buffer_add_uint32(buffer, memconfig.cantidad_niveles);
     buffer_add_uint32(buffer, memconfig.tamanio_pagina);

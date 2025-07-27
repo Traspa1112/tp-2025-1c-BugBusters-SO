@@ -51,6 +51,7 @@ void inicializar_swap() {
 }
 
 void finalizar_swap() {
+    free(bitmap_swap->bitarray);
     bitarray_destroy(bitmap_swap);
     pthread_mutex_destroy(&mtx_swapfile);
     pthread_mutex_destroy(&mtx_reserva_swap);

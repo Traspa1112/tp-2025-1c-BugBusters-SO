@@ -28,7 +28,7 @@ t_dictionary * procesos; // procesos[pid]
 */
 
 void inicializar_memoria() {
-    memoria_principal = malloc(memconfig.tamanio_memoria);
+    memoria_principal = calloc(memconfig.tamanio_memoria, 1);
 
     if (memoria_principal == NULL) {
         log_error_and_abort(logger, "[MEMORIA] - No se logro reservar la memoria principal");
