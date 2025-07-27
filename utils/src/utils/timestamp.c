@@ -11,11 +11,11 @@ char * obtener_timestamp() {
     if (timestamp == NULL) {
         return NULL;
     }
-
+    char * aux = int_a_cadena(te.tv_usec % 1000000);
     // Formatear el tiempo como cadena
     strftime(timestamp, 20, "%Y-%m-%dT%H:%M:%S", tm_info);
     strncat(timestamp, ",", 2);
-    strncat(timestamp, int_a_cadena(te.tv_usec % 1000000), 6); //Le agrego los microsegundos
-
+    strncat(timestamp, aux, 6); //Le agrego los microsegundos
+    free(aux);
     return timestamp;
 }

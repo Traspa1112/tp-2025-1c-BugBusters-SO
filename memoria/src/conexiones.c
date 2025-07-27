@@ -89,6 +89,7 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
         case SHUTDOWN_MEMORIA: {
             log_trace(logger, "## KERNEL Informo el fin de la ejecucion - FD del socket: %d", client_socket_fd);
             shutdown = true;
+            free(_client_socket_fd);
             break;
         }
         default: {
