@@ -58,8 +58,8 @@ void procesar_interrupciones() {
         // Bloqueamos hasta responder al CPU para evitar que el ciclo de instrucciones devuelva antes que la confirmación de la interrupción
         mutex_lock_or_error(&lock_queue_interrupciones_pendientes);
         uint32_t * pid_solicitud_encolada = malloc(sizeof(uint32_t));
-        if (pid_solicitud == NULL) {
-            log_error_and_abort(logger, "[CPU-KERNEL] no hay memoria suficiente para crear las estructuras necesarias");
+        if (pid_solicitud_encolada == NULL) {
+            log_error_and_abort(logger, "[CPU-KERNEL] No hay memoria suficiente para crear las estructuras necesarias");
         }
         *pid_solicitud_encolada = pid_solicitud;
         queue_push(interrupciones_pendientes, pid_solicitud_encolada);
