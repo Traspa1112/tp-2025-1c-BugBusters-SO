@@ -29,23 +29,24 @@ double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct t
 }
 
 void loggear_estado_sistema() {
-    void * __appendear_estado_proceso(void * _str, void * _pcb) {
-        char * str = (char *)_str;
-        pcb_t * pcb = (pcb_t *)_pcb;
-        char * nuevo_str = malloc(strlen(str) + 19);
+    if (logger->detail <= LOG_LEVEL_TRACE) {
+        void * __appendear_estado_proceso(void * _str, void * _pcb) {
+            char * str = (char *)_str;
+            pcb_t * pcb = (pcb_t *)_pcb;
+            char * nuevo_str = malloc(strlen(str) + 19);
 
-        sprintf(nuevo_str, "%s%3d:%s; ", str, pcb->pid, estado_proceso[pcb->estado]);
-        free(str);
-        return nuevo_str;
+            sprintf(nuevo_str, "%s%3d:%s; ", str, pcb->pid, estado_proceso[pcb->estado]);
+            free(str);
+            return nuevo_str;
+        }
+        char * log_estados = malloc(strlen("[CPU-PROCESOS] Estado global sistema(Proceso:Estado): ") + 1);
+        strcpy(log_estados, "[CPU-PROCESOS] Estado global sistema(Proceso:Estado): ");
+
+        // Se que esto puede producir un RC pero las consecuencias del mismo no justifican la complegidad necesaria para evitarlo
+        log_estados = list_fold(procesos, log_estados, __appendear_estado_proceso);
+        log_trace(logger, log_estados);
+        free(log_estados);
     }
-
-    char * log_estados = malloc(strlen("[CPU-PROCESOS] Estado global sistema(Proceso:Estado): "));
-    strcpy(log_estados, "[CPU-PROCESOS] Estado global sistema(Proceso:Estado): ");
-
-    // Se que esto puede producir un RC pero las consecuencias del mismo no justifican la complegidad necesaria para evitarlo
-    log_estados = list_fold(procesos, log_estados, __appendear_estado_proceso);
-    log_trace(logger, log_estados);
-    free(log_estados);
 }
 
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
