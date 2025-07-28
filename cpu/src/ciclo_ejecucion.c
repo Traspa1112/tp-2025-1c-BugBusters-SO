@@ -14,6 +14,11 @@ void inicializar_estructuras_ciclo_ejecucion() {
     mutex_init_or_error(&lock_queue_interrupciones_pendientes);
 }
 
+void finalizar_semaforos_ciclo_ejecucion() {
+    pthread_mutex_destroy(&lock_queue_interrupciones_pendientes);
+    queue_destroy_and_destroy_elements(interrupciones_pendientes, free);
+}
+
 t_paquete * check_interrupts() {
     t_paquete * respuesta_interrupcion = NULL;
     mutex_lock_or_error(&lock_queue_interrupciones_pendientes);
@@ -79,20 +84,20 @@ instruccion_decodificada_t * decode(t_list * datos_en_crudo) {
 
 */
 t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox_instruccion) {
-    // FIXME: Armar funcion para serializar el log obligatorio a partir de instruccion_decodificada_t para evitar repeticion de lógica
     t_buffer * buffer_respuesta = NULL;
+
+    // Logueo los logs obligatorios
+    loguear_execute(instruccion);
+
     switch (instruccion->instruccion) {
     case INSTR_NOOP:
-        log_info(logger, "## PID: %u - Ejecutando: NOOP", pid_actual);
-        break;
+        return NULL;
 
     case INSTR_GOTO:
-        log_info(logger, "## PID: %u - Ejecutando: GOTO - %s", pid_actual, (char *)list_get(instruccion->argumentos, 0));
         *pc_prox_instruccion = (uint32_t)atol(list_get(instruccion->argumentos, 0));
-        break;
+        return NULL;
 
     case INSTR_IO:
-        log_info(logger, "## PID: %u - Ejecutando: IO - %s, %s", pid_actual, (char *)list_get(instruccion->argumentos, 0), (char *)list_get(instruccion->argumentos, 1));
         // PID + PC + tamaño string en buffer + uint32 para el tiempo de ejecucion
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -102,7 +107,6 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_SYSCALL_IO, buffer_respuesta);
 
     case INSTR_INIT_PROC:
-        log_info(logger, "## PID: %u - Ejecutando: INIT_PROC - %s, %s", pid_actual, (char *)list_get(instruccion->argumentos, 0), (char *)list_get(instruccion->argumentos, 1));
         // PID + PC + tamaño string en buffer + uint32 para el tamaño del proceso
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -112,7 +116,6 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_SYSCALL_INIT_PROC, buffer_respuesta);
 
     case INSTR_DUMP_MEMORY:
-        log_info(logger, "## PID: %u - Ejecutando: DUMP_MEMORY", pid_actual);
         // PID + PC
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -120,7 +123,6 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_SYSCALL_DM, buffer_respuesta);
 
     case INSTR_EXIT:
-        log_info(logger, "## PID: %u - Ejecutando: EXIT", pid_actual);
         // PID + PC
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -128,18 +130,57 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_FINALIZO_PROC, buffer_respuesta);
 
     case INSTR_READ:
-        log_info(logger, "## PID: %u - Ejecutando: READ - %s, %s", pid_actual, (char *)list_get(instruccion->argumentos, 0), (char *)list_get(instruccion->argumentos, 1));
+        char * lectura = leer_de_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), (uint32_t)atol(list_get(instruccion->argumentos, 1)));
+        log_debug(logger, "[CICLO_EJECUCION] Se leyo de memoria: %.*s", (uint32_t)atol(list_get(instruccion->argumentos, 1)), lectura);
+        free(lectura);
+        return NULL;
 
-        char * dato_leido = leer_de_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), (uint32_t)atol(list_get(instruccion->argumentos, 1)));
-        free(dato_leido);
-        break;
     case INSTR_WRITE:
-        log_info(logger, "## PID: %u - Ejecutando: WRITE - %s, %s", pid_actual, (char *)list_get(instruccion->argumentos, 0), (char *)list_get(instruccion->argumentos, 1));
-
         escribir_en_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), list_get(instruccion->argumentos, 1));
-        break;
+        return NULL;
+
+    default:
+        log_error_and_abort(logger, "[CICLO_EJECUCION] No se reconocio la instruccion a ejecutar. Instruccion: %d", instruccion->instruccion);
+        return NULL;
     }
-    return NULL;
+}
+
+// Funcion para loguear los logs obligatorios desde instruccion_decodificada_t (la verdad quedo bastante mas compleja de lo que pensaba y no se si vale la pena)
+void loguear_execute(instruccion_decodificada_t * instruccion) {
+    const char * nombre_instruccion = obtener_nombre_instruccion(instruccion->instruccion);
+    size_t tamanio_log_variable = strlen(nombre_instruccion) + 1;
+    char * log_variable = malloc(tamanio_log_variable);
+    *log_variable = '\0';
+    strncat(log_variable, nombre_instruccion, tamanio_log_variable);
+
+    if (instruccion->argumentos != NULL && !list_is_empty(instruccion->argumentos)) {
+        t_list_iterator * it = list_iterator_create(instruccion->argumentos);
+        char * arg1 = (char *)list_iterator_next(it);
+        tamanio_log_variable += (3 + strlen(arg1));
+        void * temp1 = realloc(log_variable, tamanio_log_variable);
+        if (temp1 == NULL) {
+            log_error_and_abort(logger, "[CICLO_EJECUCION] No se pudo asignar memoria para el log obliigatorio de execute. PID %u", pid_actual);
+        }
+        log_variable = (char *)temp1;
+        strncat(log_variable, " - ", 4);
+        strncat(log_variable, arg1, strlen(arg1));
+
+        while (list_iterator_has_next(it)) {
+            char * arg = (char *)list_iterator_next(it);
+            tamanio_log_variable += (2 + strlen(arg));
+            void * temp = realloc(log_variable, tamanio_log_variable);
+            if (temp == NULL) {
+                log_error_and_abort(logger, "[CICLO_EJECUCION] No se pudo asignar memoria para el log obliigatorio de execute. PID %u", pid_actual);
+            }
+            log_variable = (char *)temp;
+            strncat(log_variable, ", ", 3);
+            strncat(log_variable, arg, strlen(arg));
+        }
+        list_iterator_destroy(it);
+    }
+
+    log_info(logger, "## PID: %u - Ejecutando: %s", pid_actual, log_variable);
+    free(log_variable);
 }
 
 void _destruir_instruccion_descodificada(instruccion_decodificada_t * instruccion) {

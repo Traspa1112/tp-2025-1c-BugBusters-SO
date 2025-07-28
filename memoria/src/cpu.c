@@ -40,7 +40,7 @@ void * manejar_cpu(void * client_socket_fd_ptr) {
     }
     }
 
-    close(socket);
+    cerrar_conexion(socket);
     return NULL;
 }
 
@@ -55,8 +55,8 @@ void obtener_instruccion(int socket, t_paquete * paquete) {
 
     t_buffer * buffer = buffer_create(buffer_calculate_string_size_on_buffer(instruccion) + sizeof(codigo_exito));
 
-    buffer_add_string(buffer, instruccion);
     buffer_add_uint8(buffer, codigo_exito);
+    buffer_add_string(buffer, instruccion);
 
     enviar_paquete_confirmacion_cpu(socket, buffer, RESPUESTA_NUEVA_INSTRUCCION);
 
@@ -95,8 +95,8 @@ void acceso_tabla_paginas(int socket, t_paquete * paquete) {
 
     t_buffer * buffer = buffer_create(sizeof(frame) + sizeof(codigo_exito));
 
-    buffer_add_uint32(buffer, frame);
     buffer_add_uint8(buffer, codigo_exito);
+    buffer_add_uint32(buffer, frame);
 
     log_debug(logger, "## PID: %u - Lectura de tabla de paginas", pid);
 
@@ -136,66 +136,6 @@ void escritura_usuario(int socket, t_paquete * paquete) {
     free(data);
 }
 
-void lectura_usuario(int socket, t_paquete * paquete) {
-    uint32_t pid = buffer_read_uint32(paquete->buffer);
-    uint32_t frame = buffer_read_uint32(paquete->buffer);
-    uint32_t offset = buffer_read_uint32(paquete->buffer);
-    uint32_t longitud = buffer_read_uint32(paquete->buffer);
-    destruir_paquete(paquete);
-
-    void * lectura = malloc(longitud);
-    if (lectura == NULL) {
-        log_error_and_abort(logger, "[MEMORIA-CPU] - No se pudo reservar memoria para la lectura del espacio de memoria. PID: %u. Frame: %u. Offset: %u. Longitud: %u", pid, frame, offset, longitud);
-    }
-    uint8_t codigo_exito = lectura_memoria_usuario(pid, frame, offset, longitud, &lectura);
-
-    t_buffer * buffer = buffer_create(sizeof(longitud) + longitud + sizeof(codigo_exito));
-
-    buffer_add_uint32(buffer, longitud);
-    buffer_add(buffer, lectura, longitud);
-    buffer_add_uint8(buffer, codigo_exito);
-
-    enviar_paquete_confirmacion_cpu(socket, buffer, RESPUESTA_LECTURA_USUARIO);
-
-    if (codigo_exito == MEMORY_SUCCESS) {
-        log_trace(logger, "[MEMORIA-CPU] - Se leyo del espacio de memoria. PID: %u. Frame: %u. Offset: %u. Contenido: %.*s", pid, frame, offset, longitud, (char *)lectura);
-        log_info(logger, "## PID: %u - Lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, offset, longitud);
-    } else {
-        log_info(logger, "## PID: %u - No se pude realizar la lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, offset, longitud);
-    }
-
-    free(lectura);
-}
-
-void lectura_pagina_completa(int socket, t_paquete * paquete) {
-    uint32_t pid = buffer_read_uint32(paquete->buffer);
-    uint32_t frame = buffer_read_uint32(paquete->buffer);
-    destruir_paquete(paquete);
-
-    void * lectura = malloc(memconfig.tamanio_pagina);
-    if (lectura == NULL) {
-        log_error_and_abort(logger, "[MEMORIA-CPU] - No se pudo reservar memoria para la lectura de una pagina completa. PID: %u. Frame: %u. Offset: %u", pid, frame, 0U);
-    }
-    uint8_t codigo_exito = lectura_memoria_usuario(pid, frame, 0, memconfig.tamanio_pagina, &lectura);
-
-    t_buffer * buffer = buffer_create(sizeof(uint32_t) + memconfig.tamanio_pagina + sizeof(codigo_exito));
-
-    buffer_add_uint32(buffer, (uint32_t)memconfig.tamanio_pagina);
-    buffer_add(buffer, lectura, (uint32_t)memconfig.tamanio_pagina);
-    buffer_add_uint8(buffer, codigo_exito);
-
-    enviar_paquete_confirmacion_cpu(socket, buffer, RESPUESTA_LECTURA_PAGINA_COMPLETA);
-
-    if (codigo_exito == MEMORY_SUCCESS) {
-        log_trace(logger, "[MEMORIA-CPU] - Se leyo del espacio de memoria. PID: %u. Frame: %u. Contenido: %.*s", pid, frame, memconfig.tamanio_pagina, (char *)lectura);
-        log_info(logger, "## PID: %u - Lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, 0U, memconfig.tamanio_pagina);
-    } else {
-        log_info(logger, "## PID: %u - No se pude realizar la lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, 0U, memconfig.tamanio_pagina);
-    }
-
-    free(lectura);
-}
-
 void escritura_pagina_completa(int socket, t_paquete * paquete) {
     uint32_t pid = buffer_read_uint32(paquete->buffer);
     uint32_t frame = buffer_read_uint32(paquete->buffer);
@@ -231,6 +171,66 @@ void escritura_pagina_completa(int socket, t_paquete * paquete) {
     }
 
     free(data);
+}
+
+void lectura_usuario(int socket, t_paquete * paquete) {
+    uint32_t pid = buffer_read_uint32(paquete->buffer);
+    uint32_t frame = buffer_read_uint32(paquete->buffer);
+    uint32_t offset = buffer_read_uint32(paquete->buffer);
+    uint32_t longitud = buffer_read_uint32(paquete->buffer);
+    destruir_paquete(paquete);
+
+    void * lectura = malloc(longitud);
+    if (lectura == NULL) {
+        log_error_and_abort(logger, "[MEMORIA-CPU] - No se pudo reservar memoria para la lectura del espacio de memoria. PID: %u. Frame: %u. Offset: %u. Longitud: %u", pid, frame, offset, longitud);
+    }
+    uint8_t codigo_exito = lectura_memoria_usuario(pid, frame, offset, longitud, &lectura);
+
+    t_buffer * buffer = buffer_create(sizeof(longitud) + longitud + sizeof(codigo_exito));
+
+    buffer_add_uint8(buffer, codigo_exito);
+    buffer_add_uint32(buffer, longitud);
+    buffer_add(buffer, lectura, longitud);
+
+    enviar_paquete_confirmacion_cpu(socket, buffer, RESPUESTA_LECTURA_USUARIO);
+
+    if (codigo_exito == MEMORY_SUCCESS) {
+        log_trace(logger, "[MEMORIA-CPU] - Se leyo del espacio de memoria. PID: %u. Frame: %u. Offset: %u. Contenido: %.*s", pid, frame, offset, longitud, (char *)lectura);
+        log_info(logger, "## PID: %u - Lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, offset, longitud);
+    } else {
+        log_info(logger, "## PID: %u - No se pude realizar la lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, offset, longitud);
+    }
+
+    free(lectura);
+}
+
+void lectura_pagina_completa(int socket, t_paquete * paquete) {
+    uint32_t pid = buffer_read_uint32(paquete->buffer);
+    uint32_t frame = buffer_read_uint32(paquete->buffer);
+    destruir_paquete(paquete);
+
+    void * lectura = malloc(memconfig.tamanio_pagina);
+    if (lectura == NULL) {
+        log_error_and_abort(logger, "[MEMORIA-CPU] - No se pudo reservar memoria para la lectura de una pagina completa. PID: %u. Frame: %u. Offset: %u", pid, frame, 0U);
+    }
+    uint8_t codigo_exito = lectura_memoria_usuario(pid, frame, 0, memconfig.tamanio_pagina, &lectura);
+
+    t_buffer * buffer = buffer_create(sizeof(uint32_t) + memconfig.tamanio_pagina + sizeof(codigo_exito));
+
+    buffer_add_uint8(buffer, codigo_exito);
+    buffer_add_uint32(buffer, (uint32_t)memconfig.tamanio_pagina);
+    buffer_add(buffer, lectura, (uint32_t)memconfig.tamanio_pagina);
+
+    enviar_paquete_confirmacion_cpu(socket, buffer, RESPUESTA_LECTURA_PAGINA_COMPLETA);
+
+    if (codigo_exito == MEMORY_SUCCESS) {
+        log_trace(logger, "[MEMORIA-CPU] - Se leyo del espacio de memoria. PID: %u. Frame: %u. Contenido: %.*s", pid, frame, memconfig.tamanio_pagina, (char *)lectura);
+        log_info(logger, "## PID: %u - Lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, 0U, memconfig.tamanio_pagina);
+    } else {
+        log_info(logger, "## PID: %u - No se pude realizar la lectura - Dir. Física: %u %u - Tamaño: %u", pid, frame, 0U, memconfig.tamanio_pagina);
+    }
+
+    free(lectura);
 }
 
 void handshake_cpu(int socket, t_paquete * paquete) {

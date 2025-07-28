@@ -232,7 +232,7 @@ t_paquete * recibir_paquete(int socket) {
 
 void cerrar_conexion(int fd) {
     if (close(fd) != 0) {
-        log_error(logger, "[COMUNICACIONES] Se ha producido un error al cerrar la conexión. Error: %s", strerror(errno));
+        log_error(logger, "[COMUNICACIONES] Se ha producido un error al cerrar la conexión. Socket: %d. Error: %s", fd, strerror(errno));
     } else {
         log_trace(logger, "[COMUNICACIONES] Se ha cerrado el socket %d", fd);
     }

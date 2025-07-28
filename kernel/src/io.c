@@ -329,7 +329,7 @@ void enviar_fin_sistema_io_modulos(void * io_void) {
 
 void enviar_fin_sistema_io_instancias(void * instancia_io_void) {
     instancia_io_t * instancia_io = (instancia_io_t *)instancia_io_void;
-    if (!enviar_handshake(instancia_io->socket, SHUTDOWN_IO)) {
+    if (enviar_handshake(instancia_io->socket, SHUTDOWN_IO) == 0) {
         log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a io con FD socket %d", instancia_io->socket);
     }
     cerrar_conexion(instancia_io->socket);

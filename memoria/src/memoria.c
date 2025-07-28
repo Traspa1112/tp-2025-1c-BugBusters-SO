@@ -28,7 +28,7 @@ t_dictionary * procesos; // procesos[pid]
 */
 
 void inicializar_memoria() {
-    memoria_principal = calloc(memconfig.tamanio_memoria, 1);
+    memoria_principal = calloc(1, memconfig.tamanio_memoria);
 
     if (memoria_principal == NULL) {
         log_error_and_abort(logger, "[MEMORIA] - No se logro reservar la memoria principal");
@@ -52,7 +52,7 @@ void inicializar_memoria() {
     max_paginas_por_proceso = uint_pow((uint32_t)memconfig.entradas_por_tabla, (uint32_t)memconfig.cantidad_niveles);
 
     size_t tamanio_bitarray = round_up_division(frames_totales, (uint32_t)8U);
-    char * bitarray = calloc(tamanio_bitarray, 1);
+    char * bitarray = calloc(1, tamanio_bitarray);
     if (bitarray == NULL) {
         log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para crear el bitmap de frames");
     }
@@ -633,7 +633,7 @@ uint8_t hacer_memory_dump_proceso(uint32_t pid_original) {
     char * timestamp = obtener_timestamp();
     if (timestamp == NULL) {
         mutex_unlock_or_error(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para la timestamp del dump. PID %u", pid_original);
+        log_error_and_abort(logger, "[MEMORIA] - Error al obtener la timestamp del dump. PID %u", pid_original);
     }
     char * nombre_archivo = malloc(4 + strlen(pid) + 2 + strlen(timestamp) + 4 + 1);
     if (nombre_archivo == NULL) {

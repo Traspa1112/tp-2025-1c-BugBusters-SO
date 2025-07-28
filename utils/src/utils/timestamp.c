@@ -5,6 +5,9 @@ char * obtener_timestamp() {
     struct timeval te; 
     gettimeofday(&te, NULL);
     time_t t = time(NULL);               // Obtener el tiempo actual
+    if (t == ((time_t)-1)) {
+        return NULL;
+    }
     struct tm * tm_info = localtime(&t); // Convertir a hora local
 
     char * timestamp = malloc(27 * sizeof(char)); // suficiente para "YYYY-MM-DDTHH:MM:SS,mmmmmm\0"
@@ -18,4 +21,12 @@ char * obtener_timestamp() {
     strncat(timestamp, aux, 6); //Le agrego los microsegundos
     free(aux);
     return timestamp;
+}
+
+uint64_t get_timestamp_ns() {
+    struct timespec ts;
+    if(clock_gettime(CLOCK_MONOTONIC, &ts) != 0){
+        log_error_and_abort(logger, "Fallo la obtencion de la timestamp en nanosegundos");
+    }
+    return (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
 }

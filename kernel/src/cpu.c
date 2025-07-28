@@ -239,3 +239,19 @@ void ejecutar_proceso_en_cpu(pcb_t * proceso, cpu_t * cpu) {
     pthread_create(&hilo, NULL, _ejecutar_en_cpu_y_procesar_respuesta, datos);
     pthread_detach(hilo);
 }
+
+void finalizar_sistema_cpu() {
+    list_destroy_and_destroy_elements(cpus, enviar_shutdown_cpus);
+}
+
+void enviar_shutdown_cpus(void * _cpu) {
+    cpu_t * cpu = (cpu_t *)_cpu;
+    if (enviar_handshake(cpu->socket_dispatch, SHUTDOWN_CPU) == 0) {
+        log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a socket dispatch cpu %s. FD socket %d", cpu->identificador, cpu->socket_dispatch);
+    }
+    cerrar_conexion(cpu->socket_dispatch);
+    if (enviar_handshake(cpu->socket_interrupt, SHUTDOWN_CPU) == 0) {
+        log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a socket interrupt cpu %s. FD socket %d", cpu->identificador, cpu->socket_interrupt);
+    }
+    cerrar_conexion(cpu->socket_interrupt);
+}

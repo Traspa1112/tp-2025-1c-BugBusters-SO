@@ -33,7 +33,7 @@ void * manejar_kernel(void * client_socket_fd_ptr) {
     }
     }
 
-    close(socket);
+    cerrar_conexion(socket);
     return NULL;
 }
 

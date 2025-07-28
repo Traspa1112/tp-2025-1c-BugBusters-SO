@@ -4,10 +4,11 @@
 #include <time.h>
 #include <utils/init.h>
 #include <utils/logs.h>
+#include <utils/timestamp.h>
 
 typedef struct {
     uint32_t marco;
-    long creacion;
+    uint64_t creacion;
     long ultimo_acceso;
 } tlb_entry_t;
 
@@ -25,9 +26,8 @@ void inicializar_tlb() {
     } else if (strcmp(algoritmo_reemplazo_str, "FIFO") == 0) {
         algoritmo_reemplazo_entradas = TLB_FIFO;
     } else {
-        log_error_and_abort(logger, "[CPU-TLB] Algoritmo de reemplazo inválido. Se esperaba [LRU|FIFO], se recibió: %s", algoritmo_reemplazo_str);
+        log_error_and_abort(logger, "[TLB] Algoritmo de reemplazo inválido. Se esperaba [LRU|FIFO], se recibió: %s", algoritmo_reemplazo_str);
     }
-    free(algoritmo_reemplazo_str);
 
     if (cantidad_entradas == 0) {
         return;
@@ -35,11 +35,17 @@ void inicializar_tlb() {
 
     tlb = dictionary_create();
     if (tlb == NULL) {
-        log_error_and_abort(logger, "[CPU-TLB] Error al obtener memoria para la TLB");
+        log_error_and_abort(logger, "[TLB] Error al obtener memoria para la TLB");
     }
 }
 
-bool tlb_habilitada(void) {
+void finalizar_tlb() {
+    if (tlb_habilitada()) {
+        dictionary_destroy_and_destroy_elements(tlb, free);
+    }
+}
+
+bool tlb_habilitada() {
     return cantidad_entradas > 0;
 }
 
@@ -57,7 +63,7 @@ bool tlb_obtener_nro_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
         return false;
     }
     if (marco == NULL) {
-        log_warning(logger, "[CPU-TLB] Se recibió un puntero NULL para guardar el marco correspondiente a la página %u del PID %u. La solicitud será ignorada.", pagina, pid);
+        log_warning(logger, "[TLB] Se recibió un puntero NULL para guardar el marco correspondiente a la página %u del PID %u. La solicitud será ignorada.", pagina, pid);
         return false;
     }
 
@@ -71,7 +77,7 @@ bool tlb_obtener_nro_marco(uint32_t pid, uint32_t pagina, uint32_t * marco) {
         return false;
     }
 
-    entrada->ultimo_acceso = (long)time(NULL);
+    entrada->ultimo_acceso = get_timestamp_ns();
 
     *marco = entrada->marco;
 
@@ -86,11 +92,11 @@ void guardar_marco(uint32_t pagina, uint32_t marco) {
 
     tlb_entry_t * entrada = (tlb_entry_t *)malloc(sizeof(tlb_entry_t));
     if (entrada == NULL) {
-        log_error_and_abort(logger, "Fallo al guardar entrada en la TLB. Página: %u - Marco: %u", pagina, marco);
+        log_error_and_abort(logger, "[TLB] Fallo al guardar entrada en la TLB. Página: %u - Marco: %u", pagina, marco);
     }
 
     entrada->marco = marco;
-    entrada->creacion = (long)time(NULL);
+    entrada->creacion = get_timestamp_ns();
     entrada->ultimo_acceso = entrada->creacion;
 
     dictionary_put(tlb, obtener_id_entrada(pagina, id), entrada);
@@ -99,11 +105,8 @@ void guardar_marco(uint32_t pagina, uint32_t marco) {
 void * entrada_mas_antigua(void * ent1, void * ent2) {
     tlb_entry_t * entrada1 = (tlb_entry_t *)dictionary_get(tlb, (char *)ent1);
     tlb_entry_t * entrada2 = (tlb_entry_t *)dictionary_get(tlb, (char *)ent2);
-    if (entrada1->creacion >= entrada2->creacion) {
-        return ent1;
-    }
 
-    return ent2;
+    return (entrada1->creacion < entrada2->creacion) ? ent1 : ent2;
 }
 
 char * elegir_victima_fifo() {
@@ -116,11 +119,8 @@ char * elegir_victima_fifo() {
 void * entrada_menos_usada(void * ent1, void * ent2) {
     tlb_entry_t * entrada1 = (tlb_entry_t *)dictionary_get(tlb, (char *)ent1);
     tlb_entry_t * entrada2 = (tlb_entry_t *)dictionary_get(tlb, (char *)ent2);
-    if (entrada1->ultimo_acceso < entrada2->ultimo_acceso) {
-        return ent1;
-    }
 
-    return ent2;
+    return (entrada1->ultimo_acceso < entrada2->ultimo_acceso) ? ent1 : ent2;
 }
 
 char * elegir_victima_lru() {
@@ -136,14 +136,14 @@ char * elegir_victima(void) {
         return elegir_victima_fifo();
     case TLB_LRU:
         return elegir_victima_lru();
+    default:
+        log_error_and_abort(logger, "[TLB] No se reconoce el algoritmo de reemplazo de entradas: %d", algoritmo_reemplazo_entradas);
+        return NULL;
     }
-
-    // Para evitar que el compilador se queje
-    return elegir_victima_fifo();
 }
 
 void remover_victima(char * id) {
-    dictionary_remove_and_destroy(tlb, (char *)id, free);
+    dictionary_remove_and_destroy(tlb, id, free);
 }
 
 void tlb_guardar_marco(uint32_t pagina, uint32_t marco) {
@@ -169,5 +169,6 @@ void tlb_guardar_marco(uint32_t pagina, uint32_t marco) {
 void tlb_limpiar() {
     if (tlb_habilitada()) {
         dictionary_clean_and_destroy_elements(tlb, free);
+        log_trace(logger, "[TLB] Se limpio la TLB");
     }
 }
