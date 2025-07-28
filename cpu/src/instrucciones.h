@@ -21,7 +21,7 @@ typedef enum {
  *
  * @return  Puntero constante al nombre de la instrucción.
  */
-char * obtener_nombre_instruccion(instruccion_cpu_t instruccion);
+const char * obtener_nombre_instruccion(instruccion_cpu_t instruccion);
 
 instruccion_cpu_t instruccion_desde_string(char * nombre_instruccion);
 

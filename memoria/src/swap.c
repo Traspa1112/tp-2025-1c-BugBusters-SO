@@ -18,7 +18,7 @@ void inicializar_swap() {
     swap_paginas_disponibles = swap_paginas_totales;
 
     size_t tamanio_bitarray = round_up_division(swap_paginas_totales, (uint32_t)8U);
-    char * bitarray = calloc(tamanio_bitarray, 1);
+    char * bitarray = calloc(1, tamanio_bitarray);
     if (bitarray == NULL) {
         log_error_and_abort(logger, "[SWAP] - No hay memoria suficiente para crear el bitmap de swap");
     }

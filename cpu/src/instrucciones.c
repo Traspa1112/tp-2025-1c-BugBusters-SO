@@ -39,38 +39,32 @@ instruccion_cpu_t instruccion_desde_string(char * nombre_instruccion) {
     return INSTR_EXIT;
 }
 
-char * obtener_nombre_instruccion(instruccion_cpu_t instruccion) {
-    char * nombre_instruccion = "";
+const char * obtener_nombre_instruccion(instruccion_cpu_t instruccion) {
     switch (instruccion) {
     case INSTR_NOOP:
-        nombre_instruccion = "NOOP";
-        break;
+        return "NOOP";
     case INSTR_WRITE:
-        nombre_instruccion = "WRITE";
-        break;
+        return "WRITE";
     case INSTR_READ:
-        nombre_instruccion = "READ";
-        break;
+        return "READ";
     case INSTR_GOTO:
-        nombre_instruccion = "GOTO";
-        break;
+        return "GOTO";
     case INSTR_IO:
-        nombre_instruccion = "IO";
-        break;
+        return "IO";
     case INSTR_INIT_PROC:
-        nombre_instruccion = "INIT_PROC";
-        break;
+        return "INIT_PROC";
     case INSTR_DUMP_MEMORY:
-        nombre_instruccion = "DUMP_MEMORY";
-        break;
+        return "DUMP_MEMORY";
     case INSTR_EXIT:
-        nombre_instruccion = "EXIT";
-        break;
+        return "EXIT";
+    default: {
+        log_error_and_abort(logger, "[INSTRUCCIONES] Instrucción desconocida: %d", instruccion);
+        return NULL;
     }
-
-    return nombre_instruccion;
+    }
 }
 
+// TODO Ver si estas funciones son necesarias, no parecen ser utilizadas en ningun lado
 static void * calcular_tamanio_argumentos(void * a1, void * a2) {
     size_t tamanio_argumento = strlen((char *)a2) + 1;
     return (void *)(a1 + tamanio_argumento);

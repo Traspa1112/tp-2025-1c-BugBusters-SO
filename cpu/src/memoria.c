@@ -29,6 +29,7 @@ bool escribir_en_memoria(uint32_t pid, uint32_t direccion_logica, char * datos) 
     }
     return true;
 }
+
 char * leer_de_memoria(uint32_t pid, uint32_t direccion_logica, uint32_t longitud) {
     char * datos_leidos = calloc(1, longitud + 1);
     if (datos_leidos == NULL) {

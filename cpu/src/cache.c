@@ -5,7 +5,7 @@ cache_t * cache = NULL;
 void inicializar_cache() {
     cache = malloc(sizeof(cache_t));
     if (cache == NULL) {
-        log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar la caché");
+        log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para inicializar la caché");
     }
 
     char * algoritmo_reemplazo = config_obtener_string_o_abortar("REEMPLAZO_CACHE");
@@ -14,10 +14,8 @@ void inicializar_cache() {
     } else if (strcmp(algoritmo_reemplazo, "CLOCK-M") == 0) {
         cache->algoritmo_reemplazo = CACHE_CLOCK_M;
     } else {
-        log_error_and_abort(logger, "[MEMORIA-CACHE] Algoritmo de reemplazo de caché inválido: %s", algoritmo_reemplazo);
+        log_error_and_abort(logger, "[CACHE] Algoritmo de reemplazo de caché inválido. Se esperaba [CLOCK|CLOCK-M], se recibió: %s", algoritmo_reemplazo);
     }
-
-    free(algoritmo_reemplazo);
 
     cache->puntero_clock = 0;
     cache->cantidad_entradas = config_obtener_int_o_abortar("ENTRADAS_CACHE");
@@ -27,8 +25,18 @@ void inicializar_cache() {
     cache->entradas = calloc(cache->cantidad_entradas, sizeof(entrada_cache_t));
 
     if (cache->entradas == NULL) {
-        log_error_and_abort(logger, "[MEMORIA-CACHE] No hay memoria suficiente para inicializar las entradas de la caché");
+        log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para inicializar las entradas de la caché");
     }
+}
+
+void finalizar_cache() {
+    for (int i = 0; i < cache->cantidad_entradas; i++) {
+        if (cache->entradas[i].contenido != NULL) {
+            free(cache->entradas[i].contenido);
+        }
+    }
+    free(cache->entradas);
+    free(cache);
 }
 
 entrada_cache_t * cache_buscar_espacio_libre() {
@@ -48,7 +56,7 @@ entrada_cache_t * cache_buscar_victima() {
     case CACHE_CLOCK_M:
         return cache_buscar_victima_clock_modificado();
     default:
-        log_error_and_abort(logger, "[CPU] - El algoritmo de reemplazo indicado es invalido.");
+        log_error_and_abort(logger, "[CACHE] - El algoritmo de reemplazo indicado es invalido.");
         return NULL;
     }
 }
@@ -68,7 +76,7 @@ entrada_cache_t * cache_buscar_victima_clock() {
         }
     }
 
-    log_error_and_abort(logger, "[CPU] - El algoritmo de CLOCK no encontro una victima disponible.");
+    log_error_and_abort(logger, "[CACHE] - El algoritmo de CLOCK no encontro una victima disponible.");
     return NULL;
 }
 
@@ -102,7 +110,7 @@ entrada_cache_t * cache_buscar_victima_clock_modificado() {
         vueltas++;
     }
 
-    log_error_and_abort(logger, "[CPU] - El algoritmo de CLOCK-M no encontro una victima disponible.");
+    log_error_and_abort(logger, "[CACHE] - El algoritmo de CLOCK-M no encontro una victima disponible.");
     return NULL;
 }
 
@@ -118,14 +126,16 @@ entrada_cache_t * cache_buscar_entrada(uint32_t pid, uint32_t pagina) {
 }
 
 bool bajar_a_memoria(uint32_t pid, uint32_t pagina, void * contenido) {
-    log_info(logger, "PID: %u - Memory Update - Pagina: %u", pid, pagina);
     uint32_t nro_marco;
 
     bool operacion_exitosa = obtener_nro_marco(pid, pagina, &nro_marco);
     if (!operacion_exitosa) {
-        log_error(logger, "[CPU] - Error al obtener el número de marco para escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", pid, pagina);
-        return NULL;
+        log_error(logger, "[CACHE] - Error al obtener el número de marco para escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", pid, pagina);
+        return false;
     }
+
+    log_info(logger, "PID: %u - Memory Update - Pagina: %u - Frame: %u", pid, pagina, nro_marco);
+
     return memoria_fisica_escribir_marco(pid, nro_marco, contenido);
 }
 
@@ -143,8 +153,8 @@ entrada_cache_t * cache_guardar_marco(uint32_t pid, uint32_t pagina, void * marc
         if (victima->bit_modificado) {
 
             if (!bajar_a_memoria(victima->pid, victima->pagina, victima->contenido)) {
-                log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", victima->pid, victima->pagina);
-                // TODO: Validar si hay que liberar al frame
+                log_error(logger, "[CACHE] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", victima->pid, victima->pagina);
+                // No se libera el frame ya que al no haber podido bajar el contenido a memoria, se perderia si se libera
                 return NULL;
             }
         }
@@ -184,7 +194,7 @@ entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
     }
     char * datos_leidos = malloc(tamanio_pagina);
     if (datos_leidos == NULL) {
-        log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+        log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para crear las estructuras necesarias para guardar los datos leidos de memoria. PID: %u", pid);
     }
     operacion_exitosa = memoria_fisica_leer_marco(pid, nro_marco, datos_leidos);
     if (!operacion_exitosa) {
@@ -192,7 +202,7 @@ entrada_cache_t * cache_obtener_entrada(uint32_t pid, uint32_t nro_pagina) {
     }
 
     entrada = cache_guardar_marco(pid, nro_pagina, datos_leidos);
-    // TODO: Validar si hay que verificar que la entrada no sea NULL
+    // No se verifica que sea NULL ya que cuando se llama a esta funcion ya se debe verificar que el resultado no sea NULL
 
     return entrada;
 }
@@ -206,7 +216,7 @@ bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_
         }
         char * datos_a_escribir = malloc(cantidad_datos);
         if (datos_a_escribir == NULL) {
-            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+            log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para crear las estructuras necesarias para los datos a escribir en memoria real. PID %u", pid);
         }
         memcpy(datos_a_escribir, fuente_datos, cantidad_datos);
         operacion_exitosa = memoria_fisica_escribir(pid, nro_marco, desplazamiento, datos_a_escribir, cantidad_datos);
@@ -215,7 +225,7 @@ bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_
     } else {
         entrada_cache_t * entrada = cache_obtener_entrada(pid, nro_pagina);
         if (entrada == NULL) {
-            log_error(logger, "[CPU-CACHE] Error obteniendo la entrada requerida");
+            log_error(logger, "[CACHE] Error obteniendo la entrada requerida para escribir. PID %u. Pagina: %u", pid, nro_pagina);
             return false;
         }
         char * marco = entrada->contenido;
@@ -224,11 +234,12 @@ bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_
             marco[desplazamiento + i] = fuente_datos[i];
         }
         entrada->bit_modificado = true;
-        log_trace(logger, "[CPU-CACHE] Se ha escrito en la cache. PID: %u, Pagina: %u, Desplazamiento: %u, Datos: %s", pid, nro_pagina, desplazamiento, fuente_datos);
+        log_trace(logger, "[CACHE] Se ha escrito en la cache. PID: %u, Pagina: %u, Desplazamiento: %u, Datos: %.*s", pid, nro_pagina, desplazamiento, cantidad_datos, fuente_datos);
         return true;
     }
 }
 
+// TODO Chequear si se necesita esta funcion, no se usa y no  tiene sentido llamarla despues de una escritura porque ya deberias tener la entrada_cache_t *
 bool informar_escritura(uint32_t pid, uint32_t nro_pagina) {
     if (!cache->habilitada) {
         return true;
@@ -244,7 +255,7 @@ bool informar_escritura(uint32_t pid, uint32_t nro_pagina) {
 
 bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, char * fuente_datos) {
     if (string_length(fuente_datos) < tamanio_pagina) {
-        log_warning(logger, "[CPU-CACHE] Se ha intentado escribir una página completa con menos datos que el tamaño de página. PID: %u", pid);
+        log_warning(logger, "[CACHE] Se ha intentado escribir una página completa con menos datos que el tamaño de página. PID: %u", pid);
         return false;
     }
     if (!cache->habilitada) {
@@ -255,7 +266,7 @@ bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro
         }
         char * datos_a_escribir = malloc(tamanio_pagina);
         if (datos_a_escribir == NULL) {
-            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+            log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para crear las estructuras necesarias para escribir una pagina completa en memoria real. PID %u", pid);
         }
         memcpy(datos_a_escribir, fuente_datos, tamanio_pagina);
         operacion_exitosa = memoria_fisica_escribir_marco(pid, nro_marco, datos_a_escribir);
@@ -264,7 +275,7 @@ bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro
     } else {
         entrada_cache_t * entrada = cache_obtener_entrada(pid, nro_pagina);
         if (entrada == NULL) {
-            log_error(logger, "[CPU-CACHE] Error obteniendo la entrada requerida");
+            log_error(logger, "[CACHE] Error obteniendo la entrada requerida para escribir pagina completa. PID %u. Pagina: %u", pid, nro_pagina);
             return false;
         }
         char * marco = entrada->contenido;
@@ -274,7 +285,7 @@ bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro
         }
 
         entrada->bit_modificado = true;
-        log_trace(logger, "[CPU-CACHE] Se ha escrito en la cache. PID: %u, Pagina: %u, Datos: %s", pid, nro_pagina, fuente_datos);
+        log_trace(logger, "[CACHE] Se ha escrito en la cache una pagina completa. PID: %u, Pagina: %u, Datos: %.*s", pid, nro_pagina, tamanio_pagina, fuente_datos);
         return true;
     }
 }
@@ -285,7 +296,7 @@ bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro
 */
 char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t desplazamiento, uint32_t cantidad_datos) {
     if ((desplazamiento + cantidad_datos) > tamanio_pagina) {
-        log_warning(logger, "[CPU-CACHE] Se están intentando leer más bytes de los que entran en una página. PID: %u", pid);
+        log_warning(logger, "[CACHE] Se están intentando leer más bytes de los que entran en una página. PID: %u", pid);
         return NULL;
     }
     if (!cache->habilitada) {
@@ -296,7 +307,7 @@ char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t 
         }
         char * datos_leidos = malloc(cantidad_datos);
         if (datos_leidos == NULL) {
-            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+            log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para crear las estructuras necesarias para leer de memoria real. PID %u", pid);
         }
         operacion_exitosa = memoria_fisica_leer(pid, nro_marco, desplazamiento, cantidad_datos, datos_leidos);
         if (!operacion_exitosa) {
@@ -306,13 +317,13 @@ char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t 
     } else {
         entrada_cache_t * entrada = cache_obtener_entrada(pid, nro_pagina);
         if (entrada == NULL) {
-            log_error(logger, "[CPU-CACHE] Error obteniendo la entrada requerida");
+            log_error(logger, "[CACHE] Error obteniendo la entrada requerida para leer. PID %u. Pagina: %u", pid, nro_pagina);
             return NULL;
         }
         char * marco = entrada->contenido;
         char * datos_leidos = malloc(cantidad_datos);
         if (datos_leidos == NULL) {
-            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+            log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para crear las estructuras necesarias para leer. PID %u", pid);
         }
         return memcpy(datos_leidos, marco + desplazamiento, cantidad_datos);
     }
@@ -327,7 +338,7 @@ char * leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_p
         }
         char * datos_leidos = malloc(tamanio_pagina);
         if (datos_leidos == NULL) {
-            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+            log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para crear las estructuras necesarias para leer una pagina completa de memoria real. PID %u", pid);
         }
         operacion_exitosa = memoria_fisica_leer_marco(pid, nro_marco, datos_leidos);
         if (!operacion_exitosa) {
@@ -337,13 +348,13 @@ char * leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_p
     } else {
         entrada_cache_t * entrada = cache_obtener_entrada(pid, nro_pagina);
         if (entrada == NULL) {
-            log_error(logger, "[CPU-CACHE] Error obteniendo la entrada requerida");
+            log_error(logger, "[CACHE] Error obteniendo la entrada requerida para leer una pagina competa. PID %u. Pagina: %u", pid, nro_pagina);
             return NULL;
         }
         char * marco = entrada->contenido;
         char * datos_leidos = malloc(tamanio_pagina);
         if (datos_leidos == NULL) {
-            log_error_and_abort(logger, "[CPU-CACHE] No hay memoria suficiente para crear las estructuras necesarias");
+            log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para crear las estructuras necesarias para leer una pagina completa. PID %u", pid);
         }
         return memcpy(datos_leidos, marco, tamanio_pagina);
     }
@@ -358,8 +369,8 @@ void eliminar_entradas_cache() {
         entrada_cache_t * entrada = &cache->entradas[i];
         if (entrada->bit_presencia && entrada->bit_modificado) {
             if (!bajar_a_memoria(entrada->pid, entrada->pagina, entrada->contenido)) {
-                // TODO Solo log_error o tambien abortar?
-                log_error(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", entrada->pid, entrada->pagina);
+                // Se aborta ya que al no poder bajar a memoria el contenido, se perderia el contenido si se elimina la cache pero no se puede seguir ejecutando el cpu ya que la cache seria sobreescrita
+                log_error_and_abort(logger, "[CPU] - Error al escribir en memoria física al reemplazar una entrada de la caché. PID: %u - Pagina: %u", entrada->pid, entrada->pagina);
             }
         }
         entrada->bit_presencia = false;

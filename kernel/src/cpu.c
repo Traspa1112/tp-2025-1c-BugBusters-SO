@@ -135,7 +135,7 @@ typedef struct {
     cpu_t * cpu;
 } datos_ejecucion_cpu_t;
 
-void _liberar_cpu(cpu_t * cpu, bool * ejecucion_finalizada){
+void _liberar_cpu(cpu_t * cpu, bool * ejecucion_finalizada) {
     mutex_lock_or_error(&lock_cpus);
     mutex_lock_or_error(&(cpu->lock_estado));
     cpu->estado = CPU_LIBRE;
@@ -199,7 +199,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 log_info(logger, "## (%u) - Solicitó syscall: IO", datos->proceso->pid);
                 char * nombre_dispositivo = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
                 uint32_t tiempo_io = buffer_read_uint32(paquete_respuesta_cpu->buffer);
-                //Liberamos la CPU antes de ejecutar la IO para que pueda ser utilizada por otro proceso mientras tanto
+                // Liberamos la CPU antes de ejecutar la IO para que pueda ser utilizada por otro proceso mientras tanto
                 _liberar_cpu(datos->cpu, &ejecucion_finalizada);
                 usar_io(datos->proceso, nombre_dispositivo, tiempo_io);
                 free(nombre_dispositivo);
@@ -237,4 +237,20 @@ void ejecutar_proceso_en_cpu(pcb_t * proceso, cpu_t * cpu) {
     pthread_t hilo;
     pthread_create(&hilo, NULL, _ejecutar_en_cpu_y_procesar_respuesta, datos);
     pthread_detach(hilo);
+}
+
+void finalizar_sistema_cpu() {
+    list_destroy_and_destroy_elements(cpus, enviar_shutdown_cpus);
+}
+
+void enviar_shutdown_cpus(void * _cpu) {
+    cpu_t * cpu = (cpu_t *)_cpu;
+    if (enviar_handshake(cpu->socket_dispatch, SHUTDOWN_CPU) == 0) {
+        log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a socket dispatch cpu %s. FD socket %d", cpu->identificador, cpu->socket_dispatch);
+    }
+    cerrar_conexion(cpu->socket_dispatch);
+    if (enviar_handshake(cpu->socket_interrupt, SHUTDOWN_CPU) == 0) {
+        log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a socket interrupt cpu %s. FD socket %d", cpu->identificador, cpu->socket_interrupt);
+    }
+    cerrar_conexion(cpu->socket_interrupt);
 }

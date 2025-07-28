@@ -1,3 +1,4 @@
+#include <ciclo_ejecucion.h>
 #include <commons/config.h>
 #include <inicializaciones.h>
 #include <kernel.h>
@@ -8,7 +9,7 @@
 #include <utils/locks.h>
 #include <utils/logs.h>
 
-void validar_argumentos(int argc, char * argv[]) {
+void validar_argumentos(int argc) {
     if (argc < 2) {
         log_error_and_abort(logger, "[CPU-MAIN] CPU inicializado con cantiad inválida de argumentos. Se esperaba el identificador de la instancia.");
     }
@@ -21,14 +22,20 @@ void inicializar_conexiones_kernel(char * id_cpu) {
 
 int main(int argc, char * argv[]) {
     inicializar();
-    validar_argumentos(argc, argv);
+    validar_argumentos(argc);
     char * id_cpu = argv[1];
     log_debug(logger, "[CPU-MAIN] Iniciando instancia: %s", id_cpu);
     inicializar_memoria_fisica();
     inicializar_cache();
     inicializar_tlb();
-    inicializar_semaforos_kernel();
+    inicializar_semaforos_ciclo_ejecucion();
     inicializar_conexiones_kernel(id_cpu);
 
-    sem_wait_or_error(&sem_ejecucion_finalizada);
+    // Ya se esta ejecutando los hilos de la cpu, se espera la orden de shutdown del kernel esperando un join a esos hilos
+    espero_finalizacion_kernel();
+    finalizar_semaforos_ciclo_ejecucion();
+    finalizar_tlb();
+    finalizar_cache();
+    liberar();
+    return EXIT_SUCCESS;
 }
