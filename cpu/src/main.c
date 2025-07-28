@@ -28,7 +28,7 @@ int main(int argc, char * argv[]) {
     inicializar_memoria_fisica();
     inicializar_cache();
     inicializar_tlb();
-    inicializar_semaforos_ciclo_ejecucion();
+    inicializar_estructuras_ciclo_ejecucion();
     inicializar_conexiones_kernel(id_cpu);
 
     // Ya se esta ejecutando los hilos de la cpu, se espera la orden de shutdown del kernel esperando un join a esos hilos

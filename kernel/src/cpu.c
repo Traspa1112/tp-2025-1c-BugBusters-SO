@@ -210,6 +210,7 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 char * archivo_instrucciones = buffer_read_string(paquete_respuesta_cpu->buffer, NULL);
                 uint32_t tamanio = buffer_read_uint32(paquete_respuesta_cpu->buffer);
                 crear_proceso_nuevo(archivo_instrucciones, tamanio);
+                free(archivo_instrucciones);
                 break;
             }
             case CPU_SYSCALL_DM: {

@@ -7,10 +7,11 @@ void mutex_init_or_error(pthread_mutex_t * lock) {
 }
 
 void mutex_lock_or_error(pthread_mutex_t * lock) {
-    log_trace(logger, "El hilo %ld bloquea el mutex %p", syscall(SYS_gettid), lock);
+    log_trace(logger, "El hilo %ld pide bloquear el mutex %p", syscall(SYS_gettid), lock);
     if (pthread_mutex_lock(lock) != 0) {
         log_error_and_abort(logger, "Se ha producido un error al tomar el lock mutex. Error: %s", strerror(errno));
     }
+    log_trace(logger, "El hilo %ld bloquea el mutex %p", syscall(SYS_gettid), lock);
 }
 
 void mutex_unlock_or_error(pthread_mutex_t * lock) {
@@ -31,6 +32,7 @@ void sem_wait_or_error(sem_t * sem) {
     if (sem_wait(sem) != 0) {
         log_error_and_abort(logger, "Se ha producido un error al tomar el semaforo. Error: %s", strerror(errno));
     }
+    log_trace(logger, "El hilo %ld pasa el semaforo %p", syscall(SYS_gettid), sem);
 }
 
 void sem_post_or_error(sem_t * sem) {

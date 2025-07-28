@@ -1,40 +1,44 @@
 #include <ciclo_ejecucion.h>
 
-sem_t sem_interrupcion_esperando_ser_atendida;
-pthread_mutex_t lock_pid_interrupcion_pendiente;
-int pid_interrupcion_pendiente = -1;
+pthread_mutex_t lock_queue_interrupciones_pendientes;
+t_queue * interrupciones_pendientes;
 
 uint32_t pid_actual = -1;
 uint32_t pc_actual = -1;
 
-void inicializar_semaforos_ciclo_ejecucion() {
-    sem_init_or_error(&sem_interrupcion_esperando_ser_atendida, 0, 0);
-    mutex_init_or_error(&lock_pid_interrupcion_pendiente);
+void inicializar_estructuras_ciclo_ejecucion() {
+    interrupciones_pendientes = queue_create();
+    if (interrupciones_pendientes == NULL) {
+        log_error_and_abort(logger, "[CICLO_EJECUCION] No ha sido posible crear la cola de interrupciones pendientes");
+    }
+    mutex_init_or_error(&lock_queue_interrupciones_pendientes);
 }
 
 void finalizar_semaforos_ciclo_ejecucion() {
-    pthread_mutex_destroy(&lock_pid_interrupcion_pendiente);
-    sem_destroy(&sem_interrupcion_esperando_ser_atendida);
+    pthread_mutex_destroy(&lock_queue_interrupciones_pendientes);
+    queue_destroy_and_destroy_elements(interrupciones_pendientes, free);
 }
 
 t_paquete * check_interrupts() {
     t_paquete * respuesta_interrupcion = NULL;
-    mutex_lock_or_error(&lock_pid_interrupcion_pendiente);
-    if (pid_interrupcion_pendiente > -1) {
-        // Solo desalojo si el PID al que le pidieron la interrupción es el mismo que en el que está ejecutando
-        if (pid_interrupcion_pendiente == pid_actual) {
-            t_buffer * buffer_respuesta = buffer_create(2 * sizeof(uint32_t));
-            buffer_add_uint32(buffer_respuesta, pid_actual);
-            buffer_add_uint32(buffer_respuesta, pc_actual);
-            respuesta_interrupcion = crear_paquete(CPU_INTERRUPCION, buffer_respuesta);
+    mutex_lock_or_error(&lock_queue_interrupciones_pendientes);
+    while (!queue_is_empty(interrupciones_pendientes)) {
+        uint32_t * pid_interrupcion = queue_pop(interrupciones_pendientes);
+        if (respuesta_interrupcion == NULL) {
+            if (*pid_interrupcion == pid_actual) {
+                t_buffer * buffer_respuesta = buffer_create(2 * sizeof(uint32_t));
+                buffer_add_uint32(buffer_respuesta, pid_actual);
+                buffer_add_uint32(buffer_respuesta, pc_actual);
+                respuesta_interrupcion = crear_paquete(CPU_INTERRUPCION, buffer_respuesta);
+            } else {
+                log_warning(logger, "[CICLO-EJECUCION] La interrupción que estaba pendiente pertenecía a otro proceso, será ignorada. PID Actual: %u, PID Interrupcion solicitada: %u", pid_actual, *pid_interrupcion);
+            }
         } else {
-            log_warning(logger, "[CICLO-EJECUCION] La interrupción que estaba pendiente pertenecía a otro proceso, será ignorada. PID Actual: %u, PID Interrupcion solicitada: %u", pid_actual, pid_interrupcion_pendiente);
+            log_warning(logger, "[CICLO-EJECUCION] Ya se aceptó una solicitud de desalojo para el proceso %u. Las solicitud actual será ignorada por resultar redundante. PID Actual: %u, PID Interrupcion solicitada: %u", pid_actual, pid_actual, *pid_interrupcion);
         }
-        // Guardamos un -1 para indicar que la interrupción fue atendida
-        pid_interrupcion_pendiente = -1;
-        sem_post_or_error(&sem_interrupcion_esperando_ser_atendida);
+        free(pid_interrupcion);
     }
-    mutex_unlock_or_error(&lock_pid_interrupcion_pendiente);
+    mutex_unlock_or_error(&lock_queue_interrupciones_pendientes);
     return respuesta_interrupcion;
 }
 
@@ -205,9 +209,9 @@ t_paquete * ejecutar_proceso(uint32_t pid, uint32_t pc) {
             respuesta_kernel = check_interrupts();
         } else {
             // En caso de que el CPU ya fuese a retornar pero se produjo un desalojo, la interrupción debe ser atendida pero sin tener efecto en el proceso
-            t_paquete * aux = check_interrupts();
-            if (aux != NULL) {
-                destruir_paquete(aux);
+            t_paquete * respuesta_interrupcion = check_interrupts();
+            if (respuesta_interrupcion != NULL) {
+                destruir_paquete(respuesta_interrupcion);
             }
         }
     }
