@@ -663,7 +663,7 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
         }
         mutex_unlock_or_error(&(pcb->lock_estado));
     } else {
-        log_debug(logger, "[PROCESOS-PMP] El timer para suspender el proceso con PID %u finalizó pero el proceso ya no se encuentra en el sistema por lo que no será suspendido");
+        log_debug(logger, "[PROCESOS-PMP] El timer para suspender el proceso con PID %u finalizó pero el proceso ya no se encuentra en el sistema por lo que no será suspendido", pid);
     }
 
     mutex_unlock_or_error(&lock_lista_procesos);
