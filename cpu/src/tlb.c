@@ -108,7 +108,9 @@ void * entrada_mas_antigua(void * ent1, void * ent2) {
 
 char * elegir_victima_fifo() {
     t_list * lista_id_paginas = dictionary_keys(tlb);
-    return (char *)list_get_minimum(lista_id_paginas, entrada_mas_antigua);
+    char * victima = (char *)list_get_minimum(lista_id_paginas, entrada_mas_antigua);
+    list_destroy(lista_id_paginas);
+    return victima;
 }
 
 void * entrada_menos_usada(void * ent1, void * ent2) {
@@ -123,7 +125,9 @@ void * entrada_menos_usada(void * ent1, void * ent2) {
 
 char * elegir_victima_lru() {
     t_list * lista_id_paginas = dictionary_keys(tlb);
-    return (char *)list_get_minimum(lista_id_paginas, entrada_menos_usada);
+    char * victima = (char *)list_get_minimum(lista_id_paginas, entrada_menos_usada);
+    list_destroy(lista_id_paginas);
+    return victima;
 }
 
 char * elegir_victima(void) {
