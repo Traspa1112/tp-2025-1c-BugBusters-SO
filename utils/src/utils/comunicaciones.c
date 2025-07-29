@@ -1,4 +1,3 @@
-#include <errno.h>
 #include <utils/comunicaciones.h>
 
 int crear_conexion(char * ip, char * puerto) {
@@ -23,6 +22,13 @@ int crear_conexion(char * ip, char * puerto) {
     socket_cliente = socket(server_info->ai_family,
                             server_info->ai_socktype,
                             server_info->ai_protocol);
+
+    int optval = 1;
+    if (setsockopt(socket_cliente, IPPROTO_TCP, TCP_NODELAY, &optval, sizeof(optval)) < 0) {
+        log_warning(logger, "[COMUNICACIONES] No ha sido posible configurar el socket %d con la flag TCP_NODELAY. Error: %s", socket_cliente, strerror(errno));
+    } else {
+        log_trace(logger, "[COMUNICACIONES] Se configuró el socket %d con la flag TCP_NODELAY", socket_cliente);
+    }
 
     if (connect(socket_cliente, server_info->ai_addr, server_info->ai_addrlen) < 0) {
         log_error_and_abort(logger, "[COMUNICACIONES] Error estableciendo la conexion: %s", strerror(errno));
@@ -83,7 +89,6 @@ int crear_servidor_escucha_con_config(char * config_asociada_al_puerto, bool blo
         char * puerto = config_get_string_value(config, config_asociada_al_puerto);
         int fd_socket_escucha = crear_servidor_escucha(puerto, bloqueante);
         log_trace(logger, "[COMUNICACIONES] Se creo el servidor de escucha [%s] en el puerto [%s]", config_asociada_al_puerto, puerto);
-        free(puerto);
         return fd_socket_escucha;
     }
 
@@ -96,6 +101,13 @@ void * escuchar_nuevas_conexiones(void * _argumentos) {
     while (true) {
         int socket_cliente = accept(argumentos->socket_escucha, NULL, NULL);
         if (socket_cliente != -1) {
+            int optval = 1;
+            if (setsockopt(socket_cliente, IPPROTO_TCP, TCP_NODELAY, &optval, sizeof(optval)) < 0) {
+                log_warning(logger, "[COMUNICACIONES] No ha sido posible configurar el socket cliente %d con la flag TCP_NODELAY. Error: %s", socket_cliente, strerror(errno));
+            } else {
+                log_trace(logger, "[COMUNICACIONES] Se configuró el socket %d con la flag TCP_NODELAY", socket_cliente);
+            }
+
             log_debug(logger, "[COMUNICACIONES] Nueva conexion aceptada [FD server: %d]", argumentos->socket_escucha);
             pthread_t hilo_conexion_inicial;
             int * socket_cliente_permanente = malloc(sizeof(socket_cliente));
@@ -158,7 +170,7 @@ void destruir_paquete(t_paquete * paquete) {
     free(paquete);
 }
 
-//Enviar paquete simplificado para handshakes, crea y destruye el paquete dentro de la misma funcion
+// Enviar paquete simplificado para handshakes, crea y destruye el paquete dentro de la misma funcion
 ssize_t enviar_handshake(int socket, enum codigo_operacion opCode) {
     t_buffer * buffer_respueta_handshake = buffer_create(0);
     t_paquete * respuesta_handshake = crear_paquete(opCode, buffer_respueta_handshake);
@@ -196,7 +208,7 @@ t_paquete * recibir_paquete(int socket) {
     if (paquete == NULL) {
         log_error_and_abort(logger, "[COMUNICACIONES] No hay memoria suficiente para crear el paquete");
     }
-
+    log_trace(logger, "[COMUNICACIONES] Esperando recibir paquete en el socket %d", socket);
     paquete->codigo_operacion = recibir_codigo_operacion(socket);
     uint32_t tamanio_buffer;
     ssize_t bytes_recibidos = recv(socket, &tamanio_buffer, sizeof(uint32_t), MSG_WAITALL);
@@ -214,12 +226,14 @@ t_paquete * recibir_paquete(int socket) {
             return NULL;
         }
     }
-
+    log_trace(logger, "[COMUNICACIONES] Se recibió un paquete en el socket %d. Codigo operación: %d. Tamanio: %u", socket, (int)paquete->codigo_operacion, tamanio_buffer);
     return paquete;
 }
 
 void cerrar_conexion(int fd) {
     if (close(fd) != 0) {
-        log_error(logger, "Se ha producido un error al cerrar la conexión. Error: %s", strerror(errno));
+        log_error(logger, "[COMUNICACIONES] Se ha producido un error al cerrar la conexión. Socket: %d. Error: %s", fd, strerror(errno));
+    } else {
+        log_trace(logger, "[COMUNICACIONES] Se ha cerrado el socket %d", fd);
     }
 }

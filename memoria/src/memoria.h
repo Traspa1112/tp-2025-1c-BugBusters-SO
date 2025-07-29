@@ -2,10 +2,15 @@
 
 #define MEMORIA_MEMORIA_H_
 
+#define LINEA_MAXIMA 1024
+#define MEMORY_SUCCESS (uint8_t)1U
+#define MEMORY_FAILURE (uint8_t)0U
+
 #include <commons/bitarray.h>
 #include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
 #include <commons/memory.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <sys/mman.h>
@@ -34,6 +39,7 @@ extern t_bitarray * bitmap_frames;
 extern uint32_t frames_totales;
 extern uint32_t frames_disponibles;
 extern t_dictionary * procesos;
+extern pthread_mutex_t mtx_diccionario_procesos;
 
 typedef struct {
     void ** elementos;
@@ -71,23 +77,23 @@ typedef void (*t_destructor_proceso)(t_proceso *);
 
 void inicializar_memoria();
 void finalizar_memoria();
-void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido);
-void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido);
-uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]);
-char * recuperar_instruccion(uint32_t pid_original, uint32_t pc);
+uint8_t lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido, void ** return_val);
+uint8_t escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, void * contenido, uint32_t longitud_contenido);
+uint8_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[], uint32_t * return_val);
+uint8_t recuperar_instruccion(uint32_t pid_original, uint32_t pc, char ** return_val);
 uint8_t crear_proceso(uint32_t pid_original, char * codigo, uint32_t tamanio);
 char ** leer_instrucciones(char * path, uint32_t * cantidad_instrucciones);
 void inicializar_metricas(t_metricas * metricas);
 uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t cantidad_paginas, uint32_t nivel_tabla);
-void liberar_proceso(char * pid, t_destructor_proceso destructor);
+uint8_t liberar_proceso(t_proceso * proceso, t_destructor_proceso destructor);
 void liberar_estructura_proceso(t_proceso * proceso, t_destructor_proceso destructor);
 void destruir_tablas_y_liberar(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla, t_liberador liberador);
 void liberar_proceso_memoria(t_proceso * proceso);
-void hacer_memory_dump_proceso(uint32_t pid_original);
+uint8_t hacer_memory_dump_proceso(uint32_t pid_original);
 void hacer_dump(void * archivo_void, uint32_t * pagina);
 void recorrer_tablas_y_realizar_operacion(t_tabla_paginas * tabla_actual, uint32_t nivel_tabla, t_operacion_tabla_argumentos * operacion);
 void * calcular_puntero_con_frame(uint32_t frame);
-uint8_t reservar_frames(uint32_t paginas);
+bool reservar_frames(uint32_t paginas);
 void disponibilizar_frames(uint32_t paginas);
 uint32_t asignar_frame();
 void liberar_frame(uint32_t i);

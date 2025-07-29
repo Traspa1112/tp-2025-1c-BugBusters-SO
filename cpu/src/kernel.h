@@ -11,11 +11,9 @@
 
 #include <ciclo_ejecucion.h>
 
-extern sem_t sem_ejecucion_finalizada;
 extern int socket_despachos;
 extern int socket_interrupciones;
 
-void inicializar_semaforos_kernel();
 void procesar_despachos();
 void procesar_interrupciones();
 

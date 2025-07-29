@@ -45,5 +45,5 @@ int main(int argc, char * argv[]) {
     sem_wait_or_error(&hay_procesos_pendientes);
     finalizar_sistema_io();
     finalizar_sistema_memoria();
-    //TODO: Agregar finalizacion de CPU
+    finalizar_sistema_cpu();
 }

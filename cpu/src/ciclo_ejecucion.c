@@ -1,35 +1,44 @@
 #include <ciclo_ejecucion.h>
 
-sem_t sem_interrupcion_esperando_ser_atendida;
-pthread_mutex_t lock_pid_interrupcion_pendiente;
-int pid_interrupcion_pendiente = -1;
+pthread_mutex_t lock_queue_interrupciones_pendientes;
+t_queue * interrupciones_pendientes;
 
 uint32_t pid_actual = -1;
 uint32_t pc_actual = -1;
 
-void inicializar_semaforos_ciclo_ejecucion() {
-    sem_init_or_error(&sem_interrupcion_esperando_ser_atendida, 0, 0);
-    mutex_init_or_error(&lock_pid_interrupcion_pendiente);
+void inicializar_estructuras_ciclo_ejecucion() {
+    interrupciones_pendientes = queue_create();
+    if (interrupciones_pendientes == NULL) {
+        log_error_and_abort(logger, "[CICLO_EJECUCION] No ha sido posible crear la cola de interrupciones pendientes");
+    }
+    mutex_init_or_error(&lock_queue_interrupciones_pendientes);
+}
+
+void finalizar_semaforos_ciclo_ejecucion() {
+    pthread_mutex_destroy(&lock_queue_interrupciones_pendientes);
+    queue_destroy_and_destroy_elements(interrupciones_pendientes, free);
 }
 
 t_paquete * check_interrupts() {
     t_paquete * respuesta_interrupcion = NULL;
-    mutex_lock_or_error(&lock_pid_interrupcion_pendiente);
-    if (pid_interrupcion_pendiente > -1) {
-        // Solo desalojo si el PID al que le pidieron la interrupción es el mismo que en el que está ejecutando
-        if (pid_interrupcion_pendiente == pid_actual) {
-            t_buffer * buffer_respuesta = buffer_create(2 * sizeof(uint32_t));
-            buffer_add_uint32(buffer_respuesta, pid_actual);
-            buffer_add_uint32(buffer_respuesta, pc_actual);
-            respuesta_interrupcion = crear_paquete(CPU_INTERRUPCION, buffer_respuesta);
+    mutex_lock_or_error(&lock_queue_interrupciones_pendientes);
+    while (!queue_is_empty(interrupciones_pendientes)) {
+        uint32_t * pid_interrupcion = queue_pop(interrupciones_pendientes);
+        if (respuesta_interrupcion == NULL) {
+            if (*pid_interrupcion == pid_actual) {
+                t_buffer * buffer_respuesta = buffer_create(2 * sizeof(uint32_t));
+                buffer_add_uint32(buffer_respuesta, pid_actual);
+                buffer_add_uint32(buffer_respuesta, pc_actual);
+                respuesta_interrupcion = crear_paquete(CPU_INTERRUPCION, buffer_respuesta);
+            } else {
+                log_warning(logger, "[CICLO-EJECUCION] La interrupción que estaba pendiente pertenecía a otro proceso, será ignorada. PID Actual: %u, PID Interrupcion solicitada: %u", pid_actual, *pid_interrupcion);
+            }
         } else {
-            log_warning(logger, "[CICLO-EJECUCION] La interrupción que estaba pendiente pertenecía a otro proceso, será ignorada. PID Actual: %u, PID Interrupcion solicitada: %u", pid_actual, pid_interrupcion_pendiente);
+            log_warning(logger, "[CICLO-EJECUCION] Ya se aceptó una solicitud de desalojo para el proceso %u. Las solicitud actual será ignorada por resultar redundante. PID Actual: %u, PID Interrupcion solicitada: %u", pid_actual, pid_actual, *pid_interrupcion);
         }
-        // Guardamos un -1 para indicar que la interrupción fue atendida
-        pid_interrupcion_pendiente = -1;
-        sem_post_or_error(&sem_interrupcion_esperando_ser_atendida);
+        free(pid_interrupcion);
     }
-    mutex_unlock_or_error(&lock_pid_interrupcion_pendiente);
+    mutex_unlock_or_error(&lock_queue_interrupciones_pendientes);
     return respuesta_interrupcion;
 }
 
@@ -75,20 +84,20 @@ instruccion_decodificada_t * decode(t_list * datos_en_crudo) {
 
 */
 t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox_instruccion) {
-    // FIXME: Armar funcion para serializar el log obligatorio a partir de instruccion_decodificada_t para evitar repeticion de lógica
     t_buffer * buffer_respuesta = NULL;
+
+    // Logueo los logs obligatorios
+    loguear_execute(instruccion);
+
     switch (instruccion->instruccion) {
     case INSTR_NOOP:
-        log_info(logger, "## PID: %u - Ejecutando: NOOP", pid_actual);
-        break;
+        return NULL;
 
     case INSTR_GOTO:
-        log_info(logger, "## PID: %u - Ejecutando: GOTO - %s", pid_actual, (char *)list_get(instruccion->argumentos, 0));
         *pc_prox_instruccion = (uint32_t)atol(list_get(instruccion->argumentos, 0));
-        break;
+        return NULL;
 
     case INSTR_IO:
-        log_info(logger, "## PID: %u - Ejecutando: IO - %s, %s", pid_actual, (char *)list_get(instruccion->argumentos, 0), (char *)list_get(instruccion->argumentos, 1));
         // PID + PC + tamaño string en buffer + uint32 para el tiempo de ejecucion
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -98,7 +107,6 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_SYSCALL_IO, buffer_respuesta);
 
     case INSTR_INIT_PROC:
-        log_info(logger, "## PID: %u - Ejecutando: INIT_PROC - %s, %s", pid_actual, (char *)list_get(instruccion->argumentos, 0), (char *)list_get(instruccion->argumentos, 1));
         // PID + PC + tamaño string en buffer + uint32 para el tamaño del proceso
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t) + buffer_calculate_string_size_on_buffer(list_get(instruccion->argumentos, 0)) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -108,7 +116,6 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_SYSCALL_INIT_PROC, buffer_respuesta);
 
     case INSTR_DUMP_MEMORY:
-        log_info(logger, "## PID: %u - Ejecutando: DUMP_MEMORY", pid_actual);
         // PID + PC
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -116,7 +123,6 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_SYSCALL_DM, buffer_respuesta);
 
     case INSTR_EXIT:
-        log_info(logger, "## PID: %u - Ejecutando: EXIT", pid_actual);
         // PID + PC
         buffer_respuesta = buffer_create(sizeof(uint32_t) + sizeof(uint32_t));
         buffer_add_uint32(buffer_respuesta, pid_actual);
@@ -124,17 +130,57 @@ t_paquete * execute(instruccion_decodificada_t * instruccion, uint32_t * pc_prox
         return crear_paquete(CPU_FINALIZO_PROC, buffer_respuesta);
 
     case INSTR_READ:
-        log_info(logger, "## PID: %u - Ejecutando: READ - %s, %s", pid_actual, (char *)list_get(instruccion->argumentos, 0), (char *)list_get(instruccion->argumentos, 1));
+        char * lectura = leer_de_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), (uint32_t)atol(list_get(instruccion->argumentos, 1)));
+        log_debug(logger, "[CICLO_EJECUCION] Se leyo de memoria: %.*s", (uint32_t)atol(list_get(instruccion->argumentos, 1)), lectura);
+        free(lectura);
+        return NULL;
 
-        leer_de_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), (uint32_t)atol(list_get(instruccion->argumentos, 1)));
-        break;
     case INSTR_WRITE:
-        log_info(logger, "## PID: %u - Ejecutando: WRITE - %s, %s", pid_actual, (char *)list_get(instruccion->argumentos, 0), (char *)list_get(instruccion->argumentos, 1));
-
         escribir_en_memoria(pid_actual, (uint32_t)atol(list_get(instruccion->argumentos, 0)), list_get(instruccion->argumentos, 1));
-        break;
+        return NULL;
+
+    default:
+        log_error_and_abort(logger, "[CICLO_EJECUCION] No se reconocio la instruccion a ejecutar. Instruccion: %d", instruccion->instruccion);
+        return NULL;
     }
-    return NULL;
+}
+
+// Funcion para loguear los logs obligatorios desde instruccion_decodificada_t (la verdad quedo bastante mas compleja de lo que pensaba y no se si vale la pena)
+void loguear_execute(instruccion_decodificada_t * instruccion) {
+    const char * nombre_instruccion = obtener_nombre_instruccion(instruccion->instruccion);
+    size_t tamanio_log_variable = strlen(nombre_instruccion) + 1;
+    char * log_variable = malloc(tamanio_log_variable);
+    *log_variable = '\0';
+    strncat(log_variable, nombre_instruccion, tamanio_log_variable);
+
+    if (instruccion->argumentos != NULL && !list_is_empty(instruccion->argumentos)) {
+        t_list_iterator * it = list_iterator_create(instruccion->argumentos);
+        char * arg1 = (char *)list_iterator_next(it);
+        tamanio_log_variable += (3 + strlen(arg1));
+        void * temp1 = realloc(log_variable, tamanio_log_variable);
+        if (temp1 == NULL) {
+            log_error_and_abort(logger, "[CICLO_EJECUCION] No se pudo asignar memoria para el log obliigatorio de execute. PID %u", pid_actual);
+        }
+        log_variable = (char *)temp1;
+        strncat(log_variable, " - ", 4);
+        strncat(log_variable, arg1, strlen(arg1));
+
+        while (list_iterator_has_next(it)) {
+            char * arg = (char *)list_iterator_next(it);
+            tamanio_log_variable += (2 + strlen(arg));
+            void * temp = realloc(log_variable, tamanio_log_variable);
+            if (temp == NULL) {
+                log_error_and_abort(logger, "[CICLO_EJECUCION] No se pudo asignar memoria para el log obliigatorio de execute. PID %u", pid_actual);
+            }
+            log_variable = (char *)temp;
+            strncat(log_variable, ", ", 3);
+            strncat(log_variable, arg, strlen(arg));
+        }
+        list_iterator_destroy(it);
+    }
+
+    log_info(logger, "## PID: %u - Ejecutando: %s", pid_actual, log_variable);
+    free(log_variable);
 }
 
 void _destruir_instruccion_descodificada(instruccion_decodificada_t * instruccion) {
@@ -163,11 +209,13 @@ t_paquete * ejecutar_proceso(uint32_t pid, uint32_t pc) {
             respuesta_kernel = check_interrupts();
         } else {
             // En caso de que el CPU ya fuese a retornar pero se produjo un desalojo, la interrupción debe ser atendida pero sin tener efecto en el proceso
-            check_interrupts();
+            t_paquete * respuesta_interrupcion = check_interrupts();
+            if (respuesta_interrupcion != NULL) {
+                destruir_paquete(respuesta_interrupcion);
+            }
         }
     }
 
-    // TODO: Limpiar TLB y Cache si corresponde
     eliminar_entradas_cache();
     tlb_limpiar();
     // Volvemos a dejar un PID inválido en caso de que llegue una interrupción rezagada

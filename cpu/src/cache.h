@@ -32,6 +32,7 @@ typedef struct {
 } cache_t;
 
 void inicializar_cache();
+void finalizar_cache();
 entrada_cache_t * cache_buscar_victima();
 entrada_cache_t * cache_buscar_victima_clock();
 entrada_cache_t * cache_buscar_victima_clock_modificado();

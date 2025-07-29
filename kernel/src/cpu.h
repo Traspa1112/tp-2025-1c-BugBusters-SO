@@ -35,4 +35,7 @@ cpu_t * obtener_cpu_disponible();
 
 void ejecutar_proceso_en_cpu(struct pcb * proceso, cpu_t * cpu);
 void ejecutar_procesos_si_es_posible();
+
+void finalizar_sistema_cpu();
+void enviar_shutdown_cpus(void * _cpu);
 #endif

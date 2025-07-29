@@ -28,6 +28,27 @@ double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct t
     return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1e6;
 }
 
+void loggear_estado_sistema() {
+    if (logger->detail <= LOG_LEVEL_TRACE) {
+        void * __appendear_estado_proceso(void * _str, void * _pcb) {
+            char * str = (char *)_str;
+            pcb_t * pcb = (pcb_t *)_pcb;
+            char * nuevo_str = malloc(strlen(str) + 19);
+
+            sprintf(nuevo_str, "%s%3d:%s; ", str, pcb->pid, estado_proceso[pcb->estado]);
+            free(str);
+            return nuevo_str;
+        }
+        char * log_estados = malloc(strlen("[CPU-PROCESOS] Estado global sistema(Proceso:Estado): ") + 1);
+        strcpy(log_estados, "[CPU-PROCESOS] Estado global sistema(Proceso:Estado): ");
+
+        // Se que esto puede producir un RC pero las consecuencias del mismo no justifican la complegidad necesaria para evitarlo
+        log_estados = list_fold(procesos, log_estados, __appendear_estado_proceso);
+        log_trace(logger, log_estados);
+        free(log_estados);
+    }
+}
+
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     log_info(logger, "## (%u) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
     struct timeval tiempo_actual;
@@ -43,6 +64,8 @@ void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     proceso->me[estado_nuevo] += 1;
     proceso->estado = estado_nuevo;
     proceso->timestamp_inicio_estado_actual = tiempo_actual;
+
+    loggear_estado_sistema();
 }
 
 void cambiar_estado_con_lock(pcb_t * proceso, enum estado_proceso estado_nuevo) {
@@ -152,7 +175,7 @@ void ejecutar_procesos_si_es_posible() {
 
     mutex_lock_or_error(&lock_procesos_listos);
     mutex_lock_or_error(&lock_cpus);
-    if ((planificador_corto_plazo).hay_procesos_esperando_ejecutar() && hay_cpus_libres()) {
+    while ((planificador_corto_plazo).hay_procesos_esperando_ejecutar() && hay_cpus_libres()) {
         cpu_a_utilizar = obtener_cpu_disponible();
         mutex_lock_or_error(&(cpu_a_utilizar->lock_estado));
         cpu_a_utilizar->estado = CPU_OCUPADO;
@@ -161,16 +184,12 @@ void ejecutar_procesos_si_es_posible() {
         proceso = planificador_corto_plazo.obtener_siguiente_proceso_a_ejecutar();
         proceso->cpu = cpu_a_utilizar;
 
-        mutex_unlock_or_error(&lock_procesos_listos);
-        mutex_unlock_or_error(&lock_cpus);
-
         cambiar_estado_con_lock(proceso, EXEC);
 
         ejecutar_proceso_en_cpu(proceso, cpu_a_utilizar);
-    } else {
-        mutex_unlock_or_error(&lock_procesos_listos);
-        mutex_unlock_or_error(&lock_cpus);
     }
+    mutex_unlock_or_error(&lock_procesos_listos);
+    mutex_unlock_or_error(&lock_cpus);
 }
 
 void leer_configuracion_memoria() {
@@ -316,12 +335,13 @@ void _ingresar_procesos_si_es_posible_fifo(t_queue * cola, pthread_mutex_t * loc
 
         cambiar_estado_con_lock(proceso_aceptado, READY);
         planificador_corto_plazo.manejar_proceso_listo(proceso_aceptado);
+        ejecutar_procesos_si_es_posible();
 
         _ingresar_procesos_si_es_posible_fifo(cola, lock, solicitud_a_memoria);
     } else {
         mutex_unlock_or_error(lock);
+        ejecutar_procesos_si_es_posible();
     }
-    ejecutar_procesos_si_es_posible();
 }
 
 void _ingresar_procesos_si_es_posible_pmcp(t_list * lista, pthread_mutex_t * lock, bool (*solicitud_a_memoria)(pcb_t *)) {
@@ -607,6 +627,7 @@ bool _comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb_t * proceso) {
 
 void * _suspender_despues_de_un_tiempo(void * _pcb) {
     pcb_t * pcb = (pcb_t *)_pcb;
+    uint32_t pid = pcb->pid;
 
     char * config_tiempo_suspension = "TIEMPO_SUSPENSION";
     if (!config_has_property(config, config_tiempo_suspension)) {
@@ -614,10 +635,13 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     }
     int tiempo_suspension = config_get_int_value(config, config_tiempo_suspension);
 
+    log_debug(logger, "[PROCESOS-PMP] Iniciando timer de %dms para suspender el proceso PID: %u", tiempo_suspension, pid);
+
     usleep(tiempo_suspension * 1000);
-    
+
     bool pcb_fue_suspendido = false;
 
+    log_trace(logger, "[PROCESOS-PMP] Timer para suspender el PID %u finalizado. Verificando que el proceso aún se encuentre en el sistema...", pid);
     mutex_lock_or_error(&lock_lista_procesos);
 
     bool __es_el_proceso_buscado(void * __pcb) {
@@ -625,15 +649,21 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     }
 
     if (list_any_satisfy(procesos, __es_el_proceso_buscado)) {
+        log_trace(logger, "[PROCESOS-PMP] El proceso PID %u aún se encuentra en el sistema. Verificando si aún se encuentra bloqueado...", pid);
         mutex_lock_or_error(&(pcb->lock_estado));
         if (pcb->estado == BLOCKED) {
+            log_debug(logger, "[PROCESOS-PMP] El timer para suspender el PID %u finalizó y el proceso aún se encuentra bloqueado. Será suspendido.", pid);
             cambiar_estado(pcb, SUSP_BLOCKED);
             if (!_comunicacion_con_memoria_para_enviar_proceso_a_swap(pcb)) {
                 log_error(logger, "[KERNEL-PROCESOS] La memoria no ha podido enviar el proceso a SWAP");
             }
             pcb_fue_suspendido = true;
+        } else {
+            log_debug(logger, "[PROCESOS-PMP] El timer para suspender el PID %u finalizó pero el proceso ya no se encuentra bloqueado por lo que no será modificado.", pid);
         }
         mutex_unlock_or_error(&(pcb->lock_estado));
+    } else {
+        log_debug(logger, "[PROCESOS-PMP] El timer para suspender el proceso con PID %u finalizó pero el proceso ya no se encuentra en el sistema por lo que no será suspendido", pid);
     }
 
     mutex_unlock_or_error(&lock_lista_procesos);
@@ -641,10 +671,9 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     if (pcb_fue_suspendido) {
         (planificador_mediano_plazo.manejar_proceso_suspendido_bloqueado)(pcb);
     }
-    
+
     return NULL;
 }
-
 // Planificador Mediano Plazo: Manejar Proceso Bloqueado
 void _plan_mp_mpb(pcb_t * pcb) {
     pthread_t hilo_conexion_inicial;

@@ -17,7 +17,7 @@ bool verificar_configuracion(char * key) {
     bool tiene_configuracion = config_has_property(config, key);
 
     if (!tiene_configuracion) {
-        log_error_and_abort(logger, "[MEMORIA] - La configuracion [%s] es requerida", key);
+        log_error_and_abort(logger, "[CONFIGURACION] - La configuracion [%s] es requerida", key);
     }
 
     return tiene_configuracion;
@@ -29,8 +29,7 @@ bool es_puerto_valido(int port) {
 
 void inicializar_configuracion() {
     if (config == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - La configuracion de la memoria es requerida");
-        return;
+        log_error_and_abort(logger, "[CONFIGURACION] - La configuracion de la memoria es requerida");
     }
 
     verificar_configuracion(KEY_PUERTO_ESCUCHA);

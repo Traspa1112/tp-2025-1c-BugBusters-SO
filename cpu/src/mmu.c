@@ -14,8 +14,8 @@ uint32_t obtener_desplazamiento(uint32_t direccion_logica) {
 
 uint32_t entrada_tabla_nivel(size_t nivel, uint32_t nro_pagina, size_t niveles, size_t entradas_tabla, size_t tamanio_pagina) {
     uint32_t exponente = niveles - nivel;
-    double divisor = pow(entradas_tabla, exponente);
-    return (uint32_t)((uint32_t)floor(nro_pagina / divisor) % entradas_tabla); // TODO Chequear que este bien la cuenta
+    uint32_t divisor = uint_pow(entradas_tabla, exponente);
+    return (uint32_t)(nro_pagina / divisor) % entradas_tabla; // TODO Chequear que uint_pow funcione bien en esta situacion
 }
 
 bool obtener_nro_marco_memoria(uint32_t pid, uint32_t nro_pagina, uint32_t * nro_marco) {

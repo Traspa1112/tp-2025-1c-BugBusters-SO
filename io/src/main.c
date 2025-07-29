@@ -18,8 +18,12 @@ int conexion_kernel;
 static volatile int continuar_ejecutando = 1;
 
 void manejar_interrupcion(int _) {
-    log_debug(logger, "[IO] Se ha solicitado la finalización del modulo por consola");
-    continuar_ejecutando = 0;
+    if(continuar_ejecutando){
+        log_debug(logger, "[IO] Se ha solicitado la finalización del modulo por consola. Presione Ctrl+C nuevamente para finalizar instantaneamente");
+        continuar_ejecutando = 0;
+    }else{
+        log_error_and_abort(logger, "[IO] El proceso ha sido forzosamente interrumpido por consola");
+    }
 }
 
 int main(int argc, char * argv[]) {
@@ -32,7 +36,6 @@ int main(int argc, char * argv[]) {
 
     if (argc < 2) {
         log_error_and_abort(logger, "[IO] Ingresaste %d argumento%s. Los necesarios son 2\n", argc, argc == 1 ? "" : "s");
-        return EXIT_FAILURE;
     }
 
     char * nombre = argv[1];
@@ -53,6 +56,7 @@ int main(int argc, char * argv[]) {
     signal(SIGINT, manejar_interrupcion);
 
     while (continuar_ejecutando) {
+        log_trace(logger, "[IO] Instancia disponible. Esperando una nueva solicitud del kernel...");
         t_paquete * paquete_recibido = recibir_paquete(conexion_kernel);
         t_operacion_io operacion;
 
@@ -68,7 +72,6 @@ int main(int argc, char * argv[]) {
         if (paquete_recibido->codigo_operacion != SOLICITUD_IO) {
             destruir_paquete(paquete_recibido);
             log_error_and_abort(logger, "[IO] Se ha recibido un código de operación inválido en el socket para recibir la solicitud del Kernel");
-            return EXIT_FAILURE;
         }
 
         operacion.pid = buffer_read_uint32(paquete_recibido->buffer);
@@ -94,7 +97,7 @@ int main(int argc, char * argv[]) {
         log_info(logger, "## PID: %u - Fin de IO", operacion.pid);
     }
 
-    close(conexion_kernel);
+    cerrar_conexion(conexion_kernel);
     liberar();
     return EXIT_SUCCESS;
 }

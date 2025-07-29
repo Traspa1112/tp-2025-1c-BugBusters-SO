@@ -5,7 +5,9 @@
 #include <sys/time.h>
 #include <string.h>
 #include <utils/int.h>
+#include <utils/logs.h>
 
 char * obtener_timestamp();
+uint64_t get_timestamp_ns();
 
 #endif

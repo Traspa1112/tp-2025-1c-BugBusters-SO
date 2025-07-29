@@ -1,13 +1,12 @@
 #include <memoria.h>
 
-#define LINEA_MAXIMA 1024
-
 void * memoria_principal;
 
 pthread_mutex_t mtx_bitmap_frames;
 t_bitarray * bitmap_frames; // Tiene el estado de los frames: 0 esta libre, 1 esta en uso
 
 uint32_t frames_totales;
+uint32_t max_paginas_por_proceso;
 
 pthread_mutex_t mtx_reserva_frames;
 uint32_t frames_disponibles;
@@ -29,48 +28,43 @@ t_dictionary * procesos; // procesos[pid]
 */
 
 void inicializar_memoria() {
-    memoria_principal = malloc(memconfig.tamanio_memoria);
+    memoria_principal = calloc(1, memconfig.tamanio_memoria);
 
     if (memoria_principal == NULL) {
         log_error_and_abort(logger, "[MEMORIA] - No se logro reservar la memoria principal");
-        return;
     }
 
     if (memconfig.tamanio_pagina == 0) {
         log_error_and_abort(logger, "[MEMORIA] - El tamanio de la pagina debe ser mayor a 0");
-        return;
     }
     if (memconfig.tamanio_memoria % memconfig.tamanio_pagina != 0) {
         log_error_and_abort(logger, "[MEMORIA] - El tamanio de memoria debe ser divisible por el tamanio de pagina");
-        return;
     }
 
     procesos = dictionary_create();
+    if (procesos == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - No se logro crear el diccionario de procesos");
+    }
+
     frames_totales = memconfig.tamanio_memoria / memconfig.tamanio_pagina;
     frames_disponibles = frames_totales;
 
-    size_t tamanio_bitarray = round_up_division(frames_totales, (uint32_t)8U);
-    char * bitarray = calloc(tamanio_bitarray, 1);
+    max_paginas_por_proceso = uint_pow((uint32_t)memconfig.entradas_por_tabla, (uint32_t)memconfig.cantidad_niveles);
 
+    size_t tamanio_bitarray = round_up_division(frames_totales, (uint32_t)8U);
+    char * bitarray = calloc(1, tamanio_bitarray);
     if (bitarray == NULL) {
         log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para crear el bitmap de frames");
-        return;
     }
 
     bitmap_frames = bitarray_create_with_mode(bitarray, tamanio_bitarray, LSB_FIRST);
+    if (bitmap_frames == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - No se logro crear el bitmap de frames");
+    }
 
-    if (pthread_mutex_init(&mtx_reserva_frames, NULL) != 0) {
-        log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el mutex de reserva de frames");
-        return;
-    }
-    if (pthread_mutex_init(&mtx_bitmap_frames, NULL) != 0) {
-        log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el mutex de bitmap de frames");
-        return;
-    }
-    if (pthread_mutex_init(&mtx_diccionario_procesos, NULL) != 0) {
-        log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el mutex de diccionario de procesos");
-        return;
-    }
+    mutex_init_or_error(&mtx_reserva_frames);
+    mutex_init_or_error(&mtx_bitmap_frames);
+    mutex_init_or_error(&mtx_diccionario_procesos);
 }
 
 void finalizar_memoria() {
@@ -85,6 +79,7 @@ void finalizar_memoria() {
     list_destroy(aux);
     dictionary_destroy(procesos);
 
+    free(bitmap_frames->bitarray);
     bitarray_destroy(bitmap_frames);
     pthread_mutex_destroy(&mtx_bitmap_frames);
     pthread_mutex_destroy(&mtx_diccionario_procesos);
@@ -103,96 +98,118 @@ void finalizar_memoria() {
  \______/ |__/       \______/
 */
 
-void * lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido) {
+uint8_t lectura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, uint32_t longitud_contenido, void ** return_val) {
+    if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
+        log_error(logger, "[MEMORIA] - Se intento leer en espacio de memoria más alla del frame solicitado. PID: %u. Frame: %u. Offset: %u. Tamanio Pagina: %d", pid_original, frame, offset, memconfig.tamanio_pagina);
+        return MEMORY_FAILURE;
+    }
+
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    if (pid == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para el pid del proceso. PID %u", pid_original);
+    }
+    mutex_lock_or_error(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    mutex_unlock_or_error(&mtx_diccionario_procesos);
     free(pid);
 
     if (proceso == NULL) {
-        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %u, se presume rezagado y se ignora", pid_original);
-        pthread_exit(NULL);
+        log_error(logger, "[MEMORIA] - Se intento leer el espacio de usuario de un proceso que no se creó. PID %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
-
-    if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento leer en espacio de memoria más alla del frame solicitado");
-        return NULL;
+    if (pthread_mutex_lock(&(proceso->mtx_proceso)) != 0) {
+        log_error(logger, "[MEMORIA] - Ocurrio un error al blockear el mutex de un proceso. PID %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
     if (!proceso->esta_en_memoria) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento leer el espacio de usuario de un proceso que no esta en memoria");
-        return NULL;
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error(logger, "[MEMORIA] - Se intento leer el espacio de usuario de un proceso que no está en memoria. PID %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
     proceso->metricas->lecturas_memoria++;
 
-    void * lectura = malloc(longitud_contenido);
-
-    memcpy(lectura, calcular_puntero_con_frame(frame) + offset, longitud_contenido);
-    pthread_mutex_unlock(&(proceso->mtx_proceso));
+    memcpy(*return_val, calcular_puntero_con_frame(frame) + offset, longitud_contenido);
+    mutex_unlock_or_error(&(proceso->mtx_proceso));
 
     espero_retardo_memoria();
 
-    return lectura;
+    return MEMORY_SUCCESS;
 }
 
-void escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, char * contenido, uint32_t longitud_contenido) {
+uint8_t escritura_memoria_usuario(uint32_t pid_original, uint32_t frame, uint32_t offset, void * contenido, uint32_t longitud_contenido) {
+    if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
+        log_error(logger, "[MEMORIA] - Se intento escribir en espacio de memoria más alla del frame solicitado. PID: %u. Frame: %u. Offset: %u. Tamanio Pagina: %d", pid_original, frame, offset, memconfig.tamanio_pagina);
+        return MEMORY_FAILURE;
+    }
+
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    if (pid == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para el pid del proceso. PID %u", pid_original);
+    }
+    mutex_lock_or_error(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    mutex_unlock_or_error(&mtx_diccionario_procesos);
     free(pid);
 
     if (proceso == NULL) {
-        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %u, se presume rezagado y se ignora", pid_original);
-        pthread_exit(NULL);
+        log_error(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no se creó. PID %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
-
-    if ((offset + longitud_contenido) > memconfig.tamanio_pagina) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento escribir en espacio de memoria más alla del frame solicitado");
-        return;
+    if (pthread_mutex_lock(&(proceso->mtx_proceso)) != 0) {
+        log_error(logger, "[MEMORIA] - Ocurrio un error al blockear el mutex de un proceso. PID %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
     if (!proceso->esta_en_memoria) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no esta en memoria");
-        return;
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error(logger, "[MEMORIA] - Se intento escribir el espacio de usuario de un proceso que no esta en memoria. PID: %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
     proceso->metricas->escrituras_memoria++;
 
-    char * memoria_a_escribir = ((char *)calcular_puntero_con_frame(frame)) + offset;
+    void * memoria_a_escribir = calcular_puntero_con_frame(frame) + offset;
 
     memcpy(memoria_a_escribir, contenido, longitud_contenido);
 
-    pthread_mutex_unlock(&(proceso->mtx_proceso));
+    mutex_unlock_or_error(&(proceso->mtx_proceso));
 
     espero_retardo_memoria();
+
+    return MEMORY_SUCCESS;
 }
 
-uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
+uint8_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[], uint32_t * return_val) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    if (pid == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para el pid del proceso. PID %u", pid_original);
+    }
+    mutex_lock_or_error(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    mutex_unlock_or_error(&mtx_diccionario_procesos);
     free(pid);
 
     if (proceso == NULL) {
-        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %u, se presume rezagado y se ignora", pid_original);
-        pthread_exit(NULL);
+        log_error(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de una pagina de un proceso que no se creo. PID: %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
+    if (pthread_mutex_lock(&(proceso->mtx_proceso)) != 0) {
+        log_error(logger, "[MEMORIA] - Ocurrio un error al blockear el mutex de un proceso. PID %u", pid_original);
+        return MEMORY_FAILURE;
+    }
 
     if (!proceso->esta_en_memoria) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de un proceso que no esta en memoria");
-        return UINT32_MAX;
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error(logger, "[MEMORIA] - Se intento recuperar la direccion fisica de un proceso que no esta en memoria. PID: %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
     // Voy accediendo a las tablas de paginas (todas menos la ultima que tiene los frames)
@@ -202,11 +219,16 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
         espero_retardo_memoria();
         proceso->metricas->accesos_tablas++;
         if (tabla_actual->elementos == NULL) {
-            pthread_mutex_unlock(&(proceso->mtx_proceso));
-            log_error_and_abort(logger, "[MEMORIA] - Se intento acceder a una tabla de paginas sin entradas");
-            return UINT32_MAX;
+            mutex_unlock_or_error(&(proceso->mtx_proceso));
+            log_error(logger, "[MEMORIA] - Se intento acceder a una tabla de paginas sin entradas. PID: %u. Tabla: %u", pid_original, (i + 1));
+            return MEMORY_FAILURE;
         }
         tabla_actual = *(((t_tabla_paginas **)(tabla_actual->elementos)) + entradas_tablas[i]);
+        if (tabla_actual == NULL) {
+            mutex_unlock_or_error(&(proceso->mtx_proceso));
+            log_error(logger, "[MEMORIA] - Se intento acceder a una entrada de una tabla de paginas sin asignar. PID: %u. Tabla: %u. Entrada: %u", pid_original, (i + 1), entradas_tablas[i]);
+            return MEMORY_FAILURE;
+        }
         i++;
     }
 
@@ -214,43 +236,68 @@ uint32_t recuperar_frame(uint32_t pid_original, uint32_t entradas_tablas[]) {
     proceso->metricas->accesos_tablas++;
     uint32_t ** paginas = (uint32_t **)(tabla_actual->elementos);
 
+    uint32_t * entrada_pagina = paginas[entradas_tablas[i]];
+    if (entrada_pagina == NULL) {
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error(logger, "[MEMORIA] - Se intento acceder a una entrada de una tabla de paginas sin asignar. PID: %u. Tabla: %u. Entrada: %u", pid_original, (i + 1), entradas_tablas[i]);
+        return MEMORY_FAILURE;
+    }
+
+    *return_val = *entrada_pagina;
+
     pthread_mutex_unlock(&(proceso->mtx_proceso));
 
-    return *paginas[entradas_tablas[i]];
+    return MEMORY_SUCCESS;
 }
 
-// No se debe liberar el char * que devuelve, es liberado cuando se destruye el proceso
-char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
+// Se debe liberar el char * en return_val
+uint8_t recuperar_instruccion(uint32_t pid_original, uint32_t pc, char ** return_val) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    if (pid == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para el pid del proceso. PID %u", pid_original);
+    }
+    mutex_lock_or_error(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    mutex_unlock_or_error(&mtx_diccionario_procesos);
     free(pid);
 
     if (proceso == NULL) {
-        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %u, se presume rezagado y se ignora", pid_original);
-        pthread_exit(NULL);
+        log_error(logger, "[MEMORIA] - Se intento recuperar una instruccion de un proceso que no se creo. PID %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
+    if (pthread_mutex_lock(&(proceso->mtx_proceso)) != 0) {
+        log_error(logger, "[MEMORIA] - Ocurrio un error al blockear el mutex de un proceso. PID %u", pid_original);
+        return MEMORY_FAILURE;
+    }
 
     if (!proceso->esta_en_memoria) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Se intento recuperar una instruccion de un proceso que no esta en memoria");
-        return NULL;
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error(logger, "[MEMORIA] - Se intento recuperar una instruccion de un proceso que no esta en memoria. PID %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
     proceso->metricas->instrucciones_solicitadas++;
 
     if (pc >= proceso->cantidad_instrucciones) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - El PC es mayor a las instrucciones disponibles del proceso %u, PC: %u", pid_original, pc);
-        return NULL;
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error(logger, "[MEMORIA] - El PC es mayor a las instrucciones disponibles del proceso %u, PC: %u", pid_original, pc);
+        return MEMORY_FAILURE;
     }
 
-    pthread_mutex_unlock(&(proceso->mtx_proceso));
+    char * instruccion = proceso->instrucciones[pc];
+    size_t longitud_instruccion = strlen(instruccion);
+
+    *return_val = malloc(longitud_instruccion + 1);
+    **return_val = '\0';
+    strncat(*return_val, instruccion, longitud_instruccion);
+
+    mutex_unlock_or_error(&(proceso->mtx_proceso));
 
     espero_retardo_memoria();
-    return proceso->instrucciones[pc];
+
+    return MEMORY_SUCCESS;
 }
 
 /*
@@ -274,29 +321,39 @@ char * recuperar_instruccion(uint32_t pid_original, uint32_t pc) {
 
 */
 
-// Devuelve 1 si se pudo crear el proceso, 0 si no
 uint8_t crear_proceso(uint32_t pid_original, char * codigo, uint32_t tamanio) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
-
-    if (dictionary_has_key(procesos, pid)) {
-        log_error_and_abort(logger, "[MEMORIA] - Se intento crear un proceso que ya se encuentra en memoria %u", pid_original);
-        return (uint8_t)0U;
+    if (pid == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para el pid del proceso. PID %u", pid_original);
     }
+
+    mutex_lock_or_error(&mtx_diccionario_procesos);
+    if (dictionary_has_key(procesos, pid)) {
+        mutex_unlock_or_error(&mtx_diccionario_procesos);
+        log_error(logger, "[MEMORIA] - Se intento crear un proceso que ya se encuentra en memoria. PID %u", pid_original);
+        return MEMORY_FAILURE;
+    }
+    mutex_unlock_or_error(&mtx_diccionario_procesos);
 
     // Se redondea para arriba el espacio solicitado
     uint32_t cantidad_paginas = round_up_division(tamanio, (uint32_t)memconfig.tamanio_pagina);
+    if (cantidad_paginas > max_paginas_por_proceso) {
+        log_error(logger, "[MEMORIA] - Se intento crear un proceso que excede la cantidad maxima de paginas. PID %u. Solicitadas:%u. Max:%u", pid_original, cantidad_paginas, max_paginas_por_proceso);
+        return MEMORY_FAILURE;
+    }
 
-    // Se fija si puede asignar los frames, los reserva si es posible
+    // Se fija si puede asignar los frames, los reserva si es posible y si no se pudo reservar devuelve fallo
     if (!reservar_frames(cantidad_paginas)) {
-        return (uint8_t)0U;
+        free(pid);
+        log_warning(logger, "[MEMORIA] - No se cuenta con el espacio de memoria necesario para cargar el proceso nuevo. PID %u. Pag. solicitadas: %u", pid_original, cantidad_paginas);
+        return MEMORY_FAILURE;
     }
 
     // Crea la estructura principal del proceso
     t_proceso * proceso = (t_proceso *)malloc(sizeof(t_proceso));
     if (proceso == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para crear la estructura principal del proceso %u", pid_original);
-        return (uint8_t)0U;
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para crear la estructura principal del proceso. PID %u", pid_original);
     }
 
     // Guardo la cantidad de paginas
@@ -305,13 +362,15 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, uint32_t tamanio) {
     // Creo la estructura para guardar las metricas y las inicializo todas
     proceso->metricas = (t_metricas *)malloc(sizeof(t_metricas));
     if (proceso->metricas == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para crear la estructura de metricas del proceso %u", pid_original);
-        return (uint8_t)0U;
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para crear la estructura de metricas del proceso. PID %u", pid_original);
     }
     inicializar_metricas(proceso->metricas);
 
     // Leo y guardo las instrucciones
     char * path = malloc(strlen(codigo) + strlen(memconfig.direccion_carpeta_instrucciones) + 1);
+    if (path == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para el path a las instrucciones del proceso. PID %u", pid_original);
+    }
     *path = '\0';
     strncat(path, memconfig.direccion_carpeta_instrucciones, strlen(memconfig.direccion_carpeta_instrucciones));
     strncat(path, codigo, strlen(codigo));
@@ -321,39 +380,33 @@ uint8_t crear_proceso(uint32_t pid_original, char * codigo, uint32_t tamanio) {
     // Creo las tablas de paginas y asigno los frames de la memoria principar
     proceso->tabla_inicial = (t_tabla_paginas *)malloc(sizeof(t_tabla_paginas));
     if (proceso->tabla_inicial == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para crear la tabla inicial del proceso %u", pid_original);
-        return (uint8_t)0U;
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para crear la tabla inicial del proceso. PID %u", pid_original);
     }
-    if (crear_tablas_y_asignar_frames(proceso->tabla_inicial, cantidad_paginas, 1)) {
-        log_error_and_abort(logger, "[MEMORIA] - Hubo un problema al asignar frames al proceso %u", pid_original);
-        return (uint8_t)0U;
+    if (crear_tablas_y_asignar_frames(proceso->tabla_inicial, cantidad_paginas, 1) != 0) {
+        log_error_and_abort(logger, "[MEMORIA] - Hubo un problema al asignar frames al proceso. PID %u", pid_original);
     }
 
     // Flag de que el proceso tiene asignado frames en la memoria principal
     proceso->esta_en_memoria = true;
 
-    if (pthread_mutex_init(&(proceso->mtx_proceso), NULL) != 0) {
-        log_error_and_abort(logger, "[MEMORIA] - Error al inicializar el mutex del proceso %u", pid_original);
-        return (uint8_t)0U;
-    }
+    mutex_init_or_error(&(proceso->mtx_proceso));
 
     // Agrego el proceso al diccionario de procesos
-    pthread_mutex_lock(&mtx_diccionario_procesos);
+    mutex_lock_or_error(&mtx_diccionario_procesos);
     dictionary_put(procesos, pid, proceso);
-    pthread_mutex_unlock(&mtx_diccionario_procesos);
+    mutex_unlock_or_error(&mtx_diccionario_procesos);
 
     free(pid);
 
     espero_retardo_memoria();
 
-    return (uint8_t)1U;
+    return MEMORY_SUCCESS;
 }
 
 char ** leer_instrucciones(char * path, uint32_t * cantidad_instrucciones) {
     FILE * file = fopen(path, "r");
     if (file == NULL) {
-        log_error_and_abort(logger, "[MEMORIA] - No se pudo abrir el archivo de codigo");
-        return NULL;
+        log_error_and_abort(logger, "[MEMORIA] - No se pudo abrir el archivo de codigo. Path %s", path);
     }
 
     uint32_t lineas = (uint32_t)1U; // Se inicia en 1 para tener en cuenta la linea final que no debe tener un salto de linea
@@ -373,8 +426,7 @@ char ** leer_instrucciones(char * path, uint32_t * cantidad_instrucciones) {
     char ** instrucciones = (char **)calloc(lineas, sizeof(char *));
     if (instrucciones == NULL) {
         fclose(file);
-        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para las instrucciones del proceso");
-        return NULL;
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para las instrucciones del proceso. Path %s", path);
     }
 
     // Leo linea por linea el archivo
@@ -385,6 +437,10 @@ char ** leer_instrucciones(char * path, uint32_t * cantidad_instrucciones) {
 
         // Se asigna solo el espacio que se necesita, se le agrega 1 para agregar \0
         char * instruccion = (char *)malloc((longitud + 1));
+        if (instruccion == NULL) {
+            fclose(file);
+            log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para la instruccion %u del proceso. Path %s", i, path);
+        }
         *instruccion = '\0';
         strncat(instruccion, buffer, longitud);
 
@@ -416,7 +472,6 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
         tabla_actual->elementos = (void **)calloc(memconfig.entradas_por_tabla, sizeof(uint32_t *));
         if (tabla_actual->elementos == NULL) {
             log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar memoria para los punteros de las paginas");
-            return UINT32_MAX;
         }
         uint32_t ** paginas = (uint32_t **)tabla_actual->elementos;
 
@@ -424,12 +479,11 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
         uint32_t i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
             uint32_t * pagina = (uint32_t *)malloc(sizeof(uint32_t));
+            if (pagina == NULL) {
+                log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar memoria para la asignacion de frames de las paginas");
+            }
             paginas[i] = pagina;
             uint32_t frame = asignar_frame();
-            if (frame == UINT32_MAX) {
-                log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar frames para las paginas");
-                return UINT32_MAX;
-            }
             *pagina = frame;
             cantidad_paginas--;
             i++;
@@ -439,20 +493,18 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
         // Reservo memoria para los punteros del siguiente nivel
         tabla_actual->elementos = (void **)calloc(memconfig.entradas_por_tabla, sizeof(t_tabla_paginas *));
         if (tabla_actual->elementos == NULL) {
-            log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar memoria para los punteros de las tablas de paginas");
-            return UINT32_MAX;
+            log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar memoria para los punteros de las tablas de paginas de nivel %u", nivel_tabla);
         }
         t_tabla_paginas ** tablas_hijas = (t_tabla_paginas **)tabla_actual->elementos;
 
         // Creo recursivamente las tablas hijas tantas como entradas pueda tener la tabla o hasta que no haya mas paginas para asignar
-        int i = 0;
+        uint32_t i = 0;
         while (cantidad_paginas && i < memconfig.entradas_por_tabla) {
             t_tabla_paginas * tabla_hija = (t_tabla_paginas *)malloc(sizeof(t_tabla_paginas));
-            tablas_hijas[i] = tabla_hija;
             if (tabla_hija == NULL) {
-                log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar memoria para las tablas de paginas");
-                return UINT32_MAX;
+                log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar memoria para los punteros de las tablas de paginas");
             }
+            tablas_hijas[i] = tabla_hija;
             cantidad_paginas = crear_tablas_y_asignar_frames(tabla_hija, cantidad_paginas, nivel_tabla + 1);
             i++;
         }
@@ -470,25 +522,12 @@ uint32_t crear_tablas_y_asignar_frames(t_tabla_paginas * tabla_actual, uint32_t 
 
 */
 
-void liberar_proceso(char * pid, t_destructor_proceso destructor) {
-    t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
-
-    if (proceso == NULL) {
-        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %s, se presume rezagado y se ignora", pid);
-        pthread_exit(NULL);
-    }
-
-    // Logueo las metricas
-    log_info(logger, "## PID: %s - Proceso Destruido - Métricas - Acc.T.Pag: %u; Inst.Sol.: %u; SWAP: %u; Mem.Prin.: %u; Lec.Mem.: %u; Esc.Mem.: %u", pid, proceso->metricas->accesos_tablas, proceso->metricas->instrucciones_solicitadas, proceso->metricas->bajadas_swap, proceso->metricas->subidas_memoria, proceso->metricas->lecturas_memoria, proceso->metricas->escrituras_memoria);
-
-    // Remuevo el proceso del diccionario, pasandole la funcion que destruye el proceso
-    pthread_mutex_lock(&mtx_diccionario_procesos);
-    dictionary_remove(procesos, pid);
-    pthread_mutex_unlock(&mtx_diccionario_procesos);
-
+uint8_t liberar_proceso(t_proceso * proceso, t_destructor_proceso destructor) {
     liberar_estructura_proceso(proceso, destructor);
 
     espero_retardo_memoria();
+
+    return MEMORY_SUCCESS;
 }
 
 // El destructor elimina las tablas del proceso y libera la memoria o el espacio de swap dependiendo si esta suspendido o no
@@ -509,7 +548,7 @@ void liberar_estructura_proceso(t_proceso * proceso, t_destructor_proceso destru
     free(proceso->instrucciones);
 
     // Destruyo el mutex del proceso
-    pthread_mutex_unlock(&(proceso->mtx_proceso));
+    mutex_unlock_or_error(&(proceso->mtx_proceso));
     pthread_mutex_destroy(&(proceso->mtx_proceso));
 
     // Libero el proceso en si
@@ -526,7 +565,7 @@ void destruir_tablas_y_liberar(t_tabla_paginas * tabla_actual, uint32_t nivel_ta
         return;
     }
     if (nivel_tabla == memconfig.cantidad_niveles) {
-        // Primero libero los frames de la memoria principal
+        // Primero libero los frames de la memoria principal o del swap (se encarga el liberador)
         uint32_t i = 0;
         uint32_t ** paginas = (uint32_t **)tabla_actual->elementos;
         while (i < memconfig.entradas_por_tabla && paginas[i] != NULL) {
@@ -570,34 +609,50 @@ void liberar_proceso_memoria(t_proceso * proceso) {
 
 */
 
-void hacer_memory_dump_proceso(uint32_t pid_original) {
+uint8_t hacer_memory_dump_proceso(uint32_t pid_original) {
     // Lo convierto a char* para poder usarlo en el diccionario comodamente
     char * pid = int_a_cadena(pid_original);
+    if (pid == NULL) {
+        log_error_and_abort(logger, "[MEMORIA] - No hay memoria suficiente para el pid del proceso. PID %u", pid_original);
+    }
+    mutex_lock_or_error(&mtx_diccionario_procesos);
     t_proceso * proceso = (t_proceso *)dictionary_get(procesos, pid);
+    mutex_unlock_or_error(&mtx_diccionario_procesos);
 
     if (proceso == NULL) {
-        log_error(logger, "[MEMORIA] - Se intento operar sobre un proceso finalizado PID %u, se presume rezagado y se ignora", pid_original);
-        pthread_exit(NULL);
+        log_error(logger, "[MEMORIA] - Se intento hacer memory dump de un proceso que no se creo. PID %u", pid_original);
+        return MEMORY_FAILURE;
     }
 
-    pthread_mutex_lock(&(proceso->mtx_proceso));
+    if (pthread_mutex_lock(&(proceso->mtx_proceso)) != 0) {
+        log_error(logger, "[MEMORIA] - Ocurrio un error al blockear el mutex de un proceso. PID %u", pid_original);
+        return MEMORY_FAILURE;
+    }
 
     // Obtengo la timestamp y creo el nombre del archivo
     char * timestamp = obtener_timestamp();
-    char * nombre_archivo = malloc((strlen(pid) + strlen(timestamp) + 6));
+    if (timestamp == NULL) {
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error_and_abort(logger, "[MEMORIA] - Error al obtener la timestamp del dump. PID %u", pid_original);
+    }
+    char * nombre_archivo = malloc(4 + strlen(pid) + 2 + strlen(timestamp) + 4 + 1);
     if (nombre_archivo == NULL) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - No hay suficiente memoria para asignar el nombre del archivo");
-        return;
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error_and_abort(logger, "[MEMORIA] - No hay suficiente memoria para asignar el nombre del archivo de dump. PID %u", pid_original);
     }
     *nombre_archivo = '\0';
+    strncat(nombre_archivo, "PID(", 5);
     strncat(nombre_archivo, pid, strlen(pid));
-    strncat(nombre_archivo, "-", 2);
+    strncat(nombre_archivo, ") ", 3);
     strncat(nombre_archivo, timestamp, strlen(timestamp));
     strncat(nombre_archivo, ".dmp", 5);
 
     // Se crea la ruta completa del archivo de dump
     char * ruta_archivo = malloc(strlen(memconfig.direccion_carpeta_dump) + strlen(nombre_archivo) + 1);
+    if (ruta_archivo == NULL) {
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error_and_abort(logger, "[MEMORIA] - No hay suficiente memoria para asignar la ruta del archivo de dump. PID %u", pid_original);
+    }
     *ruta_archivo = '\0';
     strncat(ruta_archivo, memconfig.direccion_carpeta_dump, strlen(memconfig.direccion_carpeta_dump));
     strncat(ruta_archivo, nombre_archivo, strlen(nombre_archivo));
@@ -605,16 +660,14 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
     // Se crea el archivo donde se va a hacer el dump
     FILE * archivo = fopen(ruta_archivo, "w");
     if (archivo == NULL) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - Error al crear el archivo de dump para el proceso PID: %u", pid_original);
-        return;
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error_and_abort(logger, "[MEMORIA] - Error al crear el archivo de dump para el proceso. PID: %u", pid_original);
     }
 
     t_operacion_tabla_argumentos * operacion = (t_operacion_tabla_argumentos *)malloc(sizeof(t_operacion_tabla_argumentos));
     if (operacion == NULL) {
-        pthread_mutex_unlock(&(proceso->mtx_proceso));
-        log_error_and_abort(logger, "[MEMORIA] - No hay suficiente memoria para la estructura de la operacion");
-        return;
+        mutex_unlock_or_error(&(proceso->mtx_proceso));
+        log_error_and_abort(logger, "[MEMORIA] - No hay suficiente memoria para la estructura de la operacion para hacer dump. PID %u", pid_original);
     }
     operacion->op = hacer_dump;
     operacion->argumentos = (void *)archivo;
@@ -630,9 +683,11 @@ void hacer_memory_dump_proceso(uint32_t pid_original) {
     free(nombre_archivo);
     free(ruta_archivo);
 
-    pthread_mutex_unlock(&(proceso->mtx_proceso));
+    mutex_unlock_or_error(&(proceso->mtx_proceso));
 
     espero_retardo_memoria();
+
+    return MEMORY_SUCCESS;
 }
 
 void hacer_dump(void * archivo_void, uint32_t * pagina) {
@@ -686,51 +741,49 @@ void * calcular_puntero_con_frame(uint32_t frame) {
     return memoria_principal + (memconfig.tamanio_pagina * frame);
 }
 
-uint8_t reservar_frames(uint32_t paginas) {
+bool reservar_frames(uint32_t paginas) {
     // Se fija si puede asignar los frames, los reserva si es posible
-    pthread_mutex_lock(&mtx_reserva_frames);
+    mutex_lock_or_error(&mtx_reserva_frames);
     if (frames_disponibles < paginas) {
-        pthread_mutex_unlock(&mtx_reserva_frames);
-        log_warning(logger, "[MEMORIA] - No se cuenta con el espacio de memoria necesario para cargar el proceso");
-        return (uint8_t)0U;
+        mutex_unlock_or_error(&mtx_reserva_frames);
+        return false;
     }
     frames_disponibles -= paginas;
-    pthread_mutex_unlock(&mtx_reserva_frames);
-    return (uint8_t)1U;
+    mutex_unlock_or_error(&mtx_reserva_frames);
+    return true;
 }
 
 void disponibilizar_frames(uint32_t paginas) {
-    pthread_mutex_lock(&mtx_reserva_frames);
+    mutex_lock_or_error(&mtx_reserva_frames);
     frames_disponibles += paginas;
-    pthread_mutex_unlock(&mtx_reserva_frames);
+    mutex_unlock_or_error(&mtx_reserva_frames);
 }
 
 uint32_t asignar_frame() {
     uint32_t i = 0;
-    pthread_mutex_lock(&mtx_bitmap_frames);
+    mutex_lock_or_error(&mtx_bitmap_frames);
 
     // Busco un frame libre
     while (bitarray_test_bit(bitmap_frames, i) && i < frames_totales) {
         i++;
     }
 
-    // Si no lo encuentro, aborto
+    // Si no lo encuentro, aborto ya que deberia estar reservado
     if (i == frames_totales) {
-        pthread_mutex_unlock(&mtx_bitmap_frames);
-        log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar la pagina a un frame");
-        return UINT32_MAX;
+        mutex_unlock_or_error(&mtx_bitmap_frames);
+        log_error_and_abort(logger, "[MEMORIA] - No se pudo asignar la pagina a un frame, se alcanzo el fin del bitmap");
     }
 
     // Si lo encuentro cambio el bit en el bitmap
     bitarray_set_bit(bitmap_frames, i);
-    pthread_mutex_unlock(&mtx_bitmap_frames);
+    mutex_unlock_or_error(&mtx_bitmap_frames);
     return i;
 }
 
 void liberar_frame(uint32_t i) {
-    pthread_mutex_lock(&mtx_bitmap_frames);
+    mutex_lock_or_error(&mtx_bitmap_frames);
     bitarray_clean_bit(bitmap_frames, i);
-    pthread_mutex_unlock(&mtx_bitmap_frames);
+    mutex_unlock_or_error(&mtx_bitmap_frames);
 }
 
 void espero_retardo_memoria() {
