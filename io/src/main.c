@@ -19,7 +19,7 @@ static volatile int continuar_ejecutando = 1;
 
 void manejar_interrupcion(int _) {
     if(continuar_ejecutando){
-        log_debug(logger, "[IO] Se ha solicitado la finalización del modulo por consola. Presione Ctrl+C nuevamente para finalizar instantaneamente");
+        log_warning(logger, "[IO] Se ha solicitado la finalización del modulo por consola. Presione Ctrl+C nuevamente para finalizar instantaneamente");
         continuar_ejecutando = 0;
     }else{
         log_error_and_abort(logger, "[IO] El proceso ha sido forzosamente interrumpido por consola");
