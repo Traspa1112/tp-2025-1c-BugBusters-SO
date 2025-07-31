@@ -14,15 +14,17 @@ uint32_t obtener_desplazamiento(uint32_t direccion_logica) {
 
 uint32_t entrada_tabla_nivel(size_t nivel, uint32_t nro_pagina, size_t niveles, size_t entradas_tabla, size_t tamanio_pagina) {
     uint32_t exponente = niveles - nivel;
-    uint32_t divisor = uint_pow(entradas_tabla, exponente);
-    return (uint32_t)(nro_pagina / divisor) % entradas_tabla; // TODO Chequear que uint_pow funcione bien en esta situacion
+    double divisor = pow(entradas_tabla, exponente);
+    return (uint32_t)((uint32_t)floor(nro_pagina / divisor) % entradas_tabla); // TODO Chequear que este bien la cuenta
 }
 
 bool obtener_nro_marco_memoria(uint32_t pid, uint32_t nro_pagina, uint32_t * nro_marco) {
     uint32_t * entradas = (uint32_t *)calloc(cantidad_niveles, sizeof(uint32_t));
+    log_debug(logger, "[MMU] Se quiere leer el marco de la pagina %u. PID %u", nro_pagina, pid);
 
-    for (size_t nivel = 0; nivel < cantidad_niveles; nivel++) {
+    for (size_t nivel = 1; nivel <= cantidad_niveles; nivel++) {
         entradas[nivel] = entrada_tabla_nivel(nivel, nro_pagina, cantidad_niveles, entradas_tabla, tamanio_pagina);
+        log_debug(logger, "[MMU] Entrada de nivel %lu: %u", nivel, entradas[nivel]);
     }
 
     bool operacion_exitosa = conexion_memoria_obtener_nro_marco(pid, entradas, cantidad_niveles, nro_marco);
