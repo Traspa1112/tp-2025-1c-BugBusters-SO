@@ -234,6 +234,8 @@ bool escribir_en_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_
             marco[desplazamiento + i] = fuente_datos[i];
         }
         entrada->bit_modificado = true;
+        log_info(logger, "PID: %u - Acción: ESCRIBIR - Dirección Física: CACHE - Valor: %.*s", pid, cantidad_datos, fuente_datos);
+
         log_trace(logger, "[CACHE] Se ha escrito en la cache. PID: %u, Pagina: %u, Desplazamiento: %u, Datos: %.*s", pid, nro_pagina, desplazamiento, cantidad_datos, fuente_datos);
         return true;
     }
@@ -283,8 +285,8 @@ bool escribir_pagina_completa_en_cache_o_memoria_real(uint32_t pid, uint32_t nro
         for (int i = 0; i < tamanio_pagina; i++) {
             marco[i] = fuente_datos[i];
         }
-
         entrada->bit_modificado = true;
+        log_info(logger, "PID: %u - Acción: ESCRIBIR - Dirección Física: CACHE - Valor: %.*s", pid, tamanio_pagina, fuente_datos);
         log_trace(logger, "[CACHE] Se ha escrito en la cache una pagina completa. PID: %u, Pagina: %u, Datos: %.*s", pid, nro_pagina, tamanio_pagina, fuente_datos);
         return true;
     }
@@ -325,6 +327,8 @@ char * leer_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_pagina, uint32_t 
         if (datos_leidos == NULL) {
             log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para crear las estructuras necesarias para leer. PID %u", pid);
         }
+        log_info(logger, "PID: %u - Acción: LEER - Dirección Física: CACHE - Valor: %.*s", pid, cantidad_datos, marco+desplazamiento);
+
         return memcpy(datos_leidos, marco + desplazamiento, cantidad_datos);
     }
 }
@@ -356,6 +360,7 @@ char * leer_pagina_completa_de_cache_o_memoria_real(uint32_t pid, uint32_t nro_p
         if (datos_leidos == NULL) {
             log_error_and_abort(logger, "[CACHE] No hay memoria suficiente para crear las estructuras necesarias para leer una pagina completa. PID %u", pid);
         }
+        log_info(logger, "PID: %u - Acción: LEER - Dirección Física: CACHE - Valor: %.*s", pid, tamanio_pagina, marco);
         return memcpy(datos_leidos, marco, tamanio_pagina);
     }
 }
