@@ -53,7 +53,7 @@ void * aceptar_nuevas_conexiones(void * server_socket_fd_ptr) {
         }
         *_client_socket_fd = client_socket_fd;
 
-        log_debug(logger, "[CONEXIONES] Se recibió una nueva conexión. Se le asignó el socket: %d", client_socket_fd);
+        log_trace(logger, "[CONEXIONES] Se recibió una nueva conexión. Se le asignó el socket: %d", client_socket_fd);
 
         t_paquete * solicitud_handshake = recibir_paquete(client_socket_fd);
 

@@ -28,6 +28,7 @@ typedef struct {
 } io_t;
 
 typedef struct {
+    sem_t sem_inicio_ejecucion;
     io_t * modulo;
     enum Estado_IO estado;
     int socket;

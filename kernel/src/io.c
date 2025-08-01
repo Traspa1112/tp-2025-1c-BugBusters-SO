@@ -22,8 +22,10 @@ void _enviar_proceso_a_exit(pcb_t * proceso) {
 
 void * ejecutar_io(void * _instancia) {
     instancia_io_t * instancia = (instancia_io_t *)_instancia;
-    //TODO TOMI: Revisar esto plz
-    //Para evitar un posible RC el mutex instancia->modulo->lock_queue_procesos se bloquea dentro de la función que crea este hilo (ejecutar_io_si_es_posible)
+    // TODO TOMI: Revisar esto plz
+    //  Se movio el lock adentro del hilo y se agrego un semaforo para sincronizar los hilos
+    mutex_lock_or_error(&(instancia->modulo->lock_queue_procesos));
+    sem_post_or_error(&instancia->sem_inicio_ejecucion);
     proceso_en_espera_t * proceso_en_espera = queue_peek(instancia->modulo->procesos_en_espera);
     pcb_t * proceso = proceso_en_espera->proceso;
 
@@ -57,6 +59,16 @@ void * ejecutar_io(void * _instancia) {
             instancia->modulo->nombre,
             proceso->pid);
 
+        // Termino el hilo de timer de suspension
+        sem_wait_or_error(&(proceso->sem_hilo_suspension_iniciado));
+        mutex_lock_or_error(&(proceso->lock_condicion_bloqueado));
+        proceso->cancelar_suspension = true;
+        pthread_cond_signal(&(proceso->cond_bloqueado));
+        mutex_unlock_or_error(&(proceso->lock_condicion_bloqueado));
+
+        if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
+            log_error_and_abort(logger, "[KERNEL-PROCESOS] Error joineando el hilo de suspension. Error: %s", strerror(errno));
+        }
         _enviar_proceso_a_exit(proceso);
 
         eliminar_instancia_io(instancia);
@@ -71,6 +83,16 @@ void * ejecutar_io(void * _instancia) {
             instancia->modulo->nombre,
             proceso->pid);
         destruir_paquete(paquete_respuesta_io);
+
+        // Termino el hilo de timer de suspension
+        sem_wait_or_error(&(proceso->sem_hilo_suspension_iniciado));
+        mutex_lock_or_error(&(proceso->lock_condicion_bloqueado));
+        proceso->cancelar_suspension = true;
+        pthread_cond_signal(&(proceso->cond_bloqueado));
+        mutex_unlock_or_error(&(proceso->lock_condicion_bloqueado));
+        if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
+            log_error_and_abort(logger, "[KERNEL-PROCESOS] Error joineando el hilo de suspension. Error: %s", strerror(errno));
+        }
         _enviar_proceso_a_exit(proceso);
         eliminar_instancia_io(instancia);
         return NULL;
@@ -88,10 +110,22 @@ void * ejecutar_io(void * _instancia) {
             proceso->pid);
     }
 
+    sem_wait_or_error(&(proceso->sem_hilo_suspension_iniciado));
     mutex_lock_or_error(&(proceso->lock_estado));
     if (proceso->estado == BLOCKED) {
+        mutex_lock_or_error(&(proceso->lock_condicion_bloqueado));
+        proceso->cancelar_suspension = true;
+        pthread_cond_signal(&(proceso->cond_bloqueado));
+        mutex_unlock_or_error(&(proceso->lock_condicion_bloqueado));
         cambiar_estado(proceso, READY);
         mutex_unlock_or_error(&(proceso->lock_estado));
+
+        if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
+            log_error_and_abort(logger, "[KERNEL-IO] Error joineando el hilo de suspension. Error: %s", strerror(errno));
+        }
+
+        proceso->cancelar_suspension = false;
+
         log_info(logger, "## (%u) finalizó IO y pasa a READY", proceso->pid);
         planificador_corto_plazo.manejar_proceso_listo(proceso);
     } else if (proceso->estado == SUSP_BLOCKED) {
@@ -138,10 +172,10 @@ void ejecutar_io_si_es_posible(void * _modulo) {
             mutex_unlock_or_error(&(modulo->lock_lista_instancias));
 
             pthread_t hilo;
-            //TODO TOMI: Revisar esto plz
-            mutex_lock_or_error(&(instancia->modulo->lock_queue_procesos)); //Bloqueamos afuera para evitar RC. Este mutex se desbloquea dentro de ejecutar_io
+            // TODO TOMI: Revisar esto plz
             pthread_create(&hilo, NULL, ejecutar_io, instancia);
             pthread_detach(hilo);
+            sem_wait_or_error(&instancia->sem_inicio_ejecucion);
         } else {
             mutex_unlock_or_error(&(modulo->lock_lista_instancias));
         }
@@ -196,6 +230,7 @@ void * manejar_conexion_inicial_io(void * _socket) {
     instancia->modulo = modulo;
     instancia->estado = LIBRE;
     instancia->socket = socket;
+    sem_init_or_error(&(instancia->sem_inicio_ejecucion), 0, 0);
 
     mutex_lock_or_error(&(modulo->lock_lista_instancias));
     list_add(modulo->instancias, instancia);
@@ -240,6 +275,10 @@ void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
 }
 
 void eliminar_instancia_io(instancia_io_t * instancia) {
+    if (instancia == NULL) {
+        // Se asume que ya se elimino la instancia
+        return;
+    }
     // Guardo una referencia al modulo correspondiente en caso de que sea la única instancia
     io_t * modulo = instancia->modulo;
 
@@ -249,6 +288,7 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
     // Libero el socket asociado a la instancia que estoy eliminando
     close(instancia->socket); // TODO: Revisar si es la forma correcta de liberar un socket
     if (list_remove_element(modulo->instancias, instancia)) {
+        sem_destroy(&(instancia->sem_inicio_ejecucion));
         free(instancia);
         char * nombre_modulo = string_duplicate(modulo->nombre);
         // Si la lista está vacía debo eliminar todo registro del módulo
@@ -260,24 +300,30 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
             // Elimino la lista de instancias que se encuentra vacía y ya no será necesaria
             list_destroy(modulo->instancias);
 
+            // Se desbloquea antes de joinear ya que el hilo evaluador usa el mismo mutex y podria ocasionar un deadlock
+            // Como ya se elimino del diccionario no deberia haber problema
+            mutex_unlock_or_error(&(modulo->lock_lista_instancias));
+
             // Elimino el hilo que evalua la posibilidad de ejecutar nuevos procesos en este modulo de IO en paticular
             modulo->debe_finalizar = true;
-            sem_post_or_error(&(modulo->sem_procesos_esperando));
+            // sem_post_or_error(&(modulo->sem_procesos_esperando));
+            pthread_cancel(modulo->hilo_evaluador);
 
             if (pthread_join(modulo->hilo_evaluador, NULL) != 0) {
-                log_error_and_abort(logger, "[KERNEL-IO] Error joineanddoo el hilo evaluador. Error: %s", strerror(errno));
+                log_error_and_abort(logger, "[KERNEL-IO] Error joineando el hilo evaluador. Error: %s", strerror(errno));
             }
 
-            proceso_en_espera_t * proceso_pendiente;
-            if (!queue_is_empty(modulo->procesos_en_espera)) {
-                while ((proceso_pendiente = queue_pop(modulo->procesos_en_espera)) != NULL) {
-                    log_trace(logger, "[KERNEL-IO] Se envio el proceso [%d] a EXIT debido a desconexion de IO [%s]", proceso_pendiente->proceso->pid, modulo->nombre);
-                    // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
-                    cambiar_estado_con_lock(proceso_pendiente->proceso, EXIT);
-                    planificador_largo_plazo.manejar_proceso_finalizado(proceso_pendiente->proceso);
+            mutex_lock_or_error(&(modulo->lock_lista_instancias));
 
-                    free(proceso_pendiente);
-                }
+            proceso_en_espera_t * proceso_pendiente;
+
+            while (!queue_is_empty(modulo->procesos_en_espera) && ((proceso_pendiente = queue_pop(modulo->procesos_en_espera)) != NULL)) {
+                log_trace(logger, "[KERNEL-IO] Se envio el proceso [%d] a EXIT debido a desconexion de IO [%s]", proceso_pendiente->proceso->pid, modulo->nombre);
+                // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
+                cambiar_estado_con_lock(proceso_pendiente->proceso, EXIT);
+                planificador_largo_plazo.manejar_proceso_finalizado(proceso_pendiente->proceso);
+
+                free(proceso_pendiente);
             }
 
             queue_destroy(modulo->procesos_en_espera);

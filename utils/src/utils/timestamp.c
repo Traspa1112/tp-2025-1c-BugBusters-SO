@@ -30,3 +30,7 @@ uint64_t get_timestamp_ns() {
     }
     return (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
 }
+
+uint64_t get_timestamp_ms() {
+    return get_timestamp_ns() / 1000000ULL;
+}

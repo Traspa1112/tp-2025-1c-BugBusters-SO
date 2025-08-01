@@ -46,4 +46,6 @@ int main(int argc, char * argv[]) {
     finalizar_sistema_io();
     finalizar_sistema_memoria();
     finalizar_sistema_cpu();
+
+    return EXIT_SUCCESS;
 }
