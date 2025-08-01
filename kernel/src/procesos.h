@@ -11,6 +11,7 @@
 #include <utils/config.h>
 #include <utils/init.h>
 #include <utils/locks.h>
+#include <utils/timestamp.h>
 
 enum estado_proceso {
     NEW = 0,
@@ -36,13 +37,21 @@ typedef struct pcb {
     pthread_mutex_t lock_estado;
     char * nombre_archivo_codigo_fuente;
     enum estado_proceso estado;
+    pthread_mutex_t lock_condicion_bloqueado;
+    pthread_cond_t cond_bloqueado;
+    bool cancelar_suspension;
+    pthread_t hilo_suspension;
+    sem_t sem_hilo_suspension_iniciado;
+    pthread_mutex_t lock_flag_desalojo;
+    bool flag_desalojo;
+    double acumulador_tiempo_desalojo; // Guarda el tiempo si ocurre un cambio de estado por desalojo en vez de si ejecuto una syscall
     uint32_t espacio_memoria;
     double tiempo_real_ejecutado_anterior; // TODO: Inicializar en -1 para el correcto cálculo de estimaciones
-    struct timeval timestamp_inicio_estado_actual;
+    uint64_t timestamp_inicio_estado_actual;
     double estimacion_actual;
     uint32_t pc;
     uint16_t me[7];
-    double mt[7];
+    uint64_t mt[7];
     struct cpu * cpu;
 } pcb_t;
 

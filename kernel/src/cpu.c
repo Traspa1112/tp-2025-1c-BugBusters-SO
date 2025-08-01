@@ -182,6 +182,9 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 // Liberamos a la CPU
                 _liberar_cpu(datos->cpu, &ejecucion_finalizada);
 
+                mutex_lock_or_error(&(datos->proceso->lock_flag_desalojo));
+                datos->proceso->flag_desalojo = true;
+                mutex_unlock_or_error(&(datos->proceso->lock_flag_desalojo));
                 cambiar_estado_con_lock(datos->proceso, READY);
                 planificador_corto_plazo.manejar_proceso_listo(datos->proceso);
 
@@ -218,6 +221,11 @@ void * _ejecutar_en_cpu_y_procesar_respuesta(void * _datos) {
                 _liberar_cpu(datos->cpu, &ejecucion_finalizada);
 
                 ejecutar_memory_dump(datos->proceso);
+                break;
+            }
+            default: {
+                // Para que no tire warnings el compilador
+                log_error_and_abort(logger, "[KERNEL-CPU] Se ha recibido un código de operación inválido en el socket para recibir la respuesta del CPU");
             }
             }
         } else {

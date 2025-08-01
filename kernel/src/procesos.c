@@ -24,8 +24,9 @@ uint32_t cantidad_procesos_pendientes = 0;
 char * ip_memoria;
 char * puerto_memoria;
 
-double _obtener_tiempo_en_estado_actual(struct timeval * tiempo_actual, struct timeval * tiempo_inicio_estado) {
-    return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1e6;
+uint64_t _obtener_tiempo_en_estado_actual(uint64_t tiempo_actual, uint64_t tiempo_inicio_estado) {
+    return tiempo_actual - tiempo_inicio_estado;
+    // return (tiempo_actual->tv_sec - tiempo_inicio_estado->tv_sec) + (tiempo_actual->tv_usec - tiempo_inicio_estado->tv_usec) / 1e6;
 }
 
 void loggear_estado_sistema() {
@@ -44,20 +45,27 @@ void loggear_estado_sistema() {
 
         // Se que esto puede producir un RC pero las consecuencias del mismo no justifican la complegidad necesaria para evitarlo
         log_estados = list_fold(procesos, log_estados, __appendear_estado_proceso);
-        log_trace(logger, log_estados);
+        log_trace(logger, "%s", log_estados);
         free(log_estados);
     }
 }
 
 void cambiar_estado(pcb_t * proceso, enum estado_proceso estado_nuevo) {
     log_info(logger, "## (%u) Pasa del estado %s al estado %s", proceso->pid, estado_proceso[proceso->estado], estado_proceso[estado_nuevo]);
-    struct timeval tiempo_actual;
-    gettimeofday(&tiempo_actual, NULL);
+    uint64_t tiempo_actual = get_timestamp_ms();
 
-    double tiempo_en_estado = _obtener_tiempo_en_estado_actual(&tiempo_actual, &proceso->timestamp_inicio_estado_actual);
+    uint64_t tiempo_en_estado = _obtener_tiempo_en_estado_actual(tiempo_actual, proceso->timestamp_inicio_estado_actual);
 
     if (proceso->estado == EXEC) {
-        proceso->tiempo_real_ejecutado_anterior = tiempo_en_estado;
+        mutex_lock_or_error(&(proceso->lock_flag_desalojo));
+        if (proceso->flag_desalojo) {
+            mutex_unlock_or_error(&(proceso->lock_flag_desalojo));
+            proceso->acumulador_tiempo_desalojo += (double)tiempo_en_estado;
+        } else {
+            mutex_unlock_or_error(&(proceso->lock_flag_desalojo));
+            proceso->tiempo_real_ejecutado_anterior = (double)tiempo_en_estado + proceso->acumulador_tiempo_desalojo;
+            proceso->acumulador_tiempo_desalojo = 0;
+        }
     }
 
     proceso->mt[proceso->estado] += tiempo_en_estado;
@@ -91,9 +99,22 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
     proceso_nuevo->estado = NEW;
     proceso_nuevo->espacio_memoria = tamanio_proceso;
     proceso_nuevo->tiempo_real_ejecutado_anterior = -1;
-    gettimeofday(&(proceso_nuevo->timestamp_inicio_estado_actual), NULL);
+    proceso_nuevo->timestamp_inicio_estado_actual = get_timestamp_ms();
     proceso_nuevo->estimacion_actual = -1;
     proceso_nuevo->pc = 0;
+    proceso_nuevo->flag_desalojo = false;
+    proceso_nuevo->acumulador_tiempo_desalojo = 0;
+
+    mutex_init_or_error(&(proceso_nuevo->lock_flag_desalojo));
+
+    pthread_condattr_t attr;
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&proceso_nuevo->cond_bloqueado, &attr);
+    pthread_condattr_destroy(&attr);
+    mutex_init_or_error(&(proceso_nuevo->lock_condicion_bloqueado));
+    proceso_nuevo->cancelar_suspension = false;
+    sem_init_or_error(&(proceso_nuevo->sem_hilo_suspension_iniciado), 0, 0);
 
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
@@ -389,6 +410,14 @@ void _destruir_estructuras_proceso(pcb_t * proceso) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al intentar eliminar el lock del estado del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
     }
+    if (pthread_mutex_destroy(&(proceso->lock_condicion_bloqueado)) < 0) {
+        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al intentar eliminar el lock de la condicion de bloqueado del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
+    }
+    if (pthread_mutex_destroy(&(proceso->lock_flag_desalojo)) < 0) {
+        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al intentar eliminar la flag de desalojo del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
+    }
+    sem_destroy(&(proceso->sem_hilo_suspension_iniciado));
+    pthread_cond_destroy(&(proceso->cond_bloqueado));
     free(proceso->nombre_archivo_codigo_fuente);
     free(proceso);
 }
@@ -447,7 +476,7 @@ void _manejar_finalizacion_proceso(pcb_t * proceso) {
     log_info(logger, "## (%u) - Finaliza el proceso", proceso->pid);
     log_info(
         logger,
-        "## (%u) - Métricas de estado: NEW (%u) (%.5f), READY (%u) (%.5f), SUSP_READY (%u) (%.5f), BLOCKED (%u) (%.5f), SUSP_BLOCKED (%u) (%.5f), EXEC (%u) (%.5f), EXIT (%u) (%.5f)",
+        "## (%u) - Métricas de estado: NEW (%u) (%lu), READY (%u) (%lu), SUSP_READY (%u) (%lu), BLOCKED (%u) (%lu), SUSP_BLOCKED (%u) (%lu), EXEC (%u) (%lu), EXIT (%u) (%lu)",
         proceso->pid,
         proceso->me[0],
         proceso->mt[0],
@@ -508,13 +537,15 @@ void _plan_lp_mpn_fifo(pcb_t * proceso) {
 
     _registrar_proceso_globalmente(proceso);
 
-    _plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
+    ingresar_procesos_si_es_posible();
+    //_plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
 }
 
 // Planificador Largo Plazo: Manejar Proceso Finalizado - FIFO
 void _plan_lp_mpf_fifo(pcb_t * proceso) {
     _manejar_finalizacion_proceso(proceso);
-    _plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
+    ingresar_procesos_si_es_posible();
+    //_plan_lp_ingresar_otro_proceso_si_es_posible_fifo();
 }
 
 planificador_largo_plazo_t planificador_largo_plazo_fifo = {
@@ -556,13 +587,15 @@ void _plan_lp_mpn_pmcp(pcb_t * proceso) {
 
     _registrar_proceso_globalmente(proceso);
 
-    _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp();
+    ingresar_procesos_si_es_posible();
+    //_plan_lp_ingresar_otro_proceso_si_es_posible_pmcp();
 }
 
 // Planificador Largo Plazo: Manejar Proceso Finalizado - PMCP
 void _plan_lp_mpf_pmcp(pcb_t * proceso) {
     _manejar_finalizacion_proceso(proceso);
-    _plan_lp_ingresar_otro_proceso_si_es_posible_pmcp();
+    ingresar_procesos_si_es_posible();
+    //_plan_lp_ingresar_otro_proceso_si_es_posible_pmcp();
 }
 
 planificador_largo_plazo_t planificador_largo_plazo_pmcp = {
@@ -637,7 +670,32 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
 
     log_debug(logger, "[PROCESOS-PMP] Iniciando timer de %dms para suspender el proceso PID: %u", tiempo_suspension, pid);
 
-    usleep(tiempo_suspension * 1000);
+    // TODO Ver si funciona bien el tema de la cond
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    ts.tv_sec += tiempo_suspension / 1000;
+    ts.tv_nsec += (tiempo_suspension % 1000) * 1000000;
+    if (ts.tv_nsec >= 1000000000L) {
+        ts.tv_sec += 1;
+        ts.tv_nsec -= 1000000000L;
+    }
+
+    pthread_mutex_lock(&(pcb->lock_condicion_bloqueado));
+    while (!pcb->cancelar_suspension) {
+        int res = pthread_cond_timedwait(&(pcb->cond_bloqueado), &(pcb->lock_condicion_bloqueado), &ts);
+        if (res == ETIMEDOUT) {
+            break; // timeout alcanzado
+        }
+    }
+
+    if (pcb->cancelar_suspension) {
+        pthread_mutex_unlock(&(pcb->lock_condicion_bloqueado));
+        log_debug(logger, "[PROCESOS-PMP] Timer de suspension cancelado para PID %u", pid);
+        return NULL;
+    }
+    pthread_mutex_unlock(&(pcb->lock_condicion_bloqueado));
+
+    // usleep(tiempo_suspension * 1000);
 
     bool pcb_fue_suspendido = false;
 
@@ -678,12 +736,10 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
 void _plan_mp_mpb(pcb_t * pcb) {
     pthread_t hilo_conexion_inicial;
     pthread_create(&hilo_conexion_inicial, NULL, _suspender_despues_de_un_tiempo, pcb);
+    pcb->hilo_suspension = hilo_conexion_inicial;
+    sem_post_or_error(&(pcb->sem_hilo_suspension_iniciado));
     // TODO: Revisar si el hilo debe o no ser joineado
     ejecutar_procesos_si_es_posible();
-}
-
-bool _plan_mp_hay_procesos_esperando_para_ingresar() {
-    return !list_is_empty(procesos_susp_listos);
 }
 
 /*
@@ -693,6 +749,13 @@ bool _plan_mp_hay_procesos_esperando_para_ingresar() {
 |  _|  | ||  _|| |_| |
 |_|   |___|_|   \___/
 */
+
+bool _plan_mp_hay_procesos_esperando_para_ingresar_fifo() {
+    mutex_lock_or_error(&lock_procesos_susp_listos);
+    bool is_empty_queue = queue_is_empty(procesos_susp_listos);
+    mutex_unlock_or_error(&lock_procesos_susp_listos);
+    return !is_empty_queue;
+}
 
 void _plan_mp_ie_fifo() {
     procesos_susp_listos = queue_create();
@@ -725,7 +788,7 @@ planificador_mediano_plazo_t planificador_mediano_plazo_fifo = {
     .manejar_proceso_bloqueado = _plan_mp_mpb,
     .manejar_proceso_suspendido_bloqueado = _plan_mp_mpsb_fifo,
     .manejar_proceso_suspendido_listo = _plan_mp_mpsl_fifo,
-    .hay_procesos_esperando_para_ingresar = _plan_mp_hay_procesos_esperando_para_ingresar,
+    .hay_procesos_esperando_para_ingresar = _plan_mp_hay_procesos_esperando_para_ingresar_fifo,
     .verificar_si_puede_ingresar_proceso_susp_listo = _plan_mp_reanudar_procesos_si_es_posible_fifo};
 
 /*
@@ -735,6 +798,13 @@ planificador_mediano_plazo_t planificador_mediano_plazo_fifo = {
 |  __/| |  | | |___|  __/
 |_|   |_|  |_|\____|_|
 */
+
+bool _plan_mp_hay_procesos_esperando_para_ingresar_pmcp() {
+    mutex_lock_or_error(&lock_procesos_susp_listos);
+    bool is_empty_list = list_is_empty(procesos_susp_listos);
+    mutex_unlock_or_error(&lock_procesos_susp_listos);
+    return !is_empty_list;
+}
 
 void _plan_mp_ie_pmcp() {
     procesos_susp_listos = list_create();
@@ -767,7 +837,7 @@ planificador_mediano_plazo_t planificador_mediano_plazo_pmcp = {
     .manejar_proceso_bloqueado = _plan_mp_mpb,
     .manejar_proceso_suspendido_bloqueado = _plan_mp_mpsb_pmcp,
     .manejar_proceso_suspendido_listo = _plan_mp_mpsl_pmcp,
-    .hay_procesos_esperando_para_ingresar = _plan_mp_hay_procesos_esperando_para_ingresar,
+    .hay_procesos_esperando_para_ingresar = _plan_mp_hay_procesos_esperando_para_ingresar_pmcp,
     .verificar_si_puede_ingresar_proceso_susp_listo = _plan_mp_reanudar_procesos_si_es_posible_pmcp};
 
 /*
@@ -833,7 +903,7 @@ void _plan_cp_ie_sjf() {
 }
 
 bool _tiene_menor_estimacion_actual(void * proceso_a, void * proceso_b) {
-    return ((pcb_t *)proceso_a)->estimacion_actual <= ((pcb_t *)proceso_b)->estimacion_actual;
+    return ((pcb_t *)proceso_a)->estimacion_actual < ((pcb_t *)proceso_b)->estimacion_actual;
 }
 
 void _calcular_nueva_estimacion(pcb_t * proceso) {
@@ -846,6 +916,7 @@ void _calcular_nueva_estimacion(pcb_t * proceso) {
         double alpha = config_obtener_double_o_abortar("ALFA");
         // Actualizamos la estimación actual en función de la última ejecución
         proceso->estimacion_actual = alpha * proceso->tiempo_real_ejecutado_anterior + (1 - alpha) * proceso->estimacion_actual;
+        log_debug(logger, "[PROCESOS] Se actualizo la estimacion del proceso PID %u. Estimacion actual: %.5f", proceso->pid, proceso->estimacion_actual);
     }
 }
 
@@ -895,15 +966,20 @@ bool _esta_en_ejecucion(void * _proceso) {
     return resultado;
 }
 
-double _obtener_estimacion_restante(pcb_t * proceso, struct timeval * tiempo_actual) {
-    return proceso->estimacion_actual - _obtener_tiempo_en_estado_actual(tiempo_actual, &proceso->timestamp_inicio_estado_actual);
+// Solo llamar para procesos que esten en READY
+bool _tiene_menor_estimacion_restante(void * proceso_a, void * proceso_b) {
+    return (((pcb_t *)proceso_a)->estimacion_actual - ((pcb_t *)proceso_a)->acumulador_tiempo_desalojo) < (((pcb_t *)proceso_b)->estimacion_actual - ((pcb_t *)proceso_b)->acumulador_tiempo_desalojo);
+}
+
+double _obtener_estimacion_restante(pcb_t * proceso, uint64_t tiempo_actual) {
+    return proceso->estimacion_actual - proceso->acumulador_tiempo_desalojo - _obtener_tiempo_en_estado_actual(tiempo_actual, proceso->timestamp_inicio_estado_actual);
 }
 
 pcb_t * obtener_menor_rafaga_restante() {
-    struct timeval tiempo_actual;
-    gettimeofday(&tiempo_actual, NULL);
+    uint64_t tiempo_actual = get_timestamp_ms();
+
     bool _le_queda_menos_tiempo(void * _proceso1, void * _proceso2) {
-        return _obtener_estimacion_restante((pcb_t *)_proceso1, &tiempo_actual) < _obtener_estimacion_restante((pcb_t *)_proceso2, &tiempo_actual);
+        return _obtener_estimacion_restante((pcb_t *)_proceso1, tiempo_actual) < _obtener_estimacion_restante((pcb_t *)_proceso2, tiempo_actual);
     }
     mutex_lock_or_error(&lock_lista_procesos);
     t_list * procesos_en_ejecucion = list_filter(procesos, _esta_en_ejecucion);
@@ -951,26 +1027,43 @@ void desalojar_proceso(pcb_t * proceso) {
 
 // Planificador Corto Plazo: Manejar Proceso Listo - SRT
 void _plan_cp_mpl_srt(pcb_t * proceso) {
-    _calcular_nueva_estimacion(proceso);
+    bool viene_de_dealojo = false;
+    mutex_lock_or_error(&(proceso->lock_flag_desalojo));
+    if (!proceso->flag_desalojo) {
+        mutex_unlock_or_error(&(proceso->lock_flag_desalojo));
+        _calcular_nueva_estimacion(proceso);
+    } else {
+        proceso->flag_desalojo = false;
+        mutex_unlock_or_error(&(proceso->lock_flag_desalojo));
+        viene_de_dealojo = true;
+        ejecutar_procesos_si_es_posible();
+    }
 
     mutex_lock_or_error(&lock_procesos_listos);
-    list_add_sorted(procesos_listos, proceso, _tiene_menor_estimacion_actual);
+    list_add_sorted(procesos_listos, proceso, _tiene_menor_estimacion_restante);
     // mutex_unlock_or_error(&lock_procesos_listos);
     // TODO: Revisar si sería correcto sacar el unlock y lock que están pegados
     // mutex_lock_or_error(&lock_procesos_listos);
     mutex_lock_or_error(&lock_cpus);
-    struct timeval tiempo_actual;
-    gettimeofday(&tiempo_actual, NULL);
-    if (hay_cpus_conectados() && !hay_cpus_libres()) {
+
+    log_debug(logger, "[PROCESOS] Ingreso nuevo proceso a READY (Viene de desalojo: %d) en SRT. PID %u. Estimacion restante:%.5f", viene_de_dealojo, proceso->pid, (proceso->estimacion_actual - proceso->acumulador_tiempo_desalojo));
+
+    if (!viene_de_dealojo && hay_cpus_conectados() && !hay_cpus_libres()) {
+        uint64_t tiempo_actual = get_timestamp_ms();
         pcb_t * proceso_menor_rafaga_restante = obtener_menor_rafaga_restante();
-        if (proceso->estimacion_actual < _obtener_estimacion_restante(proceso_menor_rafaga_restante, &tiempo_actual)) {
+        double estimacion_restante_menor = _obtener_estimacion_restante(proceso_menor_rafaga_restante, tiempo_actual);
+        if ((proceso->estimacion_actual - proceso->acumulador_tiempo_desalojo) < estimacion_restante_menor) {
+            log_debug(logger, "[PROCESOS] Se va a desalojar un proceso en SRT. PID %u. Estimacion restante:%.5f", proceso_menor_rafaga_restante->pid, estimacion_restante_menor);
             desalojar_proceso(proceso_menor_rafaga_restante);
         }
     }
     mutex_unlock_or_error(&lock_procesos_listos);
     mutex_unlock_or_error(&lock_cpus);
 
-    ejecutar_procesos_si_es_posible();
+    // Para que no se ejecute el mismo proceso si justo ahora tiene menos tiempo restante despues de ser desalojado, se ve si se puede ejecutar ANTES de meterlo en la lista de procesos listos
+    if (!viene_de_dealojo) {
+        ejecutar_procesos_si_es_posible();
+    }
 }
 
 bool _plan_cp_hay_procesos_esperando_ejecutar_srt() {

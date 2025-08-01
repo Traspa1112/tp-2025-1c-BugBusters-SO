@@ -22,9 +22,9 @@ bool obtener_nro_marco_memoria(uint32_t pid, uint32_t nro_pagina, uint32_t * nro
     uint32_t * entradas = (uint32_t *)calloc(cantidad_niveles, sizeof(uint32_t));
     log_debug(logger, "[MMU] Se quiere leer el marco de la pagina %u. PID %u", nro_pagina, pid);
 
-    for (size_t nivel = 1; nivel <= cantidad_niveles; nivel++) {
-        entradas[nivel] = entrada_tabla_nivel(nivel, nro_pagina, cantidad_niveles, entradas_tabla, tamanio_pagina);
-        log_debug(logger, "[MMU] Entrada de nivel %lu: %u", nivel, entradas[nivel]);
+    for (size_t nivel = 0; nivel < cantidad_niveles; nivel++) {
+        entradas[nivel] = entrada_tabla_nivel(nivel + 1, nro_pagina, cantidad_niveles, entradas_tabla, tamanio_pagina);
+        log_debug(logger, "[MMU] Entrada de nivel %lu: %u", nivel + 1, entradas[nivel]);
     }
 
     bool operacion_exitosa = conexion_memoria_obtener_nro_marco(pid, entradas, cantidad_niveles, nro_marco);

@@ -1,7 +1,6 @@
-#import <memoria.h>
+#include <memoria.h>
 
-
-bool ejecutar_memory_dump(pcb_t * proceso){
+bool ejecutar_memory_dump(pcb_t * proceso) {
     log_trace(logger, "## (%u) - Bloqueado por DUMP_MEMORY", proceso->pid);
     cambiar_estado_con_lock(proceso, BLOCKED);
 
@@ -72,4 +71,5 @@ bool ejecutar_memory_dump(pcb_t * proceso){
             (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(proceso);
         }
     }
+    return true;
 }
