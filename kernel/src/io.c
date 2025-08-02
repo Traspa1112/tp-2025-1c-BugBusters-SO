@@ -115,7 +115,9 @@ void * ejecutar_io(void * _instancia) {
     }
 
     uint32_t pid = buffer_read_uint32(paquete_respuesta_io->buffer);
+    uint8_t operacion_exitosa = buffer_read_uint8(paquete_respuesta_io->buffer);
     destruir_paquete(paquete_respuesta_io);
+
     if (proceso->pid != pid) {
         log_error_and_abort(
             logger,
@@ -124,6 +126,28 @@ void * ejecutar_io(void * _instancia) {
             pid,
             instancia->modulo->nombre,
             proceso->pid);
+    }
+
+    if (!operacion_exitosa) {
+        log_error(
+            logger,
+            "[KERNEL-IO]: La operación de IO no fue exitosa. Módulo %s, PID: %u",
+            instancia->modulo->nombre,
+            proceso->pid);
+        // Termino el hilo de timer de suspension
+        sem_wait_or_error(&(proceso->sem_hilo_suspension_iniciado));
+        sem_wait_or_error(&(proceso->sem_hilo_suspension_seteado));
+        mutex_lock_or_error(&(proceso->lock_condicion_bloqueado));
+        proceso->cancelar_suspension = true;
+        pthread_cond_signal(&(proceso->cond_bloqueado));
+        mutex_unlock_or_error(&(proceso->lock_condicion_bloqueado));
+        if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
+            log_error_and_abort(logger, "[KERNEL-PROCESOS] Error joineando el hilo de suspension. Error: %s", strerror(errno));
+        }
+        proceso->cancelar_suspension = false;
+        _enviar_proceso_a_exit(proceso);
+        eliminar_instancia_io(instancia);
+        return NULL;
     }
 
     sem_wait_or_error(&(proceso->sem_hilo_suspension_iniciado));
