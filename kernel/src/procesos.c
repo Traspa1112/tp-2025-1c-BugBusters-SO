@@ -107,12 +107,6 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
 
     mutex_init_or_error(&(proceso_nuevo->lock_flag_desalojo));
 
-    pthread_cond_init(&proceso_nuevo->cond_bloqueado, NULL);
-    mutex_init_or_error(&(proceso_nuevo->lock_condicion_bloqueado));
-    proceso_nuevo->cancelar_suspension = false;
-    sem_init_or_error(&(proceso_nuevo->sem_hilo_suspension_iniciado), 0, 0);
-    sem_init_or_error(&(proceso_nuevo->sem_hilo_suspension_seteado), 0, 0);
-
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
     proceso_nuevo->me[NEW] = 1;
@@ -410,14 +404,9 @@ void _destruir_estructuras_proceso(pcb_t * proceso) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al intentar eliminar el lock del estado del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
     }
-    if (pthread_mutex_destroy(&(proceso->lock_condicion_bloqueado)) < 0) {
-        log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al intentar eliminar el lock de la condicion de bloqueado del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
-    }
     if (pthread_mutex_destroy(&(proceso->lock_flag_desalojo)) < 0) {
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al intentar eliminar la flag de desalojo del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
     }
-    sem_destroy(&(proceso->sem_hilo_suspension_iniciado));
-    sem_destroy(&(proceso->sem_hilo_suspension_seteado));
     free(proceso->nombre_archivo_codigo_fuente);
     free(proceso);
 }
@@ -670,33 +659,7 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
 
     log_debug(logger, "[PROCESOS-PMP] Iniciando timer de %dms para suspender el proceso PID: %u", tiempo_suspension, pid);
 
-    // TODO Ver si funciona bien el tema de la cond
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    ts.tv_sec += tiempo_suspension / 1000;
-    ts.tv_nsec += (tiempo_suspension % 1000) * 1000000;
-    if (ts.tv_nsec >= 1000000000L) {
-        ts.tv_sec += 1;
-        ts.tv_nsec -= 1000000000L;
-    }
-
-    pthread_mutex_lock(&(pcb->lock_condicion_bloqueado));
-    sem_post_or_error(&(pcb->sem_hilo_suspension_iniciado));
-    while (!pcb->cancelar_suspension) {
-        int res = pthread_cond_timedwait(&(pcb->cond_bloqueado), &(pcb->lock_condicion_bloqueado), &ts);
-        if (res == ETIMEDOUT) {
-            break; // timeout alcanzado
-        }
-    }
-
-    if (pcb->cancelar_suspension) {
-        pthread_mutex_unlock(&(pcb->lock_condicion_bloqueado));
-        log_debug(logger, "[PROCESOS-PMP] Timer de suspension cancelado para PID %u", pid);
-        return NULL;
-    }
-    pthread_mutex_unlock(&(pcb->lock_condicion_bloqueado));
-
-    // usleep(tiempo_suspension * 1000);
+    usleep(tiempo_suspension * 1000);
 
     bool pcb_fue_suspendido = false;
 
@@ -735,11 +698,9 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
 }
 // Planificador Mediano Plazo: Manejar Proceso Bloqueado
 void _plan_mp_mpb(pcb_t * pcb) {
-    pthread_t hilo_conexion_inicial;
-    pthread_create(&hilo_conexion_inicial, NULL, _suspender_despues_de_un_tiempo, pcb);
-    pcb->hilo_suspension = hilo_conexion_inicial;
-    sem_post_or_error(&(pcb->sem_hilo_suspension_seteado));
-    // TODO: Revisar si el hilo debe o no ser joineado
+    pthread_t hilo_suspencion_despues_de_un_tiempo;
+    pthread_create(&hilo_suspencion_despues_de_un_tiempo, NULL, _suspender_despues_de_un_tiempo, pcb);
+    pthread_detach(hilo_suspencion_despues_de_un_tiempo);
     ejecutar_procesos_si_es_posible();
 }
 

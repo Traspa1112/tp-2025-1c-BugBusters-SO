@@ -37,12 +37,6 @@ typedef struct pcb {
     pthread_mutex_t lock_estado;
     char * nombre_archivo_codigo_fuente;
     enum estado_proceso estado;
-    pthread_mutex_t lock_condicion_bloqueado;
-    pthread_cond_t cond_bloqueado;
-    bool cancelar_suspension;
-    pthread_t hilo_suspension;
-    sem_t sem_hilo_suspension_seteado;
-    sem_t sem_hilo_suspension_iniciado;
     pthread_mutex_t lock_flag_desalojo;
     bool flag_desalojo;
     double acumulador_tiempo_desalojo; // Guarda el tiempo si ocurre un cambio de estado por desalojo en vez de si ejecuto una syscall
