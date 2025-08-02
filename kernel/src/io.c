@@ -170,14 +170,15 @@ void * ejecutar_io(void * _instancia) {
         log_info(logger, "## (%u) finalizó IO y pasa a READY", proceso->pid);
         planificador_corto_plazo.manejar_proceso_listo(proceso);
     } else if (proceso->estado == SUSP_BLOCKED) {
+        // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
+        cambiar_estado(proceso, SUSP_READY);
+        mutex_unlock_or_error(&(proceso->lock_estado));
+
         // Joineo el hilo que lo suspendio
         if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
             log_error_and_abort(logger, "[KERNEL-IO] Error joineando el hilo de suspension. Error: %s", strerror(errno));
         }
 
-        // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
-        cambiar_estado(proceso, SUSP_READY);
-        mutex_unlock_or_error(&(proceso->lock_estado));
         log_info(logger, "## (%u) finalizó IO y pasa a SUSP_READY", proceso->pid); // En los logs mínimos decía que debía decir "y pasa a READY", pero entendemos que no sería correcto
         (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(proceso);
     }
@@ -334,7 +335,7 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
     mutex_lock_or_error(&(modulo->lock_lista_instancias));
 
     // Libero el socket asociado a la instancia que estoy eliminando
-    close(instancia->socket); // TODO: Revisar si es la forma correcta de liberar un socket
+    // close(instancia->socket); // TODO: Revisar si es la forma correcta de liberar un socket
     if (list_remove_element(modulo->instancias, instancia)) {
         sem_destroy(&(instancia->sem_inicio_ejecucion));
         free(instancia);
