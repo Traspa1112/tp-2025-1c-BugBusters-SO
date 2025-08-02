@@ -303,17 +303,22 @@ bool _comunicacion_con_memoria_para_rehidratar_proceso(pcb_t * proceso) {
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "[KERNEL-MEMORIA] Error al solicitar el pasaje del proceso [%d] a memoria principal", proceso->pid);
+        log_error(logger, "[KERNEL-MEMORIA] Error al solicitar el pasaje del proceso [%u] a memoria principal", proceso->pid);
         return false;
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
     cerrar_conexion(socket_memoria);
 
+    if (paquete_recibido == NULL) {
+        log_error(logger, "[KERNEL-MEMORIA] Error al recibir la respuesta de la memoria para el pasaje del proceso [%u] a memoria principal. Paquete nulo", proceso->pid);
+        return false;
+    }
+
     if (paquete_recibido->codigo_operacion != RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL) {
         log_error(
             logger,
-            "[KERNEL-MEMORIA] Se ha recibido un código de operación inválido [%d] en la respuesta de la solicitud para el pasaje del proceso [%d] a memoria principal",
+            "[KERNEL-MEMORIA] Se ha recibido un código de operación inválido [%d] en la respuesta de la solicitud para el pasaje del proceso [%u] a memoria principal",
             (int)paquete_recibido->codigo_operacion,
             proceso->pid);
         destruir_paquete(paquete_recibido);
