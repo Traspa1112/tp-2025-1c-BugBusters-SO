@@ -974,19 +974,19 @@ double _obtener_estimacion_restante(pcb_t * proceso, uint64_t tiempo_actual) {
     return proceso->estimacion_actual - proceso->acumulador_tiempo_desalojo - _obtener_tiempo_en_estado_actual(tiempo_actual, proceso->timestamp_inicio_estado_actual);
 }
 
-pcb_t * obtener_menor_rafaga_restante() {
+pcb_t * obtener_mayor_rafaga_restante() {
     uint64_t tiempo_actual = get_timestamp_ms();
 
-    bool _le_queda_menos_tiempo(void * _proceso1, void * _proceso2) {
-        return _obtener_estimacion_restante((pcb_t *)_proceso1, tiempo_actual) < _obtener_estimacion_restante((pcb_t *)_proceso2, tiempo_actual);
+    bool _le_queda_mas_tiempo(void * _proceso1, void * _proceso2) {
+        return _obtener_estimacion_restante((pcb_t *)_proceso1, tiempo_actual) > _obtener_estimacion_restante((pcb_t *)_proceso2, tiempo_actual);
     }
     mutex_lock_or_error(&lock_lista_procesos);
     t_list * procesos_en_ejecucion = list_filter(procesos, _esta_en_ejecucion);
     mutex_unlock_or_error(&lock_lista_procesos);
-    list_sort(procesos_en_ejecucion, _le_queda_menos_tiempo);
-    pcb_t * proceso_con_menor_rafaga_restante = list_get(procesos_en_ejecucion, 0);
+    list_sort(procesos_en_ejecucion, _le_queda_mas_tiempo);
+    pcb_t * proceso_con_mayor_rafaga_restante = list_get(procesos_en_ejecucion, 0);
     list_destroy(procesos_en_ejecucion);
-    return proceso_con_menor_rafaga_restante;
+    return proceso_con_mayor_rafaga_restante;
 }
 
 // Planificador Corto Plazo: Inicializar estructuras - SRT
@@ -1049,11 +1049,11 @@ void _plan_cp_mpl_srt(pcb_t * proceso) {
 
     if (!viene_de_dealojo && hay_cpus_conectados() && !hay_cpus_libres()) {
         uint64_t tiempo_actual = get_timestamp_ms();
-        pcb_t * proceso_menor_rafaga_restante = obtener_menor_rafaga_restante();
-        double estimacion_restante_menor = _obtener_estimacion_restante(proceso_menor_rafaga_restante, tiempo_actual);
-        if ((proceso->estimacion_actual - proceso->acumulador_tiempo_desalojo) < estimacion_restante_menor) {
-            log_debug(logger, "[PROCESOS] Se va a desalojar un proceso en SRT. PID %u. Estimacion restante:%.5f", proceso_menor_rafaga_restante->pid, estimacion_restante_menor);
-            desalojar_proceso(proceso_menor_rafaga_restante);
+        pcb_t * proceso_mayor_rafaga_restante = obtener_mayor_rafaga_restante();
+        double estimacion_restante_mayor = _obtener_estimacion_restante(proceso_mayor_rafaga_restante, tiempo_actual);
+        if ((proceso->estimacion_actual - proceso->acumulador_tiempo_desalojo) < estimacion_restante_mayor) {
+            log_debug(logger, "[PROCESOS] Se va a desalojar un proceso en SRT. PID %u. Estimacion restante:%.5f", proceso_mayor_rafaga_restante->pid, estimacion_restante_mayor);
+            desalojar_proceso(proceso_mayor_rafaga_restante);
         }
     }
     mutex_unlock_or_error(&lock_procesos_listos);
