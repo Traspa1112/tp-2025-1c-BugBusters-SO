@@ -121,12 +121,12 @@ bool ejecutar_memory_dump(pcb_t * proceso) {
             proceso->cancelar_suspension = false;
             planificador_corto_plazo.manejar_proceso_listo(proceso);
         } else if (proceso->estado == SUSP_BLOCKED) {
-            if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
-                log_error_and_abort(logger, "[KERNEL-PROCESOS] Error joineando el hilo de suspension. Error: %s", strerror(errno));
-            }
             // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
             cambiar_estado(proceso, SUSP_READY);
             mutex_unlock_or_error(&(proceso->lock_estado));
+            if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
+                log_error_and_abort(logger, "[KERNEL-PROCESOS] Error joineando el hilo de suspension. Error: %s", strerror(errno));
+            }
             (planificador_mediano_plazo.manejar_proceso_suspendido_listo)(proceso);
         }
     }
