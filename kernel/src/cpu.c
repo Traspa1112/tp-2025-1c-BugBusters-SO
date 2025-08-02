@@ -257,9 +257,9 @@ void enviar_shutdown_cpus(void * _cpu) {
     if (enviar_handshake(cpu->socket_dispatch, SHUTDOWN_CPU) == 0) {
         log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a socket dispatch cpu %s. FD socket %d", cpu->identificador, cpu->socket_dispatch);
     }
-    cerrar_conexion(cpu->socket_dispatch);
+    close(cpu->socket_dispatch);
     if (enviar_handshake(cpu->socket_interrupt, SHUTDOWN_CPU) == 0) {
         log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a socket interrupt cpu %s. FD socket %d", cpu->identificador, cpu->socket_interrupt);
     }
-    cerrar_conexion(cpu->socket_interrupt);
+    close(cpu->socket_interrupt);
 }

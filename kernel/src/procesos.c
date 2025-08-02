@@ -107,14 +107,11 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
 
     mutex_init_or_error(&(proceso_nuevo->lock_flag_desalojo));
 
-    pthread_condattr_t attr;
-    pthread_condattr_init(&attr);
-    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
-    pthread_cond_init(&proceso_nuevo->cond_bloqueado, &attr);
-    pthread_condattr_destroy(&attr);
+    pthread_cond_init(&proceso_nuevo->cond_bloqueado, NULL);
     mutex_init_or_error(&(proceso_nuevo->lock_condicion_bloqueado));
     proceso_nuevo->cancelar_suspension = false;
     sem_init_or_error(&(proceso_nuevo->sem_hilo_suspension_iniciado), 0, 0);
+    sem_init_or_error(&(proceso_nuevo->sem_hilo_suspension_seteado), 0, 0);
 
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
@@ -246,7 +243,7 @@ void finalizar_sistema_memoria() {
     if (!enviar_handshake(socket, SHUTDOWN_MEMORIA)) {
         log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a memoria con FD socket %d", socket);
     }
-    cerrar_conexion(socket);
+    close(socket);
 }
 
 bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
@@ -406,6 +403,7 @@ void _registrar_proceso_globalmente(pcb_t * proceso) {
 }
 
 void _destruir_estructuras_proceso(pcb_t * proceso) {
+    pthread_cond_destroy(&(proceso->cond_bloqueado));
     if (pthread_mutex_destroy(&(proceso->lock_estado)) < 0) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al intentar eliminar el lock del estado del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
@@ -417,7 +415,7 @@ void _destruir_estructuras_proceso(pcb_t * proceso) {
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al intentar eliminar la flag de desalojo del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
     }
     sem_destroy(&(proceso->sem_hilo_suspension_iniciado));
-    pthread_cond_destroy(&(proceso->cond_bloqueado));
+    sem_destroy(&(proceso->sem_hilo_suspension_seteado));
     free(proceso->nombre_archivo_codigo_fuente);
     free(proceso);
 }
@@ -672,7 +670,7 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
 
     // TODO Ver si funciona bien el tema de la cond
     struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    clock_gettime(CLOCK_REALTIME, &ts);
     ts.tv_sec += tiempo_suspension / 1000;
     ts.tv_nsec += (tiempo_suspension % 1000) * 1000000;
     if (ts.tv_nsec >= 1000000000L) {
@@ -681,6 +679,7 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     }
 
     pthread_mutex_lock(&(pcb->lock_condicion_bloqueado));
+    sem_post_or_error(&(pcb->sem_hilo_suspension_iniciado));
     while (!pcb->cancelar_suspension) {
         int res = pthread_cond_timedwait(&(pcb->cond_bloqueado), &(pcb->lock_condicion_bloqueado), &ts);
         if (res == ETIMEDOUT) {
@@ -737,7 +736,7 @@ void _plan_mp_mpb(pcb_t * pcb) {
     pthread_t hilo_conexion_inicial;
     pthread_create(&hilo_conexion_inicial, NULL, _suspender_despues_de_un_tiempo, pcb);
     pcb->hilo_suspension = hilo_conexion_inicial;
-    sem_post_or_error(&(pcb->sem_hilo_suspension_iniciado));
+    sem_post_or_error(&(pcb->sem_hilo_suspension_seteado));
     // TODO: Revisar si el hilo debe o no ser joineado
     ejecutar_procesos_si_es_posible();
 }

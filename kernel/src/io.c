@@ -42,6 +42,18 @@ void * ejecutar_io(void * _instancia) {
     if (bytes_enviados <= 0) {
         sem_post_or_error(&(instancia->modulo->sem_procesos_esperando)); // Devuelvo el semaforo a como estaba ya que el proceso seguirá esperando.
         mutex_unlock_or_error(&(instancia->modulo->lock_queue_procesos));
+        // Termino el hilo de timer de suspension
+        sem_wait_or_error(&(proceso->sem_hilo_suspension_iniciado));
+        sem_wait_or_error(&(proceso->sem_hilo_suspension_seteado));
+        mutex_lock_or_error(&(proceso->lock_condicion_bloqueado));
+        proceso->cancelar_suspension = true;
+        pthread_cond_signal(&(proceso->cond_bloqueado));
+        mutex_unlock_or_error(&(proceso->lock_condicion_bloqueado));
+
+        if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
+            log_error_and_abort(logger, "[KERNEL-PROCESOS] Error joineando el hilo de suspension. Error: %s", strerror(errno));
+        }
+        proceso->cancelar_suspension = false;
         eliminar_instancia_io(instancia);
         return NULL;
     } else {
@@ -61,6 +73,7 @@ void * ejecutar_io(void * _instancia) {
 
         // Termino el hilo de timer de suspension
         sem_wait_or_error(&(proceso->sem_hilo_suspension_iniciado));
+        sem_wait_or_error(&(proceso->sem_hilo_suspension_seteado));
         mutex_lock_or_error(&(proceso->lock_condicion_bloqueado));
         proceso->cancelar_suspension = true;
         pthread_cond_signal(&(proceso->cond_bloqueado));
@@ -69,6 +82,7 @@ void * ejecutar_io(void * _instancia) {
         if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
             log_error_and_abort(logger, "[KERNEL-PROCESOS] Error joineando el hilo de suspension. Error: %s", strerror(errno));
         }
+        proceso->cancelar_suspension = false;
         _enviar_proceso_a_exit(proceso);
 
         eliminar_instancia_io(instancia);
@@ -86,6 +100,7 @@ void * ejecutar_io(void * _instancia) {
 
         // Termino el hilo de timer de suspension
         sem_wait_or_error(&(proceso->sem_hilo_suspension_iniciado));
+        sem_wait_or_error(&(proceso->sem_hilo_suspension_seteado));
         mutex_lock_or_error(&(proceso->lock_condicion_bloqueado));
         proceso->cancelar_suspension = true;
         pthread_cond_signal(&(proceso->cond_bloqueado));
@@ -93,6 +108,7 @@ void * ejecutar_io(void * _instancia) {
         if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
             log_error_and_abort(logger, "[KERNEL-PROCESOS] Error joineando el hilo de suspension. Error: %s", strerror(errno));
         }
+        proceso->cancelar_suspension = false;
         _enviar_proceso_a_exit(proceso);
         eliminar_instancia_io(instancia);
         return NULL;
@@ -111,6 +127,7 @@ void * ejecutar_io(void * _instancia) {
     }
 
     sem_wait_or_error(&(proceso->sem_hilo_suspension_iniciado));
+    sem_wait_or_error(&(proceso->sem_hilo_suspension_seteado));
     mutex_lock_or_error(&(proceso->lock_estado));
     if (proceso->estado == BLOCKED) {
         mutex_lock_or_error(&(proceso->lock_condicion_bloqueado));
@@ -129,6 +146,11 @@ void * ejecutar_io(void * _instancia) {
         log_info(logger, "## (%u) finalizó IO y pasa a READY", proceso->pid);
         planificador_corto_plazo.manejar_proceso_listo(proceso);
     } else if (proceso->estado == SUSP_BLOCKED) {
+        // Joineo el hilo que lo suspendio
+        if (pthread_join(proceso->hilo_suspension, NULL) != 0) {
+            log_error_and_abort(logger, "[KERNEL-IO] Error joineando el hilo de suspension. Error: %s", strerror(errno));
+        }
+
         // Si está en SUSP_BLOCKED debe pasar a SUSP_READY
         cambiar_estado(proceso, SUSP_READY);
         mutex_unlock_or_error(&(proceso->lock_estado));
@@ -248,7 +270,9 @@ void * manejar_conexion_inicial_io(void * _socket) {
 }
 
 void usar_io(pcb_t * pcb, char * nombre_io, uint32_t tiempo) {
+    mutex_lock_or_error(&lock_modulos_io);
     io_t * modulo = dictionary_get(modulos_io, nombre_io);
+    mutex_unlock_or_error(&lock_modulos_io);
     if (modulo == NULL) {
         cambiar_estado_con_lock(pcb, EXIT);
         planificador_largo_plazo.manejar_proceso_finalizado(pcb);
@@ -320,6 +344,21 @@ void eliminar_instancia_io(instancia_io_t * instancia) {
             while (!queue_is_empty(modulo->procesos_en_espera) && ((proceso_pendiente = queue_pop(modulo->procesos_en_espera)) != NULL)) {
                 log_trace(logger, "[KERNEL-IO] Se envio el proceso [%d] a EXIT debido a desconexion de IO [%s]", proceso_pendiente->proceso->pid, modulo->nombre);
                 // Envío a EXIT los procesos que estaban esperando al módulo ya que nadie podrá resolver su requerimiento.
+
+                log_debug(logger, "[KERNEL-IO] Cancelando hilo de suspension de PID %u", proceso_pendiente->proceso->pid);
+
+                // Termino el hilo de timer de suspension
+                sem_wait_or_error(&(proceso_pendiente->proceso->sem_hilo_suspension_iniciado));
+                sem_wait_or_error(&(proceso_pendiente->proceso->sem_hilo_suspension_seteado));
+                mutex_lock_or_error(&(proceso_pendiente->proceso->lock_condicion_bloqueado));
+                proceso_pendiente->proceso->cancelar_suspension = true;
+                pthread_cond_signal(&(proceso_pendiente->proceso->cond_bloqueado));
+                mutex_unlock_or_error(&(proceso_pendiente->proceso->lock_condicion_bloqueado));
+                log_debug(logger, "[KERNEL-IO] Joineando hilo de suspension de PID %u", proceso_pendiente->proceso->pid);
+                if (pthread_join(proceso_pendiente->proceso->hilo_suspension, NULL) != 0) {
+                    log_error_and_abort(logger, "[KERNEL-PROCESOS] Error joineando el hilo de suspension. Error: %s", strerror(errno));
+                }
+                proceso_pendiente->proceso->cancelar_suspension = false;
                 cambiar_estado_con_lock(proceso_pendiente->proceso, EXIT);
                 planificador_largo_plazo.manejar_proceso_finalizado(proceso_pendiente->proceso);
 
@@ -378,5 +417,5 @@ void enviar_fin_sistema_io_instancias(void * instancia_io_void) {
     if (enviar_handshake(instancia_io->socket, SHUTDOWN_IO) == 0) {
         log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a io con FD socket %d", instancia_io->socket);
     }
-    cerrar_conexion(instancia_io->socket);
+    close(instancia_io->socket);
 }
