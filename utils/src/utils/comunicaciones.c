@@ -172,7 +172,8 @@ void destruir_paquete(t_paquete * paquete) {
 
 // Enviar paquete simplificado para handshakes, crea y destruye el paquete dentro de la misma funcion
 ssize_t enviar_handshake(int socket, enum codigo_operacion opCode) {
-    t_buffer * buffer_respueta_handshake = buffer_create(0);
+    t_buffer * buffer_respueta_handshake = buffer_create(sizeof(uint8_t));
+    buffer_add_uint8(buffer_respueta_handshake, (uint8_t)1U);
     t_paquete * respuesta_handshake = crear_paquete(opCode, buffer_respueta_handshake);
 
     ssize_t bytes_enviados = enviar_paquete(socket, respuesta_handshake, 0);

@@ -107,14 +107,11 @@ void crear_proceso_nuevo(char * nombre_archivo_codigo_fuente, uint32_t tamanio_p
 
     mutex_init_or_error(&(proceso_nuevo->lock_flag_desalojo));
 
-    pthread_condattr_t attr;
-    pthread_condattr_init(&attr);
-    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
-    pthread_cond_init(&proceso_nuevo->cond_bloqueado, &attr);
-    pthread_condattr_destroy(&attr);
+    pthread_cond_init(&proceso_nuevo->cond_bloqueado, NULL);
     mutex_init_or_error(&(proceso_nuevo->lock_condicion_bloqueado));
     proceso_nuevo->cancelar_suspension = false;
     sem_init_or_error(&(proceso_nuevo->sem_hilo_suspension_iniciado), 0, 0);
+    sem_init_or_error(&(proceso_nuevo->sem_hilo_suspension_seteado), 0, 0);
 
     memset(proceso_nuevo->me, 0, sizeof(proceso_nuevo->me));
     memset(proceso_nuevo->mt, 0, sizeof(proceso_nuevo->mt));
@@ -220,18 +217,15 @@ void leer_configuracion_memoria() {
 
 int inicializar_conexion_memoria() {
     int socket = crear_conexion(ip_memoria, puerto_memoria);
-    t_buffer * buffer = buffer_create(0);
 
-    t_paquete * paquete = crear_paquete(CONEXION_KERNEL_MEMORIA, buffer);
-    ssize_t bytes_enviados = enviar_paquete(socket, paquete, 0);
-    destruir_paquete(paquete);
+    ssize_t bytes_enviados = enviar_handshake(socket, CONEXION_KERNEL_MEMORIA);
 
     if (bytes_enviados <= 0) {
         log_error_and_abort(logger, "[KERNEL-MEMORIA] Error al enviar el handshake a la memoria");
     }
 
     log_trace(logger, "[KERNEL-MEMORIA] Se ha iniciado el handshake con memoria, esperando respuesta...");
-    paquete = recibir_paquete(socket);
+    t_paquete * paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != RESPUESTA_CONEXION_KERNEL_MEMORIA) {
         log_error_and_abort(logger, "[KERNEL-MEMORIA] Error al realizar el handshake. Se esperaba %d, se recibió %d", RESPUESTA_CONEXION_KERNEL_MEMORIA, paquete->codigo_operacion);
     }
@@ -246,7 +240,7 @@ void finalizar_sistema_memoria() {
     if (!enviar_handshake(socket, SHUTDOWN_MEMORIA)) {
         log_error(logger, "[KERNEL] No se pudo enviar la señal de SHUTDOWN a memoria con FD socket %d", socket);
     }
-    cerrar_conexion(socket);
+    close(socket);
 }
 
 bool _comunicacion_con_memoria_para_creacion_proceso(pcb_t * proceso) {
@@ -309,17 +303,22 @@ bool _comunicacion_con_memoria_para_rehidratar_proceso(pcb_t * proceso) {
     destruir_paquete(paquete);
 
     if (bytes_enviados <= 0) {
-        log_error(logger, "[KERNEL-MEMORIA] Error al solicitar el pasaje del proceso [%d] a memoria principal", proceso->pid);
+        log_error(logger, "[KERNEL-MEMORIA] Error al solicitar el pasaje del proceso [%u] a memoria principal", proceso->pid);
         return false;
     }
 
     t_paquete * paquete_recibido = recibir_paquete(socket_memoria);
     cerrar_conexion(socket_memoria);
 
+    if (paquete_recibido == NULL) {
+        log_error(logger, "[KERNEL-MEMORIA] Error al recibir la respuesta de la memoria para el pasaje del proceso [%u] a memoria principal. Paquete nulo", proceso->pid);
+        return false;
+    }
+
     if (paquete_recibido->codigo_operacion != RESPUESTA_ENVIO_PROCESO_A_MEMORIA_PRINCIPAL) {
         log_error(
             logger,
-            "[KERNEL-MEMORIA] Se ha recibido un código de operación inválido [%d] en la respuesta de la solicitud para el pasaje del proceso [%d] a memoria principal",
+            "[KERNEL-MEMORIA] Se ha recibido un código de operación inválido [%d] en la respuesta de la solicitud para el pasaje del proceso [%u] a memoria principal",
             (int)paquete_recibido->codigo_operacion,
             proceso->pid);
         destruir_paquete(paquete_recibido);
@@ -406,6 +405,7 @@ void _registrar_proceso_globalmente(pcb_t * proceso) {
 }
 
 void _destruir_estructuras_proceso(pcb_t * proceso) {
+    pthread_cond_destroy(&(proceso->cond_bloqueado));
     if (pthread_mutex_destroy(&(proceso->lock_estado)) < 0) {
         // El no poder hacer un post a un semáforo representa un error más allá de nuestro control. Decidimos abortar toda la ejecución.
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al intentar eliminar el lock del estado del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
@@ -417,7 +417,7 @@ void _destruir_estructuras_proceso(pcb_t * proceso) {
         log_error_and_abort(logger, "[KERNEL-PROCESOS]: Se ha producido un error al intentar eliminar la flag de desalojo del proceso [PID: %u].  Error: %s", proceso->pid, strerror(errno));
     }
     sem_destroy(&(proceso->sem_hilo_suspension_iniciado));
-    pthread_cond_destroy(&(proceso->cond_bloqueado));
+    sem_destroy(&(proceso->sem_hilo_suspension_seteado));
     free(proceso->nombre_archivo_codigo_fuente);
     free(proceso);
 }
@@ -672,7 +672,7 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
 
     // TODO Ver si funciona bien el tema de la cond
     struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    clock_gettime(CLOCK_REALTIME, &ts);
     ts.tv_sec += tiempo_suspension / 1000;
     ts.tv_nsec += (tiempo_suspension % 1000) * 1000000;
     if (ts.tv_nsec >= 1000000000L) {
@@ -681,6 +681,7 @@ void * _suspender_despues_de_un_tiempo(void * _pcb) {
     }
 
     pthread_mutex_lock(&(pcb->lock_condicion_bloqueado));
+    sem_post_or_error(&(pcb->sem_hilo_suspension_iniciado));
     while (!pcb->cancelar_suspension) {
         int res = pthread_cond_timedwait(&(pcb->cond_bloqueado), &(pcb->lock_condicion_bloqueado), &ts);
         if (res == ETIMEDOUT) {
@@ -737,7 +738,7 @@ void _plan_mp_mpb(pcb_t * pcb) {
     pthread_t hilo_conexion_inicial;
     pthread_create(&hilo_conexion_inicial, NULL, _suspender_despues_de_un_tiempo, pcb);
     pcb->hilo_suspension = hilo_conexion_inicial;
-    sem_post_or_error(&(pcb->sem_hilo_suspension_iniciado));
+    sem_post_or_error(&(pcb->sem_hilo_suspension_seteado));
     // TODO: Revisar si el hilo debe o no ser joineado
     ejecutar_procesos_si_es_posible();
 }
@@ -975,19 +976,19 @@ double _obtener_estimacion_restante(pcb_t * proceso, uint64_t tiempo_actual) {
     return proceso->estimacion_actual - proceso->acumulador_tiempo_desalojo - _obtener_tiempo_en_estado_actual(tiempo_actual, proceso->timestamp_inicio_estado_actual);
 }
 
-pcb_t * obtener_menor_rafaga_restante() {
+pcb_t * obtener_mayor_rafaga_restante() {
     uint64_t tiempo_actual = get_timestamp_ms();
 
-    bool _le_queda_menos_tiempo(void * _proceso1, void * _proceso2) {
-        return _obtener_estimacion_restante((pcb_t *)_proceso1, tiempo_actual) < _obtener_estimacion_restante((pcb_t *)_proceso2, tiempo_actual);
+    bool _le_queda_mas_tiempo(void * _proceso1, void * _proceso2) {
+        return _obtener_estimacion_restante((pcb_t *)_proceso1, tiempo_actual) > _obtener_estimacion_restante((pcb_t *)_proceso2, tiempo_actual);
     }
     mutex_lock_or_error(&lock_lista_procesos);
     t_list * procesos_en_ejecucion = list_filter(procesos, _esta_en_ejecucion);
     mutex_unlock_or_error(&lock_lista_procesos);
-    list_sort(procesos_en_ejecucion, _le_queda_menos_tiempo);
-    pcb_t * proceso_con_menor_rafaga_restante = list_get(procesos_en_ejecucion, 0);
+    list_sort(procesos_en_ejecucion, _le_queda_mas_tiempo);
+    pcb_t * proceso_con_mayor_rafaga_restante = list_get(procesos_en_ejecucion, 0);
     list_destroy(procesos_en_ejecucion);
-    return proceso_con_menor_rafaga_restante;
+    return proceso_con_mayor_rafaga_restante;
 }
 
 // Planificador Corto Plazo: Inicializar estructuras - SRT
@@ -1050,11 +1051,11 @@ void _plan_cp_mpl_srt(pcb_t * proceso) {
 
     if (!viene_de_dealojo && hay_cpus_conectados() && !hay_cpus_libres()) {
         uint64_t tiempo_actual = get_timestamp_ms();
-        pcb_t * proceso_menor_rafaga_restante = obtener_menor_rafaga_restante();
-        double estimacion_restante_menor = _obtener_estimacion_restante(proceso_menor_rafaga_restante, tiempo_actual);
-        if ((proceso->estimacion_actual - proceso->acumulador_tiempo_desalojo) < estimacion_restante_menor) {
-            log_debug(logger, "[PROCESOS] Se va a desalojar un proceso en SRT. PID %u. Estimacion restante:%.5f", proceso_menor_rafaga_restante->pid, estimacion_restante_menor);
-            desalojar_proceso(proceso_menor_rafaga_restante);
+        pcb_t * proceso_mayor_rafaga_restante = obtener_mayor_rafaga_restante();
+        double estimacion_restante_mayor = _obtener_estimacion_restante(proceso_mayor_rafaga_restante, tiempo_actual);
+        if ((proceso->estimacion_actual - proceso->acumulador_tiempo_desalojo) < estimacion_restante_mayor) {
+            log_debug(logger, "[PROCESOS] Se va a desalojar un proceso en SRT. PID %u. Estimacion restante:%.5f", proceso_mayor_rafaga_restante->pid, estimacion_restante_mayor);
+            desalojar_proceso(proceso_mayor_rafaga_restante);
         }
     }
     mutex_unlock_or_error(&lock_procesos_listos);

@@ -18,10 +18,10 @@ int conexion_kernel;
 static volatile int continuar_ejecutando = 1;
 
 void manejar_interrupcion(int _) {
-    if(continuar_ejecutando){
+    if (continuar_ejecutando) {
         log_warning(logger, "[IO] Se ha solicitado la finalización del modulo por consola. Presione Ctrl+C nuevamente para finalizar instantaneamente");
         continuar_ejecutando = 0;
-    }else{
+    } else {
         log_error_and_abort(logger, "[IO] El proceso ha sido forzosamente interrumpido por consola");
     }
 }
@@ -81,8 +81,16 @@ int main(int argc, char * argv[]) {
         log_info(logger, "## PID: %u - Inicio de IO - Tiempo: %u", operacion.pid, operacion.tiempo);
         usleep(operacion.tiempo * 1000);
 
-        t_buffer * buffer = buffer_create(sizeof(uint32_t));
+        t_buffer * buffer = buffer_create(sizeof(uint32_t) + sizeof(uint8_t));
         buffer_add_uint32(buffer, operacion.pid);
+
+        if (continuar_ejecutando) {
+            buffer_add_uint8(buffer, 1);
+            log_info(logger, "## PID: %u - Fin de IO", operacion.pid);
+        } else {
+            buffer_add_uint8(buffer, 0);
+            log_info(logger, "[IO] El proceso %u ha sido interrumpido por consola. Finalizando IO...", operacion.pid);
+        }
 
         t_paquete * paquete_enviado = crear_paquete(RESPUESTA_IO, buffer);
         ssize_t bytes_enviados = enviar_paquete(conexion_kernel, paquete_enviado, 0);
@@ -93,8 +101,6 @@ int main(int argc, char * argv[]) {
         }
 
         destruir_paquete(paquete_enviado);
-
-        log_info(logger, "## PID: %u - Fin de IO", operacion.pid);
     }
 
     cerrar_conexion(conexion_kernel);

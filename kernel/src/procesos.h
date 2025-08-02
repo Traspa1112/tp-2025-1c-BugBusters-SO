@@ -41,6 +41,7 @@ typedef struct pcb {
     pthread_cond_t cond_bloqueado;
     bool cancelar_suspension;
     pthread_t hilo_suspension;
+    sem_t sem_hilo_suspension_seteado;
     sem_t sem_hilo_suspension_iniciado;
     pthread_mutex_t lock_flag_desalojo;
     bool flag_desalojo;
