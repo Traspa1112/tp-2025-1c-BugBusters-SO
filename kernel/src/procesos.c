@@ -217,18 +217,15 @@ void leer_configuracion_memoria() {
 
 int inicializar_conexion_memoria() {
     int socket = crear_conexion(ip_memoria, puerto_memoria);
-    t_buffer * buffer = buffer_create(0);
 
-    t_paquete * paquete = crear_paquete(CONEXION_KERNEL_MEMORIA, buffer);
-    ssize_t bytes_enviados = enviar_paquete(socket, paquete, 0);
-    destruir_paquete(paquete);
+    ssize_t bytes_enviados = enviar_handshake(socket, CONEXION_KERNEL_MEMORIA);
 
     if (bytes_enviados <= 0) {
         log_error_and_abort(logger, "[KERNEL-MEMORIA] Error al enviar el handshake a la memoria");
     }
 
     log_trace(logger, "[KERNEL-MEMORIA] Se ha iniciado el handshake con memoria, esperando respuesta...");
-    paquete = recibir_paquete(socket);
+    t_paquete * paquete = recibir_paquete(socket);
     if (paquete->codigo_operacion != RESPUESTA_CONEXION_KERNEL_MEMORIA) {
         log_error_and_abort(logger, "[KERNEL-MEMORIA] Error al realizar el handshake. Se esperaba %d, se recibió %d", RESPUESTA_CONEXION_KERNEL_MEMORIA, paquete->codigo_operacion);
     }
